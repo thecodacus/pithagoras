@@ -557,17 +557,24 @@ export class ToolSearch {
         "call: run it (name, args). Search or describe a tool before its first call.",
       promptSnippet: "search, describe and call the tools kept out of this list",
       promptGuidelines: [this.head.hint, ruleLinesNote(this.tag)].filter(Boolean),
+      // `name` is required for every action: a call or a describe without it is the mistake models make (a call written
+      // as {"action":"call","args":{…}}), and a required property is what llama.cpp's grammar holds a tool call to, so
+      // the model cannot leave it out. Required for call and describe alone would need if/then, which the grammar
+      // ignores, or a union of one object per action, which the grammar builds alone and loses the parameters beside
+      // it: qwen4-35b then wrote every call as {}. Made to write a name for a search, a model writes its words there,
+      // often without a query, so a search with no query searches by the name.
       parameters: Type.Object({
         action: Type.String({ description: "search, describe or call" }),
         query: Type.Optional(Type.String()),
-        name: Type.Optional(Type.String()),
+        name: Type.String({ description: "describe and call: the tool's name. search: the words to find tools by" }),
         args: Type.Optional(
           Type.Union([Type.Object({}, { additionalProperties: true }), Type.String()], { description: "The tool's arguments: an object, or its JSON text" })
         ),
       }),
       // No call fails pi's check of the arguments: that failure is a result of its own with the arguments printed in it, which
       // no tool_result handler sees, so a query written as an object would bring the tag back in a text the guard does not
-      // wrap. Every value is made the kind the schema wants (execute refuses what is left), so each call reaches execute.
+      // wrap. Every value is made the kind the schema wants (execute refuses what is left), so each call reaches execute:
+      // a name left out is an empty one, which a describe and a call refuse with what to do.
       prepareArguments: (raw: unknown) => {
         const given = raw && typeof raw === "object" && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {};
         const text = (v: unknown): string | undefined => {
@@ -582,7 +589,7 @@ export class ToolSearch {
         const args = given.args && typeof given.args === "object" && !Array.isArray(given.args) ? given.args : text(given.args);
         const query = text(given.query);
         const name = text(given.name);
-        return { action: text(given.action) ?? "", ...(query !== undefined ? { query } : {}), ...(name !== undefined ? { name } : {}), ...(args !== undefined ? { args } : {}) };
+        return { action: text(given.action) ?? "", ...(query !== undefined ? { query } : {}), name: name ?? "", ...(args !== undefined ? { args } : {}) };
       },
       // Declared to the model while it is active, never callable from a script or another tool: it would call itself.
       exposure: "model-only",
@@ -592,7 +599,7 @@ export class ToolSearch {
         const name = typeof p?.name === "string" ? p.name.trim() : "";
         switch (p?.action) {
           case "search":
-            return this.search(typeof p.query === "string" ? p.query : "");
+            return this.search(typeof p.query === "string" && p.query.trim() ? p.query : name);
           case "describe":
             return this.describe(name);
           case "call":
