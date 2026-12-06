@@ -566,7 +566,7 @@ export class ToolSearch {
       parameters: Type.Object({
         action: Type.String({ description: "search, describe or call" }),
         query: Type.Optional(Type.String()),
-        name: Type.String({ description: "describe and call: the tool's name. search: the words to find tools by" }),
+        name: Type.String(),
         args: Type.Optional(
           Type.Union([Type.Object({}, { additionalProperties: true }), Type.String()], { description: "The tool's arguments: an object, or its JSON text" })
         ),
