@@ -1272,6 +1272,51 @@ export function extensionHolds(chatId: string): boolean {
  * each load, so a reload has what was installed since.
  */
 export function hostExtensions(chatId: string): { name: string; factory: (pi: any) => void }[] {
+  return halvesFor(
+    () => {
+      const row = getSession(chatId);
+      return row && chatOf(row);
+    },
+    (ext, own, chat) => ext.factories[0](own, chat),
+  );
+}
+
+/**
+ * A chat in Standard that is none of the portal's, for what the server halves give every chat's pi to be known without
+ * a chat: the skills the Settings → Skills page lists (api/skills.ts). One id for every look, so that a half that keeps
+ * something for each chat it is given keeps one thing for all of them.
+ */
+const LOOK_ID = "look";
+
+/**
+ * What the server halves would add to a chat's pi now, for a chat in Standard that works in `workspace`: handed to
+ * `use` as hostExtensions hands it to a chat's pi, and let go of once `use` is done. Only for what a look needs to know:
+ * no tool, handler or command it is given is the chat's, and none of the halves is told of a chat.
+ */
+export async function lookAtHalves<T>(workspace: string, use: (halves: { name: string; factory: (pi: any) => void }[]) => Promise<T>): Promise<T> {
+  const look: Chat = { id: LOOK_ID, title: "", workspace, status: "idle" };
+  const releases: (() => void)[] = [];
+  try {
+    return await use(
+      halvesFor(
+        () => look,
+        // A load of its own in the half's process, which no chat's load takes the place of (see look in isolated-half.ts).
+        async (ext, own, chat) => void releases.push(await ext.child!.look(own, chat)),
+      ),
+    );
+  } finally {
+    for (const release of releases) release();
+  }
+}
+
+/**
+ * One pi extension for each server half that adds to a chat's pi, for the chat `chatNow` says at the load (none, where
+ * it says none). `isolated` registers on `own` what a half in a process of its own adds.
+ */
+function halvesFor(
+  chatNow: () => Chat | undefined,
+  isolated: (ext: Running, own: any, chat: Chat) => unknown,
+): { name: string; factory: (pi: any) => void }[] {
   // One for each package, by its name: pi files what each registers under it, so its tools are a group of their own
   // in the settings, as a package's pi extension's are, and not one heap of every server half's.
   return [...running.values()]
@@ -1279,8 +1324,8 @@ export function hostExtensions(chatId: string): { name: string; factory: (pi: an
     .map((ext) => ({
       name: ext.half.name,
       factory: (pi: any) => {
-        const row = getSession(chatId);
-        if (!row) return;
+        const chat = chatNow();
+        if (!chat) return;
         // What it registers is its code too: its tools' calls, its handlers and its commands run as that, and a crash of it
         // ends them at once. A handler of a half that crashed is not called again: it has no more say in the chat. A turn
         // it asks for is the chat's pi's work, not its code.
@@ -1297,12 +1342,12 @@ export function hostExtensions(chatId: string): { name: string; factory: (pi: an
         });
         // In its own process: its one factory here asks it there, and registers on `own` what its factories registered.
         // pi waits for that, and keeps its failure as the chat's load error.
-        if (ext.child) return ext.factories[0](own, chatOf(row));
+        if (ext.child) return isolated(ext, own, chat);
         for (const factory of ext.factories) {
           let added: unknown;
           try {
             // As its code (see scope).
-            added = scope.run(ext, () => factory(own, chatOf(row)));
+            added = scope.run(ext, () => factory(own, chat));
           } catch (e) {
             // pi keeps it as the chat's load error, which the chat is told (see loadErrors in pi/sdk-client.ts), and
             // loads nothing of the package's in that chat.
