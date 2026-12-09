@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -60,7 +60,9 @@ test("the servers of the mcp.json files are not jobs, and what is not one of the
   }
 });
 
-test("a project's own mcp.json counts as well", async () => {
+test("a trusted project's own mcp.json counts as well", async () => {
+  // pi reads the project's file only in a project it trusts, as recorded in the agent dir's trust.json.
+  writeFileSync(path.join(agentDir, "trust.json"), JSON.stringify({ [realpathSync(workspace)]: true }));
   mkdirSync(path.join(workspace, ".pi"), { recursive: true });
   writeFileSync(path.join(workspace, ".pi", "mcp.json"), JSON.stringify({ mcpServers: { project: { command: "/bin/sleep", args: ["32"] } } }));
   const server = start("/bin/sleep", ["32"]);
@@ -73,6 +75,44 @@ test("a project's own mcp.json counts as well", async () => {
     }
     assert.ok(jobs.some((j) => j.command.includes("33")), "the process that is no server is listed");
     assert.ok(!jobs.some((j) => j.pids.includes(server.pid)), "the project server's session is not listed");
+  } finally {
+    server.kill("SIGKILL");
+    job.kill("SIGKILL");
+  }
+});
+
+test("a project pi does not trust configures nothing, and its servers stay jobs", async () => {
+  writeFileSync(path.join(agentDir, "trust.json"), JSON.stringify({ [realpathSync(workspace)]: false }));
+  writeFileSync(path.join(workspace, ".pi", "mcp.json"), JSON.stringify({ mcpServers: { untrusted: { command: "/bin/sleep", args: ["34"] } } }));
+  const server = start("/bin/sleep", ["34"]);
+  const job = start("/bin/sleep", ["35"]);
+  try {
+    let jobs = [];
+    for (let i = 0; i < 50 && !jobs.some((j) => j.command.includes("35")); i++) {
+      await new Promise((r) => setTimeout(r, 100));
+      jobs = await listJobs(workspace, false, true);
+    }
+    assert.ok(jobs.some((j) => j.command.includes("35")), "the process that is no server is listed");
+    assert.ok(jobs.some((j) => j.pids.includes(server.pid)), "an untrusted project's server is listed like any other job");
+  } finally {
+    server.kill("SIGKILL");
+    job.kill("SIGKILL");
+  }
+});
+
+test("trust of a folder above counts, as pi's nearest answer does", async () => {
+  writeFileSync(path.join(agentDir, "trust.json"), JSON.stringify({ [realpathSync(home)]: true }));
+  writeFileSync(path.join(workspace, ".pi", "mcp.json"), JSON.stringify({ mcpServers: { above: { command: "/bin/sleep", args: ["36"] } } }));
+  const server = start("/bin/sleep", ["36"]);
+  const job = start("/bin/sleep", ["37"]);
+  try {
+    let jobs = [];
+    for (let i = 0; i < 50 && !jobs.some((j) => j.command.includes("37")); i++) {
+      await new Promise((r) => setTimeout(r, 100));
+      jobs = await listJobs(workspace, false, true);
+    }
+    assert.ok(jobs.some((j) => j.command.includes("37")), "the process that is no server is listed");
+    assert.ok(!jobs.some((j) => j.pids.includes(server.pid)), "the server of a project trusted from above is not listed");
   } finally {
     server.kill("SIGKILL");
     job.kill("SIGKILL");

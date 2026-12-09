@@ -7,6 +7,7 @@ import { realPath } from "./within.js";
 import { EXECUTOR_KIND } from "./executor-kind.js";
 import { halfSessions } from "./isolated-half.js";
 import { readMcpFile } from "./api/mcp.js";
+import { piAgentDir } from "./pi-settings.js";
 
 /**
  * What the agent left running in a workspace: background shells, servers,
@@ -222,10 +223,9 @@ async function scan(root: string, fresh = false): Promise<Proc[]> {
   return (await cached.procs).filter((p) => within(root, p.cwd));
 }
 
-
 /**
  * The MCP servers pi starts, as command lines: the stdio entries of both `mcp.json` files — the user-level one and,
- * for each workspace, its project's. A server pi starts leads a session of its own (pi starts it detached), carries
+ * for each workspace pi trusts, its project's. A server pi starts leads a session of its own (pi starts it detached), carries
  * MARKER and works in the workspace — a job by every rule this module counts by — but it is part of the conversation,
  * not something the person started, and stopping it would end the chat's MCP connection. Its session is left out.
  */
@@ -246,8 +246,33 @@ function launchesOf(servers: Record<string, unknown>): McpLaunch[] {
   return out;
 }
 
-/** The project's own `mcp.json`, as pi reads it for a trusted project: empty when it has none or cannot be read. */
+/**
+ * Whether pi counts the folder as trusted, as pi reads its trust store: `<agent dir>/trust.json`, a folder to a
+ * decision, and the nearest answer among the folder and its parents counts. Absent or unreadable counts as not
+ * trusted, as for pi with no saved decision: an untrusted project's `.pi/mcp.json` configures nothing for it, so no
+ * server is started from it, and its command lines must not take jobs out of the list.
+ */
+function projectTrusted(root: string): boolean {
+  try {
+    const parsed: unknown = JSON.parse(readFileSync(path.join(piAgentDir(), "trust.json"), "utf8"));
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return false;
+    const decisions = parsed as Record<string, unknown>;
+    for (let dir = root; ; ) {
+      const decision = decisions[dir];
+      if (decision === true) return true;
+      if (decision === false) return false;
+      const parent = path.dirname(dir);
+      if (parent === dir) return false;
+      dir = parent;
+    }
+  } catch {
+    return false;
+  }
+}
+
+/** The project's own `mcp.json`, which pi reads only in a trusted project: empty when it has none, the project is not trusted, or it cannot be read. */
 function projectLaunches(root: string): McpLaunch[] {
+  if (!projectTrusted(root)) return [];
   try {
     const parsed = JSON.parse(readFileSync(path.join(root, ".pi", "mcp.json"), "utf8"));
     return launchesOf((parsed?.mcpServers ?? {}) as Record<string, unknown>);
