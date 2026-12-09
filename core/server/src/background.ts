@@ -1,11 +1,12 @@
 import { readFile, readdir, readlink, open } from "node:fs/promises";
-import { readFileSync } from "node:fs";
+import { readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { fieldsOf, signalSession, statOf } from "./proc-stat.js";
 import { within } from "./paths.js";
 import { realPath } from "./within.js";
 import { EXECUTOR_KIND } from "./executor-kind.js";
 import { halfSessions } from "./isolated-half.js";
+import { readMcpFile } from "./api/mcp.js";
 
 /**
  * What the agent left running in a workspace: background shells, servers,
@@ -17,7 +18,9 @@ import { halfSessions } from "./isolated-half.js";
  * are grouped by Unix session: pi starts each command in one of its own, so a
  * session is a job — `npm run dev &` and the node processes under it are one
  * entry. The person's own shells from the terminal panel carry no MARKER, and
- * are not found.
+ * are not found. The MCP servers pi starts for a conversation are not found
+ * either: they carry MARKER and work in the workspace, but they are part of
+ * the chat, not jobs of it (see isMcpServer).
  *
  * Linux only, and only for the host executor: a container's processes are
  * not in this /proc with paths that mean anything here.
@@ -194,7 +197,7 @@ async function walk(roots: string[]): Promise<Proc[]> {
     }
   };
   for (let i = 0; i < names.length; i += BATCH) await Promise.all(names.slice(i, i + BATCH).map(read));
-  return found;
+  return withoutMcpServers(found, roots);
 }
 
 /**
@@ -217,6 +220,92 @@ async function scan(root: string, fresh = false): Promise<Proc[]> {
     cached = { at: now, roots, procs: walk([...roots]) };
   }
   return (await cached.procs).filter((p) => within(root, p.cwd));
+}
+
+
+/**
+ * The MCP servers pi starts, as command lines: the stdio entries of both `mcp.json` files — the user-level one and,
+ * for each workspace, its project's. A server pi starts leads a session of its own (pi starts it detached), carries
+ * MARKER and works in the workspace — a job by every rule this module counts by — but it is part of the conversation,
+ * not something the person started, and stopping it would end the chat's MCP connection. Its session is left out.
+ */
+interface McpLaunch {
+  command: string;
+  args: string[];
+}
+
+/** The stdio servers of an `mcpServers` map: the command and args pi starts them with. An entry without a command (a URL) starts no process. */
+function launchesOf(servers: Record<string, unknown>): McpLaunch[] {
+  const out: McpLaunch[] = [];
+  for (const entry of Object.values(servers)) {
+    if (!entry || typeof entry !== "object") continue;
+    const { command, args } = entry as { command?: unknown; args?: unknown };
+    if (typeof command !== "string" || !command) continue;
+    out.push({ command, args: Array.isArray(args) ? args.filter((a): a is string => typeof a === "string") : [] });
+  }
+  return out;
+}
+
+/** The project's own `mcp.json`, as pi reads it for a trusted project: empty when it has none or cannot be read. */
+function projectLaunches(root: string): McpLaunch[] {
+  try {
+    const parsed = JSON.parse(readFileSync(path.join(root, ".pi", "mcp.json"), "utf8"));
+    return launchesOf((parsed?.mcpServers ?? {}) as Record<string, unknown>);
+  } catch {
+    return [];
+  }
+}
+
+function mcpLaunches(roots: string[]): McpLaunch[] {
+  try {
+    const launches = launchesOf(readMcpFile().config.mcpServers);
+    for (const root of roots) launches.push(...projectLaunches(root));
+    return launches;
+  } catch {
+    // A file that cannot be read configures nothing, as for pi: every session stays a job.
+    return [];
+  }
+}
+
+const sameArgs = (argv: string[], args: string[]): boolean => argv.length === args.length && argv.join("\0") === args.join("\0");
+const sameLine = (argv: string[], command: string, args: string[]): boolean => argv.length === args.length + 1 && argv[0] === command && sameArgs(argv.slice(1), args);
+
+/** Where PATH puts a bare command name, as the kernel would run it. */
+function which(command: string): string | undefined {
+  for (const dir of (process.env.PATH ?? "").split(path.delimiter)) {
+    if (!dir) continue;
+    const full = path.join(dir, command);
+    try {
+      statSync(full);
+      return full;
+    } catch {
+      // Not here; keep looking.
+    }
+  }
+  return undefined;
+}
+
+/**
+ * Whether `argv` is the command line of one of the configured servers: as configured, with the command resolved
+ * through PATH, or re-exec'd by a launcher that keeps the configured args at the end of the line — `uvx` runs
+ * `uv tool uvx …`, and the head of the line still names the command it was started as.
+ */
+export function isMcpServer(argv: string[], launches: McpLaunch[]): boolean {
+  for (const { command, args } of launches) {
+    if (sameLine(argv, command, args)) return true;
+    const resolved = command.includes(path.sep) ? command : which(command);
+    if (resolved && sameLine(argv, resolved, args)) return true;
+    if (args.length && argv.length > args.length && sameArgs(argv.slice(-args.length), args) && path.basename(argv[argv.length - args.length - 1]) === path.basename(command)) return true;
+  }
+  return false;
+}
+
+/** The processes whose session is led by one of the servers, taken out: the server itself and whatever it started. */
+function withoutMcpServers(procs: Proc[], roots: string[]): Proc[] {
+  const launches = mcpLaunches(roots);
+  if (!launches.length) return procs;
+  const sids = new Set(procs.filter((p) => p.pid === p.sid && isMcpServer(p.argv, launches)).map((p) => p.sid));
+  return sids.size ? procs.filter((p) => !sids.has(p.sid)) : procs;
 }
 
 const SHELL = /(^|\/)(ba|z|da)?sh$/;
