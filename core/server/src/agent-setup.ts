@@ -30,12 +30,18 @@ const EDITABLE_FILES = [...AGENT_FILES, WATCH_FILE] as const;
 const filePath = (name: string, home = agentHome()) => path.join(home, name);
 
 /**
- * Whether the three files are there. By lstat, as the wizard asks: a link that leads
+ * Whether the agent's files are there. By lstat, as the wizard asks: a link that leads
  * nowhere is something there, and the wizard does not write through it, so asking
  * `existsSync` would offer a wizard that can never finish.
+ *
+ * While an extension holds the memory (`portal.memory.hold`), MEMORY.md is not read
+ * (#384), so it is not asked for: an agent counts as set up when SOUL.md and
+ * PrimaryUser.md are there and the memory is either held or present as a file.
  */
-export const isInitialised = (home = agentHome()): boolean =>
-  AGENT_FILES.every((f) => lstatSync(filePath(f, home), { throwIfNoEntry: false }));
+export const isInitialised = (home = agentHome()): boolean => {
+  const required = memoryHolder() ? AGENT_FILES.filter((f) => f !== "MEMORY.md") : AGENT_FILES;
+  return required.every((f) => lstatSync(filePath(f, home), { throwIfNoEntry: false }));
+};
 
 /**
  * A file of the agent's as it is now: its text and when it last changed, or
