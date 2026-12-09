@@ -35,7 +35,7 @@ export class ErrorBoundary extends Component<{ resetKey: string; fallback?: (err
     // A part that could not be fetched fails again however often it is asked for: only a reload helps.
     const fetching = error instanceof ChunkLoadFailed;
     return (
-      <div role="alert" className="flex h-full flex-col items-center justify-center gap-3 px-6 text-center">
+      <div role="alert" className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 px-6 text-center">
         <div className="grid h-11 w-11 place-items-center rounded-2xl bg-danger/10 text-danger">
           <LuTriangleAlert className="h-5 w-5" />
         </div>
