@@ -34,7 +34,9 @@ export function parseModelList(json: unknown): string[] {
 /** Asks `baseUrl` for its models and returns their ids. The key goes with this request, to this address. */
 export async function listModels(baseUrl: string, apiKey: string): Promise<string[]> {
   const url = new URL(baseUrl);
-  url.pathname = `${url.pathname.replace(/\/+$/, "").replace(/\/models$/, "")}/models`;
+  // An address may already end with an image route — the one it was saved with, as endpointUrl and editEndpointUrl
+  // take it off themselves: the models are listed at the base's /models, not inside a route.
+  url.pathname = `${url.pathname.replace(/\/+$/, "").replace(/\/images\/(generations|edits)$/, "").replace(/\/models$/, "")}/models`;
   const signal = AbortSignal.timeout(MODELS_TIMEOUT_MS);
   let res;
   try {

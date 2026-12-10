@@ -80,7 +80,12 @@ test('listModels asks at {base}/models, whatever the address ends with', async (
     assert.deepEqual(await listModels(`${endpoint.origin}/v1`, ''), ['m']);
     assert.deepEqual(await listModels(`${endpoint.origin}/v1/`, ''), ['m']);
     assert.deepEqual(await listModels(`${endpoint.origin}/v1/models`, ''), ['m']);
+    // A saved address may already end with an image route, as it was saved with; the models are at the base's.
+    assert.deepEqual(await listModels(`${endpoint.origin}/v1/images/generations`, ''), ['m']);
+    assert.deepEqual(await listModels(`${endpoint.origin}/v1/images/edits`, ''), ['m']);
     assert.deepEqual(endpoint.seen.map((s) => [s.method, s.url]), [
+      ['GET', '/v1/models'],
+      ['GET', '/v1/models'],
       ['GET', '/v1/models'],
       ['GET', '/v1/models'],
       ['GET', '/v1/models'],
@@ -186,19 +191,19 @@ test('the editing endpoint asked without an address of its own is the generation
 test('the route says what is wrong when there is no address, or the endpoint cannot be asked', async () => {
   const data = realpathSync(scratch('media-models-'));
   const half = await start(data);
+  const endpoint = await fakeEndpoint({ error: { message: 'no such route' } }, 404);
   try {
     // Nothing saved: said, not asked.
     const none = await get(`${half.base}/settings/images/models?kind=generate`);
     assert.equal(none.status, 400);
     // An endpoint that answers 404: said with what it answered.
-    const endpoint = await fakeEndpoint({ error: { message: 'no such route' } }, 404);
     await put(`${half.base}/settings/images`, { enabled: true, baseUrl: `${endpoint.origin}/v1` });
     const failed = await get(`${half.base}/settings/images/models?kind=generate`);
     assert.equal(failed.status, 502);
     assert.match((failed.body as { error: string }).error, /404/);
     assert.match((failed.body as { error: string }).error, /no such route/);
-    endpoint.close();
   } finally {
+    endpoint.close();
     await half.stop();
   }
 });

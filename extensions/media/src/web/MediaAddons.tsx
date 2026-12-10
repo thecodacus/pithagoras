@@ -173,14 +173,25 @@ export function ImagesAddon({ onError }: { onError: (e: string) => void }) {
       if (detectSeq.current[kind] === seq) setDetecting((d) => ({ ...d, [kind]: false }));
     }
   };
-  // Asked once when the section first opens with an address saved, as the provider settings ask as soon as they have one.
-  const askedOnce = useRef(false);
+  // Asked as soon as an address is saved, as the provider settings ask as soon as they have one, and again when a
+  // saved address moves: the models are the endpoint's, so the address is what they belong to. Each endpoint is
+  // asked for itself — an editing-only setup has no generation address to ask — and one emptied has none: its list
+  // is taken away.
+  const autoAsked = useRef({ generate: "", edit: "" });
   useEffect(() => {
-    if (!open || askedOnce.current || !images?.baseUrl) return;
-    askedOnce.current = true;
-    void detect("generate", "").then(() => {
-      if (images.editBaseUrl || images.baseUrl) void detect("edit", "");
-    });
+    if (!open || !images) return;
+    const gen = images.baseUrl;
+    const edit = images.editBaseUrl || images.baseUrl;
+    if (gen !== autoAsked.current.generate) {
+      autoAsked.current.generate = gen;
+      if (gen) void detect("generate", "");
+      else setGenModels([]);
+    }
+    if (edit !== autoAsked.current.edit) {
+      autoAsked.current.edit = edit;
+      if (edit) void detect("edit", "");
+      else setEditModels([]);
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, images]);
 
@@ -394,7 +405,7 @@ export function ImagesAddon({ onError }: { onError: (e: string) => void }) {
                   onChange={(model) => editEdit({ model })}
                   models={editModels}
                   label={t("Editing model")}
-                  onDetect={() => void detect("edit", editForm.baseUrl)}
+                  onDetect={() => void detect("edit", editForm.baseUrl || form.baseUrl)}
                   detecting={detecting.edit}
                   error={detectError.edit}
                   onAdd={(name) => {
