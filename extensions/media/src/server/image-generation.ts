@@ -68,9 +68,33 @@ export interface ImageGenerationConfig {
    * and editing: either address moving to another server takes it off again.
    */
   sdExtras: boolean;
+  /**
+   * Models added by name in the settings, kept past what the endpoint lists: a list can be short, wrong, or not
+   * answerable at all, and a model the person knows by name is still a model to pick. Shared by both endpoints, and
+   * kept when either address moves — these are the person's names, not the endpoint's.
+   */
+  models: string[];
+  /** Models the endpoint lists that the person keeps out of the model menus; see `models` for what they are kept as. */
+  hiddenModels: string[];
 }
 
 const text = (v: unknown): string => (typeof v === "string" ? v : "");
+
+/** How many model names a list may hold. */
+const MAX_MODEL_NAMES = 200;
+
+/** A list of model names as it is kept: strings of at most 200 characters, deduped, in the order given. */
+function parseModelNames(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  const seen = new Set<string>();
+  for (const item of value) {
+    if (typeof item !== "string") continue;
+    const name = item.trim();
+    if (name && name.length <= 200) seen.add(name);
+    if (seen.size >= MAX_MODEL_NAMES) break;
+  }
+  return [...seen];
+}
 
 const validTimeout = (v: unknown): v is number => Number.isInteger(v) && (v as number) >= TIMEOUT_SECONDS.min && (v as number) <= TIMEOUT_SECONDS.max;
 
@@ -105,6 +129,9 @@ export function imageGenerationConfig(): ImageGenerationConfig {
     timeoutSeconds: validTimeout(raw.timeoutSeconds) ? raw.timeoutSeconds : TIMEOUT_SECONDS.default,
     // A setup saved before there was the switch has it off.
     sdExtras: raw.sdExtras === true,
+    // A setup saved before there were lists has none, and an unreadable one is as good as none.
+    models: parseModelNames(raw.models),
+    hiddenModels: parseModelNames(raw.hiddenModels),
   };
 }
 
@@ -173,6 +200,10 @@ export interface ImageGenerationPatch {
   /** Whole seconds, from TIMEOUT_SECONDS.min to its max; null takes the saved one away, which is the default again. */
   timeoutSeconds?: number | null;
   sdExtras?: boolean;
+  /** The models added by name, as the whole list: a change replaces it. */
+  models?: string[];
+  /** The models kept out of the menus, as the whole list: a change replaces it. */
+  hiddenModels?: string[];
 }
 
 /** An API address as the settings keep it, or the reason it is not one. */
@@ -211,6 +242,14 @@ export function parseImageGenerationPatch(body: unknown): ImageGenerationPatch |
     const given = b[field];
     if (typeof given !== "string" || given.length > 200) return "The model must be text of at most 200 characters";
     patch[field] = given.trim();
+  }
+  for (const field of ["models", "hiddenModels"] as const) {
+    if (b[field] === undefined) continue;
+    if (!Array.isArray(b[field]) || b[field].length > MAX_MODEL_NAMES) return `The ${field === "models" ? "added" : "hidden"} models must be a list of at most ${MAX_MODEL_NAMES} names`;
+    for (const item of b[field]) {
+      if (typeof item !== "string" || !item.trim() || item.trim().length > 200) return "A model name must be text of at most 200 characters";
+    }
+    patch[field] = parseModelNames(b[field]);
   }
   if (b.size !== undefined) {
     if (typeof b.size !== "string") return 'The size looks like "1024x1024"';
@@ -253,7 +292,8 @@ export const originOf = (address: string): string => {
  * does "takes several pictures", which was said of one endpoint and is not
  * assumed of another. And so does "stable-diffusion.cpp", which is said of the
  * endpoint as a whole: either address moving takes it off, since any other
- * server would read what it makes the Media page send as part of the description.
+ * server would read what it makes the Media page send as part of the description. Both model lists — the added and
+ * the hidden — are the person's own names and are not the endpoint's to take away: they stay through a move.
  */
 export function saveImageGeneration(patch: ImageGenerationPatch): ImageGenerationConfig {
   const had = imageGenerationConfig();

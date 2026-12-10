@@ -191,6 +191,9 @@ export function ImageMaker({
       live = false;
     };
   }, [editing, hasReferences, changing, generating, features.baseUrl, features.editBaseUrl]);
+  // What the menu offers: the endpoint's list without the hidden ones, and the models added by name in the settings,
+  // which are kept past the endpoint's list — so they are offered even when the endpoint cannot be asked.
+  const offered = [...models.filter((model) => !features.hiddenModels.includes(model)), ...features.models.filter((model) => !models.includes(model))];
   // The references are open in Generate: the row of pictures is theirs then, as it is the change's in Edit.
   const referring = !editing && generating && referencesOpen;
   const list = editing ? sources : references;
@@ -382,8 +385,8 @@ export function ImageMaker({
             }}
             options={[
               { value: "", label: empty },
-              ...models.map((model) => ({ value: model, label: model })),
-              ...(shownModel && !models.includes(shownModel) ? [{ value: shownModel, label: shownModel }] : []),
+              ...offered.map((model) => ({ value: model, label: model })),
+              ...(shownModel && !offered.includes(shownModel) ? [{ value: shownModel, label: shownModel }] : []),
             ]}
           />
         </div>

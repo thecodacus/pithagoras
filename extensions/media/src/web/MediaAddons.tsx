@@ -148,10 +148,11 @@ export function ImagesAddon({ onError }: { onError: (e: string) => void }) {
   // What is changed here and not saved is in no other place.
   ui.useUnsavedDraft(!!draft || !!editDraft);
   const [open, toggle] = useSectionOpen("image", images ? images.baseUrl !== "" : undefined, !!draft || !!editDraft);
-  // The models the endpoints list, for the model menus: asked of the endpoint when the section first opens with an
-  // address saved, and by the button beside each field, which asks of the address typed there.
-  const [genModels, setGenModels] = useState<string[]>([]);
-  const [editModels, setEditModels] = useState<string[]>([]);
+  // The models each endpoint lists, for the model menus: asked of the endpoint when the section first opens with an
+  // address saved, and by the button beside each field, which asks of the address typed there. What is added by name
+  // and what is hidden is kept in the settings themselves (images.models, images.hiddenModels), not here.
+  const [genDetected, setGenDetected] = useState<string[]>([]);
+  const [editDetected, setEditDetected] = useState<string[]>([]);
   // Each endpoint is detected for itself: its own spin and its own error, and an answer that comes after a newer
   // ask of the same endpoint is not kept.
   const [detecting, setDetecting] = useState({ generate: false, edit: false });
@@ -164,8 +165,8 @@ export function ImagesAddon({ onError }: { onError: (e: string) => void }) {
     try {
       const { models } = await api.imageModels(kind, baseUrl.trim() || undefined);
       if (detectSeq.current[kind] === seq) {
-        if (kind === "generate") setGenModels(models);
-        else setEditModels(models);
+        if (kind === "generate") setGenDetected(models);
+        else setEditDetected(models);
       }
     } catch (e) {
       if (detectSeq.current[kind] === seq) setDetectError((prev) => ({ ...prev, [kind]: (e as Error).message }));
@@ -185,12 +186,12 @@ export function ImagesAddon({ onError }: { onError: (e: string) => void }) {
     if (gen !== autoAsked.current.generate) {
       autoAsked.current.generate = gen;
       if (gen) void detect("generate", "");
-      else setGenModels([]);
+      else setGenDetected([]);
     }
     if (edit !== autoAsked.current.edit) {
       autoAsked.current.edit = edit;
       if (edit) void detect("edit", "");
-      else setEditModels([]);
+      else setEditDetected([]);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, images]);
@@ -291,14 +292,26 @@ export function ImagesAddon({ onError }: { onError: (e: string) => void }) {
               <ModelPicker
                 value={form.model}
                 onChange={(model) => edit({ model })}
-                models={genModels}
+                detected={genDetected}
+                custom={images.models}
+                hidden={images.hiddenModels}
                 onDetect={() => void detect("generate", form.baseUrl)}
                 detecting={detecting.generate}
                 error={detectError.generate}
                 onAdd={(name) => {
-                  setGenModels((m) => (m.includes(name) ? m : [...m, name].sort()));
                   edit({ model: name });
+                  void change({ models: [...images.models, name] });
                 }}
+                onRemove={(name) => {
+                  if (form.model === name) edit({ model: "" });
+                  void change({ models: images.models.filter((m) => m !== name) });
+                }}
+                onRename={(from, to) => {
+                  if (form.model === from) edit({ model: to });
+                  void change({ models: images.models.map((m) => (m === from ? to : m)) });
+                }}
+                onHide={(name) => void change({ hiddenModels: [...images.hiddenModels, name] })}
+                onUnhide={(name) => void change({ hiddenModels: images.hiddenModels.filter((m) => m !== name) })}
               />
             </div>
           </div>
@@ -403,15 +416,27 @@ export function ImagesAddon({ onError }: { onError: (e: string) => void }) {
                 <ModelPicker
                   value={editForm.model}
                   onChange={(model) => editEdit({ model })}
-                  models={editModels}
+                  detected={editDetected}
+                  custom={images.models}
+                  hidden={images.hiddenModels}
                   label={t("Editing model")}
                   onDetect={() => void detect("edit", editForm.baseUrl || form.baseUrl)}
                   detecting={detecting.edit}
                   error={detectError.edit}
                   onAdd={(name) => {
-                    setEditModels((m) => (m.includes(name) ? m : [...m, name].sort()));
                     editEdit({ model: name });
+                    void change({ models: [...images.models, name] });
                   }}
+                  onRemove={(name) => {
+                    if (editForm.model === name) editEdit({ model: "" });
+                    void change({ models: images.models.filter((m) => m !== name) });
+                  }}
+                  onRename={(from, to) => {
+                    if (editForm.model === from) editEdit({ model: to });
+                    void change({ models: images.models.map((m) => (m === from ? to : m)) });
+                  }}
+                  onHide={(name) => void change({ hiddenModels: [...images.hiddenModels, name] })}
+                  onUnhide={(name) => void change({ hiddenModels: images.hiddenModels.filter((m) => m !== name) })}
                 />
               </div>
             </div>

@@ -71,7 +71,7 @@ const svg = (id: string, w = 800, h = 600) => {
 const feature = (over: Record<string, unknown> = {}) => {
   const f = {
     enabled: true, baseUrl: 'https://images.example.com/v1', model: 'image-model', size: '1024x1024', keySet: true,
-    editEnabled: true, editBaseUrl: '', editModel: '', editMultiple: false, timeoutSeconds: 300, editKeySet: false, editReady: true, sdExtras: false, ...over,
+    editEnabled: true, editBaseUrl: '', editModel: '', editMultiple: false, timeoutSeconds: 300, editKeySet: false, editReady: true, sdExtras: false, models: [], hiddenModels: [], ...over,
   };
   // The portal says whether pictures can be made, as it says whether they can be changed.
   return { ready: f.enabled && f.baseUrl !== '', ...f };
@@ -2574,6 +2574,23 @@ test('with references the Model field stays usable: the editing model is presele
   await page.getByRole('button', { name: 'Make the picture' }).click();
   await expect.poll(() => p.state.generated.length).toBe(1);
   expect(p.state.generated[0]).toEqual({ prompt: 'The fox, sailing', model: 'other-edit-model', count: 1, references: [sheet.id] });
+});
+
+test('the model menu offers the models added by name in the settings, and leaves out the hidden ones', async ({ page }) => {
+  await portal(page, { images: feature({ models: ['added-model'], hiddenModels: ['listed-model'] }), models: ['listed-model', 'listed-other'] });
+  await page.goto('/x/pithagoras-media/media');
+  await page.locator('#image-model').click();
+  // What the endpoint lists that is not hidden, and what was added by name.
+  await expect(page.getByRole('option', { name: 'listed-other', exact: true })).toBeVisible();
+  await expect(page.getByRole('option', { name: 'added-model', exact: true })).toBeVisible();
+  await expect(page.getByRole('option', { name: 'listed-model', exact: true })).toHaveCount(0);
+});
+
+test('models added by name are offered on the Media page even when the endpoint lists none', async ({ page }) => {
+  await portal(page, { images: feature({ models: ['added-model'] }) });
+  await page.goto('/x/pithagoras-media/media');
+  await page.locator('#image-model').click();
+  await expect(page.getByRole('option', { name: 'added-model', exact: true })).toBeVisible();
 });
 
 test('with no editing model set, the Model field says references use the editing endpoint’s own', async ({ page }) => {

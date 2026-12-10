@@ -73,11 +73,11 @@ function parts(seen: Seen): Record<string, { filename?: string; type?: string; b
 const json = (res: ServerResponse, body: unknown, status = 200) => res.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(body));
 const b64 = (bytes: Buffer) => bytes.toString("base64");
 const config = (baseUrl: string, more: Partial<ReturnType<typeof gen.imageGenerationConfig>> = {}) => ({
-  enabled: true, baseUrl, model: "image-model", size: "", apiKey: KEY, editEnabled: false, editBaseUrl: "", editModel: "", editApiKey: "", editMultiple: false, editMaxSize: "", timeoutSeconds: 300, sdExtras: false, ...more,
+  enabled: true, baseUrl, model: "image-model", size: "", apiKey: KEY, editEnabled: false, editBaseUrl: "", editModel: "", editApiKey: "", editMultiple: false, editMaxSize: "", timeoutSeconds: 300, sdExtras: false, models: [], hiddenModels: [], ...more,
 });
 /** What the page is told of a fresh install, with `more` changed. */
 const fresh = (more: Record<string, unknown> = {}) => ({
-  enabled: false, baseUrl: "", model: "", size: "", keySet: false, editEnabled: false, editBaseUrl: "", editModel: "", editMultiple: false, editMaxSize: "", timeoutSeconds: 300, sdExtras: false, editKeySet: false, ready: false, editReady: false, ...more,
+  enabled: false, baseUrl: "", model: "", size: "", keySet: false, editEnabled: false, editBaseUrl: "", editModel: "", editMultiple: false, editMaxSize: "", timeoutSeconds: 300, sdExtras: false, editKeySet: false, ready: false, editReady: false, models: [], hiddenModels: [], ...more,
 });
 
 test("a request is checked: the address is a base with no secret in it, the size a real one", () => {
@@ -1828,6 +1828,33 @@ test("the Stable Diffusion switch is off in a setup saved without it, is a plain
   assert.equal(gen.imageGenerationConfig().baseUrl, "https://images.example.com/v1", "the rest is as it was");
   putSetting("image_generation", JSON.stringify({ sdExtras: "true" }));
   assert.equal(gen.imageGenerationConfig().sdExtras, false, "only a true is on");
+  reset();
+});
+
+test("the models added by name and the ones kept out of the menus are the person's lists: checked, saved, and kept through a move", () => {
+  reset();
+  // A setup saved before there were lists has none.
+  putSetting("image_generation", JSON.stringify({ enabled: true, baseUrl: "https://images.example.com/v1" }));
+  assert.deepEqual(gen.imageGenerationConfig().models, []);
+  assert.deepEqual(gen.imageGenerationConfig().hiddenModels, []);
+  // The patch is checked: a list, of names.
+  assert.match(String(gen.parseImageGenerationPatch({ models: "x" })), /added models must be a list/);
+  assert.match(String(gen.parseImageGenerationPatch({ hiddenModels: [1] })), /A model name must be text/);
+  assert.match(String(gen.parseImageGenerationPatch({ models: [""] })), /A model name must be text/);
+  assert.deepEqual(gen.parseImageGenerationPatch({ models: [" b ", "a", "a"] }), { models: ["b", "a"] }, "deduped, trimmed, in the order given");
+  // Saved, and told of: the state carries the lists, so the Media page can offer them without asking the endpoint.
+  gen.saveImageGeneration({ models: ["test", "other"], hiddenModels: ["listed"] });
+  assert.deepEqual(gen.imageGenerationConfig().models, ["test", "other"]);
+  assert.deepEqual(gen.imageGenerationState().models, ["test", "other"]);
+  assert.deepEqual(gen.imageGenerationState().hiddenModels, ["listed"]);
+  // The lists are the person's names, not the endpoint's: they stay when the address moves.
+  gen.saveImageGeneration({ baseUrl: "https://other.example.com/v1" });
+  assert.deepEqual(gen.imageGenerationConfig().models, ["test", "other"]);
+  assert.deepEqual(gen.imageGenerationConfig().hiddenModels, ["listed"]);
+  // An unreadable list is as good as none.
+  putSetting("image_generation", JSON.stringify({ models: "x", hiddenModels: [null, 3] }));
+  assert.deepEqual(gen.imageGenerationConfig().models, []);
+  assert.deepEqual(gen.imageGenerationConfig().hiddenModels, []);
   reset();
 });
 

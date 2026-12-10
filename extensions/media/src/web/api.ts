@@ -118,6 +118,10 @@ export interface ImagesFeature {
   editReady: boolean;
   /** The endpoint is stable-diffusion.cpp's server: the page shows, and sends, the settings that only it reads. Off by default. */
   sdExtras: boolean;
+  /** Models added by name in the settings, kept past what the endpoint lists. */
+  models: string[];
+  /** Models the endpoint lists that are kept out of the model menus. */
+  hiddenModels: string[];
 }
 
 /** Made on the page, made by the agent in a chat, or found in a folder the agent's tools write into, with no chat to name. */
@@ -242,6 +246,10 @@ export interface ImagesFeaturePatch {
   /** null takes a saved limit away: the default again. */
   timeoutSeconds?: number | null;
   sdExtras?: boolean;
+  /** The whole list of models added by name: a change replaces it. */
+  models?: string[];
+  /** The whole list of models kept out of the menus: a change replaces it. */
+  hiddenModels?: string[];
 }
 
 /** Video generation as the page is told it: never the key, only whether one is set. */

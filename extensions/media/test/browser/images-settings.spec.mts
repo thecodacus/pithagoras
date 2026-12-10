@@ -4,9 +4,9 @@ import { test, expect, mockPortal } from '../../../../tests/browser/portal-mock'
 test.use({ installed: ['extensions/media'] });
 
 /** The image model of Media's page in Settings (src/web/MediaAddons.tsx, ImagesAddon) over a portal whose image settings are made up. */
-async function portal(page: Page) {
+async function portal(page: Page, { listed = [] as string[] } = {}) {
   const sent: { path: string; body: any }[] = [];
-  const images = { enabled: false, baseUrl: '', model: '', size: '', keySet: false, editEnabled: false, editBaseUrl: '', editModel: '', editMultiple: false, editMaxSize: '', editKeySet: false, timeoutSeconds: 300, sdExtras: false, ready: false, editReady: false };
+  const images = { enabled: false, baseUrl: '', model: '', size: '', keySet: false, editEnabled: false, editBaseUrl: '', editModel: '', editMultiple: false, editMaxSize: '', editKeySet: false, timeoutSeconds: 300, sdExtras: false, models: [], hiddenModels: [], ready: false, editReady: false };
   await mockPortal(page, async ({ path: p, method, json }) => {
     // Settings lists the extension as the portal has it installed.
     if (p === '/api/extensions') return { settingsPath: '/a/settings.json', extensions: [{ spec: 'extensions/media', name: 'pithagoras-media', version: '0.1.0', settings: [] }] };
@@ -15,8 +15,8 @@ async function portal(page: Page) {
     // The page has the video model beside the image model: here it is not set up.
     if (p === '/api/x/pithagoras-media/settings/videos' && method === 'GET') return { videos: { enabled: false, backend: 'sdcpp', backends: [{ id: 'sdcpp', label: 'stable-diffusion.cpp' }], baseUrl: '', model: '', size: '', frames: null, fps: null, keySet: false, timeoutSeconds: 1800, storageLimitMb: 0, ready: false } };
     if (p === '/api/x/pithagoras-media/settings/images' && method === 'GET') return { images };
-    // The model menus ask the endpoint for its models; here it lists none, so the menus offer only what is added by name.
-    if (p === '/api/x/pithagoras-media/settings/images/models' && method === 'GET') return { models: [] };
+    // The model menus ask the endpoint for its models; here it lists `listed`, none by default, so the menus offer only what is added by name.
+    if (p === '/api/x/pithagoras-media/settings/images/models' && method === 'GET') return { models: listed };
     if (p === '/api/x/pithagoras-media/settings/images' && method === 'PUT') {
       const patch = json();
       sent.push({ path: p, body: patch });
@@ -72,9 +72,12 @@ test('Escape over the image endpoint that was typed in asks first, and over one 
   await ask.getByRole('button', { name: 'Cancel' }).click();
   await expect(address).toHaveValue('https://images.example.com/v1');
   await addModelByName(imagePanel(page), 'image-model');
+  // The model added by name is kept at once: the list is not part of the form's unsaved changes.
+  expect(sent).toEqual([{ path: '/api/x/pithagoras-media/settings/images', body: { models: ['image-model'] } }]);
   await imagePanel(page).getByRole('button', { name: 'Save', exact: true }).click();
   await expect(imagePanel(page).getByRole('button', { name: 'Save', exact: true })).toBeHidden();
-  expect(sent).toHaveLength(1);
+  expect(sent).toHaveLength(2);
+  expect(sent.at(-1)!.body).toEqual({ baseUrl: 'https://images.example.com/v1', model: 'image-model', size: '' });
   await page.keyboard.press('Escape');
   await expect(addons(page)).toBeHidden();
 });
@@ -98,7 +101,10 @@ test('image generation needs an endpoint before it can be switched on, and the k
   await expect(panel.getByText('Save or discard the changes first.')).toBeVisible();
   await panel.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(panel.getByRole('button', { name: 'Save', exact: true })).toBeHidden();
-  expect(sent).toEqual([{ path: '/api/x/pithagoras-media/settings/images', body: { baseUrl: 'https://images.example.com/v1', model: 'image-model', size: '', apiKey: 'sk-test-123' } }]);
+  expect(sent).toEqual([
+    { path: '/api/x/pithagoras-media/settings/images', body: { models: ['image-model'] } },
+    { path: '/api/x/pithagoras-media/settings/images', body: { baseUrl: 'https://images.example.com/v1', model: 'image-model', size: '', apiKey: 'sk-test-123' } },
+  ]);
   // The page is told only that a key is set: the field is empty and says so.
   await expect(panel.getByLabel('API key')).toHaveValue('');
   await expect(panel.getByLabel('API key')).toHaveAttribute('placeholder', 'saved — type to replace');
@@ -341,6 +347,39 @@ test('Stable Diffusion extra settings is a switch of its own, off by default, th
   await expect(sd).toBeDisabled();
   await panel.getByRole('button', { name: 'Discard' }).click();
   await expect(sd).toBeEnabled();
+});
+
+test('the model lists are kept: added by name at once, and removed, renamed, hidden and shown from the manage panel', async ({ page }) => {
+  const { sent } = await portal(page, { listed: ['listed-model'] });
+  await page.goto('/settings/x/pithagoras-media');
+  const panel = imagePanel(page);
+  // An address is saved, so the endpoint is asked for its models on its own.
+  await panel.getByLabel('API address').fill('https://images.example.com/v1');
+  await panel.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(panel.getByRole('button', { name: 'Save', exact: true })).toBeHidden();
+  // Added by name: kept at once, so the Media page has it even before anything of the form is saved.
+  await addModelByName(panel, 'image-model');
+  expect(sent.at(-1)!.body).toEqual({ models: ['image-model'] });
+  // The manage panel says what every menu knows: what was added, what the endpoint lists.
+  await panel.getByRole('button', { name: 'Manage the models' }).click();
+  await expect(panel.getByText('Added by name')).toBeVisible();
+  await expect(panel.getByText('Listed by the endpoint')).toBeVisible();
+  // A listed model is kept out of the menus, and comes back with a show.
+  await panel.getByRole('button', { name: 'Keep listed-model out of the menus' }).click();
+  expect(sent.at(-1)!.body).toEqual({ hiddenModels: ['listed-model'] });
+  await expect(panel.getByText('Hidden')).toBeVisible();
+  await panel.getByRole('button', { name: 'Bring listed-model back into the menus' }).click();
+  expect(sent.at(-1)!.body).toEqual({ hiddenModels: [] });
+  // An added model is renamed, and the choice follows it.
+  await panel.getByRole('button', { name: 'Give image-model another name' }).click();
+  await panel.getByLabel("The model's new name").fill('renamed-model');
+  await panel.getByRole('button', { name: 'Rename' }).click();
+  expect(sent.at(-1)!.body).toEqual({ models: ['renamed-model'] });
+  // And removed.
+  await panel.getByRole('button', { name: 'Remove renamed-model' }).click();
+  expect(sent.at(-1)!.body).toEqual({ models: [] });
+  await panel.getByRole('button', { name: 'Done' }).click();
+  await expect(panel.getByRole('button', { name: 'Manage the models' })).toBeVisible();
 });
 
 test("Media's page in Settings holds the image settings and no switch for the tools themselves", async ({ page }) => {
