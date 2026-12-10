@@ -110,7 +110,9 @@ export function ModelPicker({
           </button>
         )}
       </div>
-      {adding && (
+      {/* A disabled picker is out of reach entirely: a form or panel left open while it is could still reach the
+          caller's callbacks, and those are the settings of the provider the picker is of. */}
+      {adding && !disabled && (
         <div className="mt-1.5 flex items-center gap-1.5">
           <input
             value={named}
@@ -143,7 +145,7 @@ export function ModelPicker({
           </button>
         </div>
       )}
-      {managing && manageable && (
+      {managing && manageable && !disabled && (
         <div className="mt-1.5 space-y-2 rounded-lg border border-line bg-fg/[0.03] p-2">
           {custom.length > 0 && (
             <div>

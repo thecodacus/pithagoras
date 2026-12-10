@@ -169,6 +169,43 @@ test("a default size saved before sizes were limited, and outside the limits, is
   }
 });
 
+test("a setup saved before there were providers keeps what it had: the address an edit-only setup asked of, and a key with no address yet", () => {
+  const was = getSetting("image_generation");
+  try {
+    // Only editing: its own address and key, and no address for making. The old form allowed that setup, so the
+    // provider is kept by that address: edits go to the provider's address, and editing is still ready after the move.
+    putSetting("image_generation", JSON.stringify({ baseUrl: "", apiKey: "", enabled: false, editEnabled: true, editBaseUrl: "https://edit.example.com/v1", editApiKey: "edit-key", editModel: "edit-model" }));
+    let state = gen.imageGenerationState();
+    assert.equal(state.providers.length, 1, "the setup is kept, not dropped");
+    assert.equal(state.activeId, state.providers[0].id, "it is the one in use");
+    assert.equal(state.editReady, true, "editing is ready after the move");
+    assert.equal(state.editBaseUrl, "https://edit.example.com/v1", "edits go to the address that made them possible");
+    assert.equal(state.editModel, "edit-model", "the edit's model carries over");
+    assert.equal(state.ready, false, "making was never switched on");
+    assert.equal(state.providers[0].keySet, true, "the key it was given for editing is kept");
+
+    // A key with no address and no switch is worth keeping: it goes with the first address given it, and until then
+    // the provider is not in use — and none said stays none on the next read, it is not taken for the first's.
+    putSetting("image_generation", JSON.stringify({ apiKey: "saved-key" }));
+    state = gen.imageGenerationState();
+    assert.equal(state.providers.length, 1, "a saved key is kept");
+    assert.equal(state.providers[0].keySet, true);
+    assert.equal(state.activeId, null, "with no address to ask, nothing is in use");
+    assert.equal(gen.imageGenerationState().activeId, null);
+
+    // Both addresses: the provider is the one that made pictures, and the trade the move says is that edits go there.
+    putSetting("image_generation", JSON.stringify({ baseUrl: "https://make.example.com/v1", apiKey: "make-key", enabled: true, editEnabled: true, editBaseUrl: "https://edit.example.com/v1", editApiKey: "edit-key" }));
+    state = gen.imageGenerationState();
+    assert.equal(state.providers.length, 1);
+    assert.equal(state.baseUrl, "https://make.example.com/v1");
+    assert.equal(state.activeId, state.providers[0].id);
+    assert.equal(state.ready, true);
+    assert.equal(state.editBaseUrl, "https://make.example.com/v1", "edits go to the provider's address");
+  } finally {
+    putSetting("image_generation", was ?? "{}");
+  }
+});
+
 test("a picture comes back as base64 and is asked for with the model, the prompt and the key", async () => {
   const { origin, seen, server } = await fake((_req, res) => json(res, { data: [{ b64_json: b64(PNG) }] }));
   try {

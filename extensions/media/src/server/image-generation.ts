@@ -173,16 +173,23 @@ function parseProvider(raw: unknown): ImageProvider | null {
 /**
  * The settings saved before there were providers — one endpoint, generation and editing apart — as the one provider
  * they were. Editing was asked of its own address then; a provider edits on its own address, so the edit's model and
- * options carry over and the address is the provider's.
+ * options carry over. A setup that only edited is kept by its editing address becoming the provider's, with the key
+ * given for it: the old form allowed that setup, and dropping it would silently break editing. A saved key is worth
+ * keeping with no address yet, so it is not dropped; a provider with no address is not in use until one is given it.
  */
 function migrateFlat(raw: Record<string, unknown>): StoredImageState {
   const id = newProviderId();
-  const hasSomething = text(raw.baseUrl) !== "" || raw.enabled === true || raw.editEnabled === true;
+  const baseUrl = text(raw.baseUrl);
+  const address = baseUrl || text(raw.editBaseUrl);
+  const hasSomething =
+    address !== "" || text(raw.apiKey) !== "" || text(raw.editApiKey) !== "" || raw.enabled === true || raw.editEnabled === true;
   const provider: ImageProvider = {
     id,
     name: "",
-    baseUrl: text(raw.baseUrl),
-    apiKey: text(raw.apiKey),
+    baseUrl: address,
+    // The key that worked is kept: with a making address the making one leads, an edit-only setup keeps the key it
+    // was given for editing.
+    apiKey: baseUrl ? text(raw.apiKey) || text(raw.editApiKey) : text(raw.editApiKey) || text(raw.apiKey),
     generate: { enabled: raw.enabled === true, model: text(raw.model), size: validSize(raw.size) },
     edit: { enabled: raw.editEnabled === true, model: text(raw.editModel), multiple: raw.editMultiple === true, maxSize: validMaxSize(raw.editMaxSize) },
     sdExtras: raw.sdExtras === true,
@@ -204,7 +211,14 @@ function savedState(): StoredImageState {
   const raw = savedSettings();
   if (Array.isArray(raw.providers)) {
     const providers = raw.providers.map(parseProvider).filter((p): p is ImageProvider => p !== null);
-    const activeId = providers.some((p) => p.id === raw.activeId) ? (raw.activeId as string) : providers[0]?.id ?? null;
+    // The one in use that is not there any more moves to the first that is; a saved none stays none — a provider
+    // with no address is not in use until one is given it.
+    const activeId =
+      raw.activeId === null
+        ? null
+        : providers.some((p) => p.id === raw.activeId)
+          ? (raw.activeId as string)
+          : providers[0]?.id ?? null;
     return { providers, activeId, timeoutSeconds: validTimeout(raw.timeoutSeconds) ? raw.timeoutSeconds : TIMEOUT_SECONDS.default };
   }
   const migrated = migrateFlat(raw);

@@ -15,7 +15,7 @@ async function portal(page: Page) {
     if (p === '/api/extensions') return { settingsPath: '/a/settings.json', extensions: [{ spec: 'extensions/media', name: 'pithagoras-media', version: '0.1.0', settings: [] }] };
     if (p === '/api/x/pithagoras-media/state') return { images: { enabled: false }, videos: { enabled: videos.ready } };
     // The image model is on the same page: not set up here.
-    if (p === '/api/x/pithagoras-media/settings/images' && method === 'GET') return { images: { enabled: false, providers: [], activeId: null, baseUrl: '', model: '', size: '', keySet: false, editEnabled: false, editBaseUrl: '', editModel: '', editMultiple: false, editMaxSize: '', editKeySet: false, timeoutSeconds: 300, sdExtras: false, ready: false, editReady: false } };
+    if (p === '/api/x/pithagoras-media/settings/images' && method === 'GET') return { images: { enabled: false, providers: [], activeId: null, baseUrl: '', model: '', size: '', keySet: false, editEnabled: false, editBaseUrl: '', editModel: '', editMultiple: false, editMaxSize: '', editKeySet: false, timeoutSeconds: 300, sdExtras: false, ready: false, editReady: false, models: [], hiddenModels: [] } };
     if (p === '/api/x/pithagoras-media/settings/videos' && method === 'GET') return { videos };
     if (p === '/api/x/pithagoras-media/settings/videos' && method === 'PUT') {
       const patch = json();

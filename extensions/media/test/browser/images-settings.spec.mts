@@ -290,6 +290,9 @@ test('changing pictures is a provider\'s own switch: it needs an address, and br
   await expect(group.getByText('On: an edit takes up to eight pictures.')).toBeVisible();
   expect(sent.at(-1)!.body).toEqual({ editMultiple: true });
   await several.click();
+  // The switch is waited for before what it sent is read: the send is recorded before the answer flips it, so the
+  // assertion below cannot run against the send of the first click.
+  await expect(several).toHaveAttribute('aria-checked', 'false');
   await expect(sent.at(-1)!.body).toEqual({ editMultiple: false });
 });
 

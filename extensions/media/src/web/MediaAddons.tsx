@@ -56,6 +56,8 @@ interface ProviderDraft {
   editModel: string;
   /** As typed: "2048x2048", or empty for no limit. */
   editMaxSize: string;
+  /** Only just added with nothing in it: Discard takes the record away again instead of leaving it. */
+  fresh?: boolean;
 }
 
 /** What the server takes as a time limit, in seconds. */
@@ -139,6 +141,9 @@ export function ImagesAddon({ onError }: { onError: (e: string) => void }) {
   // The one time limit of the add-on, as typed before it is saved.
   const [timeoutDraft, setTimeoutDraft] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // Saving the time limit is its own: it does not keep the endpoints from being added to or changed while it is on
+  // the way, and a click on Add is not lost to it.
+  const [timeoutBusy, setTimeoutBusy] = useState(false);
   // Said in the language shown, whenever it is drawn.
   const [note, setNote] = useState<(() => string) | null>(null);
   // What is changed here and not saved is in no other place.
@@ -146,21 +151,24 @@ export function ImagesAddon({ onError }: { onError: (e: string) => void }) {
   const [open, toggle] = useSectionOpen("image", images ? images.providers.length > 0 : undefined, !!draft);
   // The models each provider lists, for the model menus: asked of the provider when it has a saved address, and by
   // the button beside the model, which asks of the address typed there. What is added by name and what is hidden is
-  // kept in the provider itself, not here.
-  const [detected, setDetected] = useState<Record<string, string[]>>({});
+  // kept in the provider itself, not here. Each result is kept with the address it was found at and is shown only
+  // while the form still asks of that address: a result for a discarded or moved address is not the saved one's.
+  const [detected, setDetected] = useState<Record<string, { asked: string; models: string[] } | null>>({});
   const [detecting, setDetecting] = useState<Record<string, boolean>>({});
-  const [detectError, setDetectError] = useState<Record<string, string | null>>({});
+  const [detectError, setDetectError] = useState<Record<string, { asked: string; message: string } | null>>({});
   const detectSeq = useRef<Record<string, number>>({});
-  const detect = async (id: string, baseUrl: string) => {
+  const detect = async (id: string, typed: string, saved: string) => {
     const seq = (detectSeq.current[id] ?? 0) + 1;
     detectSeq.current[id] = seq;
+    // The address the endpoint is asked of: what is in the field, or the provider's own when the field was emptied.
+    const asked = typed.trim() || saved;
     setDetecting((d) => ({ ...d, [id]: true }));
     setDetectError((e) => ({ ...e, [id]: null }));
     try {
-      const { models } = await api.imageModels("generate", baseUrl.trim() || undefined, id);
-      if (detectSeq.current[id] === seq) setDetected((prev) => ({ ...prev, [id]: models }));
+      const { models } = await api.imageModels("generate", typed.trim() || undefined, id);
+      if (detectSeq.current[id] === seq) setDetected((prev) => ({ ...prev, [id]: { asked, models } }));
     } catch (e) {
-      if (detectSeq.current[id] === seq) setDetectError((prev) => ({ ...prev, [id]: (e as Error).message }));
+      if (detectSeq.current[id] === seq) setDetectError((prev) => ({ ...prev, [id]: { asked, message: (e as Error).message } }));
     } finally {
       if (detectSeq.current[id] === seq) setDetecting((d) => ({ ...d, [id]: false }));
     }
@@ -173,8 +181,8 @@ export function ImagesAddon({ onError }: { onError: (e: string) => void }) {
     for (const p of images.providers) {
       if (p.baseUrl !== autoAsked.current[p.id]) {
         autoAsked.current[p.id] = p.baseUrl;
-        if (p.baseUrl) void detect(p.id, "");
-        else setDetected((prev) => ({ ...prev, [p.id]: [] }));
+        if (p.baseUrl) void detect(p.id, "", p.baseUrl);
+        else setDetected((prev) => ({ ...prev, [p.id]: { asked: "", models: [] } }));
       }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -189,6 +197,17 @@ export function ImagesAddon({ onError }: { onError: (e: string) => void }) {
       ? draft
       : { id: p.id, name: p.name, baseUrl: p.baseUrl, apiKey: "", generateModel: p.generate.model, generateSize: p.generate.size, editModel: p.edit.model, editMaxSize: p.edit.maxSize };
   const editDraft = (p: ImageProviderView, patch: Partial<ProviderDraft>) => setDraft({ ...draftFor(p), ...patch });
+  // The address a provider's form asks of: what is in its field, or its saved address when that was emptied. A
+  // detection or an error is shown only while the form still asks of the address they were found at.
+  const askedOf = (p: ImageProviderView) => draftFor(p).baseUrl.trim() || p.baseUrl;
+  const modelsFor = (p: ImageProviderView) => {
+    const found = detected[p.id];
+    return found && found.asked === askedOf(p) ? found.models : [];
+  };
+  const errorFor = (p: ImageProviderView) => {
+    const failed = detectError[p.id];
+    return failed && failed.asked === askedOf(p) ? failed.message : null;
+  };
 
   /** Saves a change to a provider and takes what the server has; the key typed is not shown again. */
   const change = async (id: string, patch: ImageProviderPatch, clearDraft = false) => {
@@ -197,6 +216,9 @@ export function ImagesAddon({ onError }: { onError: (e: string) => void }) {
     try {
       const { images: saved, changed, waiting } = await api.updateImageProvider(id, patch);
       setImages(saved);
+      // A saved or removed key is what the endpoint is asked with from now on: what was found with the old one no
+      // longer says, so the endpoint is asked again with the new one.
+      if (patch.apiKey !== undefined) autoAsked.current[id] = "";
       if (clearDraft) setDraft(null);
       if (changed) setNote(() => () => reloadNote(waiting));
       // The Media page is in the sidebar while there is an endpoint to make pictures with.
@@ -218,9 +240,10 @@ export function ImagesAddon({ onError }: { onError: (e: string) => void }) {
       setImages(saved);
       if (changed) setNote(() => () => reloadNote(waiting));
       mediaChanged();
-      // The new provider is the one being edited, so its fields are there to fill in.
+      // The new provider is the one being edited, so its fields are there to fill in. It holds nothing yet: a Discard
+      // before anything is saved takes the record away again, so an Add that was not filled in leaves nothing behind.
       const created = saved.providers[saved.providers.length - 1];
-      if (created) setDraft({ id: created.id, name: "", baseUrl: "", apiKey: "", generateModel: "", generateSize: "", editModel: "", editMaxSize: "" });
+      if (created) setDraft({ id: created.id, name: "", baseUrl: "", apiKey: "", generateModel: "", generateSize: "", editModel: "", editMaxSize: "", fresh: true });
     } catch (e) {
       onError((e as Error).message);
     } finally {
@@ -261,7 +284,7 @@ export function ImagesAddon({ onError }: { onError: (e: string) => void }) {
 
   const saveTimeout = async () => {
     if (timeoutDraft === null || !timeoutOk(timeoutDraft)) return;
-    setBusy(true);
+    setTimeoutBusy(true);
     setNote(null);
     try {
       const { images: saved } = await api.setImageTimeout(timeoutDraft.trim() === "" ? null : Number(timeoutDraft));
@@ -270,7 +293,7 @@ export function ImagesAddon({ onError }: { onError: (e: string) => void }) {
     } catch (e) {
       onError((e as Error).message);
     } finally {
-      setBusy(false);
+      setTimeoutBusy(false);
     }
   };
 
@@ -302,6 +325,9 @@ export function ImagesAddon({ onError }: { onError: (e: string) => void }) {
         const form = draftFor(p);
         const isActive = images.activeId === p.id;
         const editing = draft?.id === p.id;
+        // One draft is kept at a time: while it is open, another provider's fields are kept out of reach, so typing
+        // into them cannot silently take the unsaved changes away.
+        const lockedByOther = draft !== null && !editing;
         return (
           <ui.DetailsGroup
             key={p.id}
@@ -313,15 +339,15 @@ export function ImagesAddon({ onError }: { onError: (e: string) => void }) {
               <div className="grid gap-2 sm:grid-cols-2">
                 <label className="text-xs text-fg-muted">
                   {t("Name")}
-                  <input value={form.name} onChange={(e) => editDraft(p, { name: e.target.value })} placeholder={t("Shown in the menus")} spellCheck={false} autoComplete="off" className={`${inputCls} mt-1 text-xs`} />
+                  <input value={form.name} onChange={(e) => editDraft(p, { name: e.target.value })} disabled={lockedByOther} placeholder={t("Shown in the menus")} spellCheck={false} autoComplete="off" className={`${inputCls} mt-1 text-xs`} />
                 </label>
                 <label className="text-xs text-fg-muted">
                   {t("API address")}
-                  <input value={form.baseUrl} onChange={(e) => editDraft(p, { baseUrl: e.target.value })} placeholder="https://images.example.com/v1" spellCheck={false} autoComplete="off" className={`${inputCls} mt-1 font-mono text-xs`} />
+                  <input value={form.baseUrl} onChange={(e) => editDraft(p, { baseUrl: e.target.value })} disabled={lockedByOther} placeholder="https://images.example.com/v1" spellCheck={false} autoComplete="off" className={`${inputCls} mt-1 font-mono text-xs`} />
                 </label>
                 <label className="text-xs text-fg-muted sm:col-span-2">
                   {t("API key")}
-                  <input type="password" value={form.apiKey} onChange={(e) => editDraft(p, { apiKey: e.target.value })} placeholder={p.keySet ? t("saved — type to replace") : t("none needed for a local server")} autoComplete="off" className={`${inputCls} mt-1 text-xs`} />
+                  <input type="password" value={form.apiKey} onChange={(e) => editDraft(p, { apiKey: e.target.value })} disabled={lockedByOther} placeholder={p.keySet ? t("saved — type to replace") : t("none needed for a local server")} autoComplete="off" className={`${inputCls} mt-1 text-xs`} />
                 </label>
               </div>
 
@@ -342,23 +368,40 @@ export function ImagesAddon({ onError }: { onError: (e: string) => void }) {
                       <ModelPicker
                         value={form.generateModel}
                         onChange={(generateModel) => editDraft(p, { generateModel })}
-                        detected={detected[p.id] ?? []}
+                        disabled={lockedByOther}
+                        detected={modelsFor(p)}
                         custom={p.models}
                         hidden={p.hiddenModels}
-                        onDetect={() => void detect(p.id, form.baseUrl)}
+                        onDetect={() => void detect(p.id, form.baseUrl, p.baseUrl)}
                         detecting={detecting[p.id] ?? false}
-                        error={detectError[p.id] ?? null}
+                        error={errorFor(p)}
                         onAdd={(name) => {
                           editDraft(p, { generateModel: name });
                           void change(p.id, { models: [...p.models, name] });
                         }}
                         onRemove={(name) => {
-                          if (form.generateModel === name) editDraft(p, { generateModel: "" });
-                          void change(p.id, { models: p.models.filter((m) => m !== name) });
+                          // A model taken away cannot stay the saved default of either switch: its default goes to
+                          // none, in the form and in what is saved; the other switch's is kept.
+                          const draftPatch: Partial<ProviderDraft> = {};
+                          const patch: ImageProviderPatch = { models: p.models.filter((m) => m !== name) };
+                          if (form.generateModel === name) draftPatch.generateModel = "";
+                          if (form.editModel === name) draftPatch.editModel = "";
+                          if (p.generate.model === name) patch.generateModel = "";
+                          if (p.edit.model === name) patch.editModel = "";
+                          if (Object.keys(draftPatch).length > 0) editDraft(p, draftPatch);
+                          void change(p.id, patch);
                         }}
                         onRename={(from, to) => {
-                          if (form.generateModel === from) editDraft(p, { generateModel: to });
-                          void change(p.id, { models: p.models.map((m) => (m === from ? to : m)) });
+                          // A default that named the old name is given the new one, in the form and in what is saved;
+                          // the other switch's default is kept unless it named the old one too.
+                          const draftPatch: Partial<ProviderDraft> = {};
+                          const patch: ImageProviderPatch = { models: p.models.map((m) => (m === from ? to : m)) };
+                          if (form.generateModel === from) draftPatch.generateModel = to;
+                          if (form.editModel === from) draftPatch.editModel = to;
+                          if (p.generate.model === from) patch.generateModel = to;
+                          if (p.edit.model === from) patch.editModel = to;
+                          if (Object.keys(draftPatch).length > 0) editDraft(p, draftPatch);
+                          void change(p.id, patch);
                         }}
                         onHide={(name) => void change(p.id, { hiddenModels: [...p.hiddenModels, name] })}
                         onUnhide={(name) => void change(p.id, { hiddenModels: p.hiddenModels.filter((m) => m !== name) })}
@@ -367,7 +410,7 @@ export function ImagesAddon({ onError }: { onError: (e: string) => void }) {
                   </div>
                   <label className="text-xs text-fg-muted">
                     {t("Picture size")}
-                    <input value={form.generateSize} onChange={(e) => editDraft(p, { generateSize: e.target.value })} placeholder="1024x1024" spellCheck={false} autoComplete="off" className={`${inputCls} mt-1 font-mono text-xs`} />
+                    <input value={form.generateSize} onChange={(e) => editDraft(p, { generateSize: e.target.value })} disabled={lockedByOther} placeholder="1024x1024" spellCheck={false} autoComplete="off" className={`${inputCls} mt-1 font-mono text-xs`} />
                   </label>
                 </div>
               )}
@@ -389,24 +432,38 @@ export function ImagesAddon({ onError }: { onError: (e: string) => void }) {
                         <ModelPicker
                           value={form.editModel}
                           onChange={(editModel) => editDraft(p, { editModel })}
-                          detected={detected[p.id] ?? []}
+                          disabled={lockedByOther}
+                          detected={modelsFor(p)}
                           custom={p.models}
                           hidden={p.hiddenModels}
                           label={t("Editing model")}
-                          onDetect={() => void detect(p.id, form.baseUrl)}
+                          onDetect={() => void detect(p.id, form.baseUrl, p.baseUrl)}
                           detecting={detecting[p.id] ?? false}
-                          error={detectError[p.id] ?? null}
+                          error={errorFor(p)}
                           onAdd={(name) => {
                             editDraft(p, { editModel: name });
                             void change(p.id, { models: [...p.models, name] });
                           }}
                           onRemove={(name) => {
-                            if (form.editModel === name) editDraft(p, { editModel: "" });
-                            void change(p.id, { models: p.models.filter((m) => m !== name) });
+                            // As the making side's: a default that named the model goes to none, on both switches.
+                            const draftPatch: Partial<ProviderDraft> = {};
+                            const patch: ImageProviderPatch = { models: p.models.filter((m) => m !== name) };
+                            if (form.generateModel === name) draftPatch.generateModel = "";
+                            if (form.editModel === name) draftPatch.editModel = "";
+                            if (p.generate.model === name) patch.generateModel = "";
+                            if (p.edit.model === name) patch.editModel = "";
+                            if (Object.keys(draftPatch).length > 0) editDraft(p, draftPatch);
+                            void change(p.id, patch);
                           }}
                           onRename={(from, to) => {
-                            if (form.editModel === from) editDraft(p, { editModel: to });
-                            void change(p.id, { models: p.models.map((m) => (m === from ? to : m)) });
+                            const draftPatch: Partial<ProviderDraft> = {};
+                            const patch: ImageProviderPatch = { models: p.models.map((m) => (m === from ? to : m)) };
+                            if (form.generateModel === from) draftPatch.generateModel = to;
+                            if (form.editModel === from) draftPatch.editModel = to;
+                            if (p.generate.model === from) patch.generateModel = to;
+                            if (p.edit.model === from) patch.editModel = to;
+                            if (Object.keys(draftPatch).length > 0) editDraft(p, draftPatch);
+                            void change(p.id, patch);
                           }}
                           onHide={(name) => void change(p.id, { hiddenModels: [...p.hiddenModels, name] })}
                           onUnhide={(name) => void change(p.id, { hiddenModels: p.hiddenModels.filter((m) => m !== name) })}
@@ -415,7 +472,7 @@ export function ImagesAddon({ onError }: { onError: (e: string) => void }) {
                     </div>
                     <label className="text-xs text-fg-muted">
                       {t("Maximum picture size")}
-                      <input value={form.editMaxSize} onChange={(e) => editDraft(p, { editMaxSize: e.target.value })} placeholder="2048x2048" spellCheck={false} autoComplete="off" aria-invalid={!maxSizeOk(form.editMaxSize)} className={`${inputCls} mt-1 font-mono text-xs`} />
+                      <input value={form.editMaxSize} onChange={(e) => editDraft(p, { editMaxSize: e.target.value })} disabled={lockedByOther} placeholder="2048x2048" spellCheck={false} autoComplete="off" aria-invalid={!maxSizeOk(form.editMaxSize)} className={`${inputCls} mt-1 font-mono text-xs`} />
                     </label>
                   </div>
                   <ui.SwitchRow
@@ -462,7 +519,16 @@ export function ImagesAddon({ onError }: { onError: (e: string) => void }) {
                   </button>
                 )}
                 {editing && (
-                  <button type="button" className="text-xs text-fg-muted hover:text-fg" onClick={() => setDraft(null)}>
+                  <button
+                    type="button"
+                    className="text-xs text-fg-muted hover:text-fg"
+                    onClick={() => {
+                      // A provider only just added with nothing in it is taken away again, so an Add that was not
+                      // filled in leaves no record behind. Any other discard keeps the provider as it was.
+                      if (form.fresh) void removeProvider(p.id);
+                      else setDraft(null);
+                    }}
+                  >
                     {t("Discard")}
                   </button>
                 )}
@@ -485,13 +551,16 @@ export function ImagesAddon({ onError }: { onError: (e: string) => void }) {
         );
       })}
 
-      <div className="mt-3">
-        <button type="button" className={primaryCls} disabled={busy} onClick={() => void addProvider()}>
+      <div className="mt-3 flex flex-wrap items-center gap-2">
+        <button type="button" className={primaryCls} disabled={busy || draft !== null} onClick={() => void addProvider()}>
           {t("Add image endpoint")}
         </button>
+        {draft && images.providers.length > 1 && (
+          <span className="text-xs text-fg-muted">{t("Save or discard the changes first.")}</span>
+        )}
       </div>
 
-      <fieldset disabled={busy} className="mt-3 space-y-2 rounded-xl border border-line bg-raised/40 p-3">
+      <fieldset disabled={busy || timeoutBusy} className="mt-3 space-y-2 rounded-xl border border-line bg-raised/40 p-3">
         <legend className="px-1 text-xs text-fg-muted">{t("Time limit")}</legend>
         <label className="block text-xs text-fg-muted">
           {t("Time limit (seconds)")}

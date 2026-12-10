@@ -61,7 +61,11 @@ async function fakeEndpoint(models: unknown, status = 200): Promise<{ origin: st
     res.writeHead(status, { 'content-type': 'application/json' });
     res.end(JSON.stringify(models));
   });
-  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+  // A listen that fails is refused, not left to leave the test waiting on a server that never answers.
+  await new Promise<void>((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', resolve);
+  });
   return { origin: `http://127.0.0.1:${(server.address() as { port: number }).port}`, seen, close: () => server.close() };
 }
 
@@ -127,9 +131,14 @@ test('the route lists the models of the saved endpoint, with the key it was give
 test('the route asks of an address typed but not saved, and gives the key only to the address it was given for', async () => {
   const data = realpathSync(scratch('media-models-'));
   const half = await start(data);
-  const saved = await fakeEndpoint({ data: [{ id: 'saved' }] });
-  const other = await fakeEndpoint({ data: [{ id: 'other' }] });
+  // Each endpoint is registered for closing as it starts, inside the try: one that fails to start leaves nothing
+  // listening behind.
+  const endpoints: { close: () => void }[] = [];
   try {
+    const saved = await fakeEndpoint({ data: [{ id: 'saved' }] });
+    endpoints.push(saved);
+    const other = await fakeEndpoint({ data: [{ id: 'other' }] });
+    endpoints.push(other);
     await post(`${half.base}/settings/images/providers`, { baseUrl: `${saved.origin}/v1`, apiKey: KEY });
     // The typed address is the saved one's origin: the key goes along.
     let asked = await get(`${half.base}/settings/images/models?kind=generate&baseUrl=${encodeURIComponent(`${saved.origin}/v1`)}`);
@@ -143,8 +152,7 @@ test('the route asks of an address typed but not saved, and gives the key only t
     const bad = await get(`${half.base}/settings/images/models?kind=generate&baseUrl=not-a-url`);
     assert.equal(bad.status, 400);
   } finally {
-    saved.close();
-    other.close();
+    for (const endpoint of endpoints) endpoint.close();
     await half.stop();
   }
 });
@@ -152,9 +160,14 @@ test('the route asks of an address typed but not saved, and gives the key only t
 test('the route asks of a provider by id, with the key it was given for, and says so when there is none', async () => {
   const data = realpathSync(scratch('media-models-'));
   const half = await start(data);
-  const first = await fakeEndpoint({ data: [{ id: 'first' }] });
-  const second = await fakeEndpoint({ data: [{ id: 'second' }] });
+  // Each endpoint is registered for closing as it starts, inside the try: one that fails to start leaves nothing
+  // listening behind.
+  const endpoints: { close: () => void }[] = [];
   try {
+    const first = await fakeEndpoint({ data: [{ id: 'first' }] });
+    endpoints.push(first);
+    const second = await fakeEndpoint({ data: [{ id: 'second' }] });
+    endpoints.push(second);
     const a = await post(`${half.base}/settings/images/providers`, { baseUrl: `${first.origin}/v1`, apiKey: KEY });
     const b = await post(`${half.base}/settings/images/providers`, { baseUrl: `${second.origin}/v1` });
     const idA = a.body.images.providers[0].id as string;
@@ -171,8 +184,7 @@ test('the route asks of a provider by id, with the key it was given for, and say
     const none = await get(`${half.base}/settings/images/models?providerId=not-there`);
     assert.equal(none.status, 404);
   } finally {
-    first.close();
-    second.close();
+    for (const endpoint of endpoints) endpoint.close();
     await half.stop();
   }
 });
