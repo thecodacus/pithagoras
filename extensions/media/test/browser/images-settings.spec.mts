@@ -385,6 +385,47 @@ test('the model lists are kept: added by name at once, and removed, renamed, hid
   await expect.poll(() => sent.at(-1)?.body).toEqual({ models: [] });
 });
 
+test('renaming or removing a model that is the saved default fixes the default with it, so a discard cannot bring back a name that is gone', async ({ page }) => {
+  const { sent } = await portal(page);
+  await page.goto('/settings/x/pithagoras-media');
+  await imagePanel(page).getByRole('button', { name: 'Add image endpoint' }).click();
+  const group = await openProvider(imagePanel(page));
+  await group.getByLabel('API address').fill('https://images.example.com/v1');
+  await group.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(group.getByRole('button', { name: 'Save', exact: true })).toBeHidden();
+  await group.getByRole('switch', { name: 'Make pictures', exact: true }).click();
+  await expect(group.getByRole('switch', { name: 'Make pictures', exact: true })).toHaveAttribute('aria-checked', 'true');
+  // 'old' is added by name, chosen in the form that is open with it, and saved as the default with it.
+  await addModelByName(group, 'old');
+  await expect.poll(() => sent.at(-1)?.body).toEqual({ models: ['old'] });
+  await group.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(group.getByRole('button', { name: 'Save', exact: true })).toBeHidden();
+  expect(sent.at(-1)!.body).toMatchObject({ generateModel: 'old' });
+  const model = group.getByRole('combobox', { name: 'Model', exact: true });
+  await expect(model).toContainText('old');
+  // Renaming fixes the saved default with the list: a discard keeps the name that is there, not the one gone.
+  await group.getByRole('button', { name: 'Manage the models' }).click();
+  await group.getByRole('button', { name: 'Give old another name' }).click();
+  await group.getByLabel("The model's new name").fill('new-model');
+  await group.getByRole('button', { name: 'Rename' }).click();
+  await expect.poll(() => sent.at(-1)?.body).toEqual({ models: ['new-model'], generateModel: 'new-model' });
+  await group.getByRole('button', { name: 'Discard', exact: true }).click();
+  await expect(group.getByRole('button', { name: 'Save', exact: true })).toBeHidden();
+  await expect(model).toContainText('new-model');
+  // And it is kept past a reload, as the endpoint's saved default. With an endpoint set up the section starts
+  // closed, as it does for a user coming back; it is opened the way a user opens it.
+  await page.goto('/settings/x/pithagoras-media');
+  await imagePanel(page).getByRole('button', { name: 'Image model' }).click();
+  const reloaded = await openProvider(imagePanel(page));
+  await expect(reloaded.getByRole('combobox', { name: 'Model', exact: true })).toContainText('new-model');
+  // Removing the default takes it to none, with the list.
+  await reloaded.getByRole('button', { name: 'Manage the models' }).click();
+  await reloaded.getByRole('button', { name: 'Remove new-model' }).click();
+  await expect.poll(() => sent.at(-1)?.body).toEqual({ models: [], generateModel: '' });
+  await reloaded.getByRole('button', { name: 'Discard', exact: true }).click();
+  await expect(reloaded.getByRole('combobox', { name: 'Model', exact: true })).toContainText("The endpoint's own");
+});
+
 test('a second endpoint can be added, made the one in use, and the first removed', async ({ page }) => {
   const { sent } = await portal(page);
   await page.goto('/settings/x/pithagoras-media');

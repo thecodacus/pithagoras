@@ -157,6 +157,11 @@ export function ImagesAddon({ onError }: { onError: (e: string) => void }) {
   const [detecting, setDetecting] = useState<Record<string, boolean>>({});
   const [detectError, setDetectError] = useState<Record<string, { asked: string; message: string } | null>>({});
   const detectSeq = useRef<Record<string, number>>({});
+  /** Asks of the address a provider is saved at — what the effect does when that address changes. */
+  const askSaved = (p: ImageProviderView) => {
+    if (p.baseUrl) void detect(p.id, "", p.baseUrl);
+    else setDetected((prev) => ({ ...prev, [p.id]: { asked: "", models: [] } }));
+  };
   const detect = async (id: string, typed: string, saved: string) => {
     const seq = (detectSeq.current[id] ?? 0) + 1;
     detectSeq.current[id] = seq;
@@ -181,8 +186,7 @@ export function ImagesAddon({ onError }: { onError: (e: string) => void }) {
     for (const p of images.providers) {
       if (p.baseUrl !== autoAsked.current[p.id]) {
         autoAsked.current[p.id] = p.baseUrl;
-        if (p.baseUrl) void detect(p.id, "", p.baseUrl);
-        else setDetected((prev) => ({ ...prev, [p.id]: { asked: "", models: [] } }));
+        askSaved(p);
       }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -288,7 +292,9 @@ export function ImagesAddon({ onError }: { onError: (e: string) => void }) {
     setNote(null);
     try {
       const { images: saved } = await api.setImageTimeout(timeoutDraft.trim() === "" ? null : Number(timeoutDraft));
-      setImages(saved);
+      // Only the limit is this response's: an endpoint added while the save was on the way is newer than the
+      // snapshot the response carries, and the snapshot must not take it back.
+      setImages((prev) => (prev ? { ...prev, timeoutSeconds: saved.timeoutSeconds } : saved));
       setTimeoutDraft(null);
     } catch (e) {
       onError((e as Error).message);
@@ -524,9 +530,14 @@ export function ImagesAddon({ onError }: { onError: (e: string) => void }) {
                     className="text-xs text-fg-muted hover:text-fg"
                     onClick={() => {
                       // A provider only just added with nothing in it is taken away again, so an Add that was not
-                      // filled in leaves no record behind. Any other discard keeps the provider as it was.
+                      // filled in leaves no record behind. Any other discard keeps the provider as it was, and the
+                      // form asks of the saved address again: what was found for a typed address says nothing about
+                      // it, and a detection still on the way was asked of that address, so it is stale.
                       if (form.fresh) void removeProvider(p.id);
-                      else setDraft(null);
+                      else {
+                        setDraft(null);
+                        askSaved(p);
+                      }
                     }}
                   >
                     {t("Discard")}

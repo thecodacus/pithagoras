@@ -174,27 +174,47 @@ function parseProvider(raw: unknown): ImageProvider | null {
  * The settings saved before there were providers — one endpoint, generation and editing apart — as the one provider
  * they were. Editing was asked of its own address then; a provider edits on its own address, so the edit's model and
  * options carry over. A setup that only edited is kept by its editing address becoming the provider's, with the key
- * given for it: the old form allowed that setup, and dropping it would silently break editing. A saved key is worth
- * keeping with no address yet, so it is not dropped; a provider with no address is not in use until one is given it.
+ * given for it: the old form allowed that setup, and dropping it would silently break editing. Anything the old form
+ * kept is worth keeping — a key, a model, a size, a list of models — with no address yet or none at all; a provider
+ * with no address is not in use until one is given it. A key given for editing never crosses to another origin: it
+ * was given for the address it stands beside, and sending it to a different endpoint would send it where it was
+ * never meant to go.
  */
 function migrateFlat(raw: Record<string, unknown>): StoredImageState {
   const id = newProviderId();
   const baseUrl = text(raw.baseUrl);
-  const address = baseUrl || text(raw.editBaseUrl);
+  const editUrl = text(raw.editBaseUrl);
+  const address = baseUrl || editUrl;
+  const models = parseModelNames(raw.models);
+  const hiddenModels = parseModelNames(raw.hiddenModels);
   const hasSomething =
-    address !== "" || text(raw.apiKey) !== "" || text(raw.editApiKey) !== "" || raw.enabled === true || raw.editEnabled === true;
+    address !== "" ||
+    text(raw.apiKey) !== "" ||
+    text(raw.editApiKey) !== "" ||
+    raw.enabled === true ||
+    raw.editEnabled === true ||
+    text(raw.model) !== "" ||
+    validSize(raw.size) !== "" ||
+    text(raw.editModel) !== "" ||
+    validMaxSize(raw.editMaxSize) !== "" ||
+    raw.sdExtras === true ||
+    models.length > 0 ||
+    hiddenModels.length > 0;
+  const makingKey = text(raw.apiKey);
+  const editKey = text(raw.editApiKey);
+  // The key given for editing stands in for the making key only where the provider ends up asking of the address it
+  // was given for — the same origin — and an edit-only setup keeps the key it was given for.
+  const editKeyFits = editUrl !== "" && originOf(editUrl) !== "" && originOf(editUrl) === originOf(address);
   const provider: ImageProvider = {
     id,
     name: "",
     baseUrl: address,
-    // The key that worked is kept: with a making address the making one leads, an edit-only setup keeps the key it
-    // was given for editing.
-    apiKey: baseUrl ? text(raw.apiKey) || text(raw.editApiKey) : text(raw.editApiKey) || text(raw.apiKey),
+    apiKey: baseUrl ? makingKey || (editKeyFits ? editKey : "") : editKey || makingKey,
     generate: { enabled: raw.enabled === true, model: text(raw.model), size: validSize(raw.size) },
     edit: { enabled: raw.editEnabled === true, model: text(raw.editModel), multiple: raw.editMultiple === true, maxSize: validMaxSize(raw.editMaxSize) },
     sdExtras: raw.sdExtras === true,
-    models: parseModelNames(raw.models),
-    hiddenModels: parseModelNames(raw.hiddenModels),
+    models,
+    hiddenModels,
   };
   return {
     providers: hasSomething ? [provider] : [],

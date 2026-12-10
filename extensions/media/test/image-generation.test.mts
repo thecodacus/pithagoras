@@ -169,7 +169,7 @@ test("a default size saved before sizes were limited, and outside the limits, is
   }
 });
 
-test("a setup saved before there were providers keeps what it had: the address an edit-only setup asked of, and a key with no address yet", () => {
+test("a setup saved before there were providers keeps what it had, and a key given for editing never crosses to another origin", () => {
   const was = getSetting("image_generation");
   try {
     // Only editing: its own address and key, and no address for making. The old form allowed that setup, so the
@@ -201,6 +201,31 @@ test("a setup saved before there were providers keeps what it had: the address a
     assert.equal(state.activeId, state.providers[0].id);
     assert.equal(state.ready, true);
     assert.equal(state.editBaseUrl, "https://make.example.com/v1", "edits go to the provider's address");
+
+    // Both addresses, the making one without a key of its own: the key given for editing was given for the
+    // editing endpoint, and it does not cross to the making one — making goes on without a key, as it was saved.
+    putSetting("image_generation", JSON.stringify({ baseUrl: "https://make.example.com/v1", apiKey: "", enabled: true, editEnabled: true, editBaseUrl: "https://edit.example.com/v1", editApiKey: "edit-key" }));
+    state = gen.imageGenerationState();
+    assert.equal(state.providers.length, 1);
+    assert.equal(state.baseUrl, "https://make.example.com/v1");
+    assert.equal(state.activeId, state.providers[0].id);
+    assert.equal(state.keySet, false, "the edit's key is not sent to the making endpoint");
+    assert.equal(gen.imageGenerationConfig().apiKey, "", "what a picture is asked with holds no other endpoint's key");
+
+    // The same origin, though: the key was given for this endpoint, so it stands in for the making key.
+    putSetting("image_generation", JSON.stringify({ baseUrl: "https://shared.example.com/v1", apiKey: "", enabled: true, editBaseUrl: "https://shared.example.com/edits", editApiKey: "shared-key" }));
+    state = gen.imageGenerationState();
+    assert.equal(state.providers[0].keySet, true, "a key for the same origin is the endpoint's own key");
+
+    // A model or a size saved with no address and no key: the old form kept them, so the provider is kept with
+    // them — not in use until an address is given it.
+    putSetting("image_generation", JSON.stringify({ model: "saved-model", size: "1024x1024", editModel: "saved-edit-model" }));
+    state = gen.imageGenerationState();
+    assert.equal(state.providers.length, 1, "a saved model is not dropped");
+    assert.equal(state.providers[0].generate.model, "saved-model");
+    assert.equal(state.providers[0].generate.size, "1024x1024");
+    assert.equal(state.providers[0].edit.model, "saved-edit-model");
+    assert.equal(state.activeId, null, "with no address to ask, nothing is in use");
   } finally {
     putSetting("image_generation", was ?? "{}");
   }

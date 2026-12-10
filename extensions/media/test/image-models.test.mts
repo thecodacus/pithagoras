@@ -112,8 +112,11 @@ test('parseModelList: the OpenAI shape, a plain list, deduped and sorted; anythi
 test('the route lists the models of the saved endpoint, with the key it was given for', async () => {
   const data = realpathSync(scratch('media-models-'));
   const half = await start(data);
-  const endpoint = await fakeEndpoint({ data: [{ id: 'flux' }, { id: 'sdxl' }] });
+  // The endpoint is made inside the try: if it cannot listen, the Media server is still stopped.
+  const endpoints: { close: () => void }[] = [];
   try {
+    const endpoint = await fakeEndpoint({ data: [{ id: 'flux' }, { id: 'sdxl' }] });
+    endpoints.push(endpoint);
     await post(`${half.base}/settings/images/providers`, { baseUrl: `${endpoint.origin}/v1`, apiKey: KEY });
     const { status, body } = await get(`${half.base}/settings/images/models?kind=generate`);
     assert.equal(status, 200);
@@ -123,7 +126,7 @@ test('the route lists the models of the saved endpoint, with the key it was give
     assert.equal(endpoint.seen[0].url, '/v1/models');
     assert.equal(endpoint.seen[0].auth, `Bearer ${KEY}`);
   } finally {
-    endpoint.close();
+    for (const endpoint of endpoints) endpoint.close();
     await half.stop();
   }
 });
@@ -192,8 +195,11 @@ test('the route asks of a provider by id, with the key it was given for, and say
 test('the route says what is wrong when there is no address, or the endpoint cannot be asked', async () => {
   const data = realpathSync(scratch('media-models-'));
   const half = await start(data);
-  const endpoint = await fakeEndpoint({ error: { message: 'no such route' } }, 404);
+  // The endpoint is made inside the try: if it cannot listen, the Media server is still stopped.
+  const endpoints: { close: () => void }[] = [];
   try {
+    const endpoint = await fakeEndpoint({ error: { message: 'no such route' } }, 404);
+    endpoints.push(endpoint);
     // Nothing saved: said, not asked.
     const none = await get(`${half.base}/settings/images/models?kind=generate`);
     assert.equal(none.status, 400);
@@ -204,7 +210,7 @@ test('the route says what is wrong when there is no address, or the endpoint can
     assert.match((failed.body as { error: string }).error, /404/);
     assert.match((failed.body as { error: string }).error, /no such route/);
   } finally {
-    endpoint.close();
+    for (const endpoint of endpoints) endpoint.close();
     await half.stop();
   }
 });
