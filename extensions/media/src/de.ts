@@ -349,6 +349,8 @@ export const de: Record<string, string | Plural> = {
   "Change pictures": "Bilder ändern",
   "Use this endpoint": "Diesen Endpunkt verwenden",
   "Remove this endpoint": "Diesen Endpunkt entfernen",
+  "Remove this image endpoint?": "Diesen Bild-Endpunkt entfernen?",
+  "The endpoint is removed, with its key and its settings. A key is never shown after it is saved, so setting the endpoint up again means typing the key again. This cannot be undone.": "Der Endpunkt wird entfernt, mit seinem Schlüssel und seinen Einstellungen. Ein Schlüssel wird nach dem Speichern nie wieder gezeigt, therefore muss bei einer neuen Einrichtung der Schlüssel neu eintippen werden. Das lässt sich nicht rückgängig machen.",
   "Add image endpoint": "Bild-Endpunkt hinzufügen",
   "Time limit": "Zeitlimit",
   "On: pictures are made on the Media page and by the agent.": "An: Bilder werden auf der Medien-Seite und vom Agenten erstellt.",

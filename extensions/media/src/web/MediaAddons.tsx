@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { LuRefreshCw, LuTriangleAlert } from "react-icons/lu";
-import { local, portal, t, tp, tx } from "../portal";
+import { confirmDialog, local, portal, t, tp, tx } from "../portal";
 import { api, type ImageProviderPatch, type ImageProviderView, type VideosFeaturePatch } from "./api";
 import { ModelPicker } from "./ModelPicker";
 import { mediaChanged } from "./changes";
@@ -271,6 +271,19 @@ export function ImagesAddon({ onError }: { onError: (e: string) => void }) {
     }
   };
 
+  /** Takes an endpoint away, after asking: it goes with its key and its settings, and the key is shown nowhere again. */
+  const removeEndpoint = async (p: ImageProviderView) => {
+    const ok = await confirmDialog({
+      title: t("Remove this image endpoint?"),
+      message: t("The endpoint is removed, with its key and its settings. A key is never shown after it is saved, so setting the endpoint up again means typing the key again. This cannot be undone."),
+      confirmLabel: t("Remove"),
+      danger: true,
+      deletes: true,
+    });
+    if (!ok) return;
+    await removeProvider(p.id);
+  };
+
   const makeActive = async (id: string) => {
     setBusy(true);
     setNote(null);
@@ -334,6 +347,28 @@ export function ImagesAddon({ onError }: { onError: (e: string) => void }) {
         // One draft is kept at a time: while it is open, another provider's fields are kept out of reach, so typing
         // into them cannot silently take the unsaved changes away.
         const lockedByOther = draft !== null && !editing;
+        // The model management both of the provider's pickers share: a saved default that named the model follows the
+        // change, in the form and on the server, and the other switch's default follows only where it named it too.
+        const dropModel = (name: string) => {
+          const draftPatch: Partial<ProviderDraft> = {};
+          const patch: ImageProviderPatch = { models: p.models.filter((m) => m !== name) };
+          if (form.generateModel === name) draftPatch.generateModel = "";
+          if (form.editModel === name) draftPatch.editModel = "";
+          if (p.generate.model === name) patch.generateModel = "";
+          if (p.edit.model === name) patch.editModel = "";
+          if (Object.keys(draftPatch).length > 0) editDraft(p, draftPatch);
+          void change(p.id, patch);
+        };
+        const renameModel = (from: string, to: string) => {
+          const draftPatch: Partial<ProviderDraft> = {};
+          const patch: ImageProviderPatch = { models: p.models.map((m) => (m === from ? to : m)) };
+          if (form.generateModel === from) draftPatch.generateModel = to;
+          if (form.editModel === from) draftPatch.editModel = to;
+          if (p.generate.model === from) patch.generateModel = to;
+          if (p.edit.model === from) patch.editModel = to;
+          if (Object.keys(draftPatch).length > 0) editDraft(p, draftPatch);
+          void change(p.id, patch);
+        };
         return (
           <ui.DetailsGroup
             key={p.id}
@@ -385,30 +420,8 @@ export function ImagesAddon({ onError }: { onError: (e: string) => void }) {
                           editDraft(p, { generateModel: name });
                           void change(p.id, { models: [...p.models, name] });
                         }}
-                        onRemove={(name) => {
-                          // A model taken away cannot stay the saved default of either switch: its default goes to
-                          // none, in the form and in what is saved; the other switch's is kept.
-                          const draftPatch: Partial<ProviderDraft> = {};
-                          const patch: ImageProviderPatch = { models: p.models.filter((m) => m !== name) };
-                          if (form.generateModel === name) draftPatch.generateModel = "";
-                          if (form.editModel === name) draftPatch.editModel = "";
-                          if (p.generate.model === name) patch.generateModel = "";
-                          if (p.edit.model === name) patch.editModel = "";
-                          if (Object.keys(draftPatch).length > 0) editDraft(p, draftPatch);
-                          void change(p.id, patch);
-                        }}
-                        onRename={(from, to) => {
-                          // A default that named the old name is given the new one, in the form and in what is saved;
-                          // the other switch's default is kept unless it named the old one too.
-                          const draftPatch: Partial<ProviderDraft> = {};
-                          const patch: ImageProviderPatch = { models: p.models.map((m) => (m === from ? to : m)) };
-                          if (form.generateModel === from) draftPatch.generateModel = to;
-                          if (form.editModel === from) draftPatch.editModel = to;
-                          if (p.generate.model === from) patch.generateModel = to;
-                          if (p.edit.model === from) patch.editModel = to;
-                          if (Object.keys(draftPatch).length > 0) editDraft(p, draftPatch);
-                          void change(p.id, patch);
-                        }}
+                        onRemove={dropModel}
+                        onRename={renameModel}
                         onHide={(name) => void change(p.id, { hiddenModels: [...p.hiddenModels, name] })}
                         onUnhide={(name) => void change(p.id, { hiddenModels: p.hiddenModels.filter((m) => m !== name) })}
                       />
@@ -450,27 +463,8 @@ export function ImagesAddon({ onError }: { onError: (e: string) => void }) {
                             editDraft(p, { editModel: name });
                             void change(p.id, { models: [...p.models, name] });
                           }}
-                          onRemove={(name) => {
-                            // As the making side's: a default that named the model goes to none, on both switches.
-                            const draftPatch: Partial<ProviderDraft> = {};
-                            const patch: ImageProviderPatch = { models: p.models.filter((m) => m !== name) };
-                            if (form.generateModel === name) draftPatch.generateModel = "";
-                            if (form.editModel === name) draftPatch.editModel = "";
-                            if (p.generate.model === name) patch.generateModel = "";
-                            if (p.edit.model === name) patch.editModel = "";
-                            if (Object.keys(draftPatch).length > 0) editDraft(p, draftPatch);
-                            void change(p.id, patch);
-                          }}
-                          onRename={(from, to) => {
-                            const draftPatch: Partial<ProviderDraft> = {};
-                            const patch: ImageProviderPatch = { models: p.models.map((m) => (m === from ? to : m)) };
-                            if (form.generateModel === from) draftPatch.generateModel = to;
-                            if (form.editModel === from) draftPatch.editModel = to;
-                            if (p.generate.model === from) patch.generateModel = to;
-                            if (p.edit.model === from) patch.editModel = to;
-                            if (Object.keys(draftPatch).length > 0) editDraft(p, draftPatch);
-                            void change(p.id, patch);
-                          }}
+                          onRemove={dropModel}
+                          onRename={renameModel}
                           onHide={(name) => void change(p.id, { hiddenModels: [...p.hiddenModels, name] })}
                           onUnhide={(name) => void change(p.id, { hiddenModels: p.hiddenModels.filter((m) => m !== name) })}
                         />
@@ -553,7 +547,7 @@ export function ImagesAddon({ onError }: { onError: (e: string) => void }) {
                     {t("Remove the saved key")}
                   </button>
                 )}
-                <button type="button" className="text-xs text-fg-muted hover:text-danger" onClick={() => void removeProvider(p.id)}>
+                <button type="button" className="text-xs text-fg-muted hover:text-danger" onClick={() => void removeEndpoint(p)}>
                   {t("Remove this endpoint")}
                 </button>
               </div>

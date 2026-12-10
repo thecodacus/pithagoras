@@ -455,8 +455,16 @@ test('a second endpoint can be added, made the one in use, and the first removed
   const firstGroup = await openProvider(imagePanel(page), 0);
   await expect(firstGroup.getByRole('button', { name: 'Use this endpoint' })).toBeVisible();
 
-  // Removing the one in use moves it to the first that is left.
+  // Removing asks first: a cancel keeps the endpoint as it is.
   await secondGroup.getByRole('button', { name: 'Remove this endpoint' }).click();
+  const ask = page.getByRole('alertdialog', { name: 'Remove this image endpoint?' });
+  await expect(ask).toBeVisible();
+  await ask.getByRole('button', { name: 'Cancel' }).click();
+  await expect(secondGroup.getByRole('button', { name: 'Remove this endpoint' })).toBeVisible();
+  expect(sent.some((r) => r.method === 'DELETE')).toBe(false);
+  // The confirmation takes it away, and removing the one in use moves it to the first that is left.
+  await secondGroup.getByRole('button', { name: 'Remove this endpoint' }).click();
+  await ask.getByRole('button', { name: 'Remove', exact: true }).click();
   await expect(firstGroup).toContainText('In use');
   expect(sent.at(-1)!.method).toBe('DELETE');
 });

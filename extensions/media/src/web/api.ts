@@ -286,9 +286,6 @@ export interface ChangeRequest extends PictureSettingsBody {
   count?: number;
 }
 
-/** What the page may change of it. A key left out keeps the saved one; "" takes it away. */
-
-
 /** Video generation as the page is told it: never the key, only whether one is set. */
 export interface VideosFeature {
   enabled: boolean;
