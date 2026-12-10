@@ -1,0 +1,172 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
+import { EventEmitter, once } from 'node:events';
+import { realpathSync } from 'node:fs';
+import express from 'express';
+import media from '../src/server.ts';
+import { parseModelList } from '../src/server/image-models.ts';
+import { folderFiles } from '../../../core/server/src/folder-files.ts';
+import { scratch } from '../../../tests/helpers.mts';
+
+/**
+ * The models an image endpoint lists, for the model menus: what the route answers, which key goes with the ask, and
+ * what is said when the endpoint cannot be asked. The endpoint is a stand-in that answers `/models` and keeps every
+ * request it gets.
+ */
+
+const KEY = 'sk-test-0123456789';
+
+/** The Media server half over a stand-in portal, its routes at `base`. */
+async function start(data: string) {
+  const life = new EventEmitter();
+  const router = express.Router();
+  const stop = media({
+    extension: 'pithagoras-media',
+    log: () => {},
+    dataDir: () => data,
+    handoffs: { take: () => undefined, done: () => {} },
+    tools: { offer: () => {} },
+    router,
+    http: { json: express.json, raw: express.raw, text: express.text },
+    files: folderFiles,
+    chats: {
+      get: () => undefined,
+      on: () => {},
+      extend: () => {},
+      reload: async () => ({ reloaded: 0, waiting: 0 }),
+    },
+    folders: { on: () => {} },
+  } as any) as () => void;
+  const app = express().use('/api/x/pithagoras-media', router);
+  const server = app.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const base = `http://127.0.0.1:${(server.address() as { port: number }).port}/api/x/pithagoras-media`;
+  return {
+    base,
+    stop: async () => {
+      stop();
+      server.close();
+      await once(server, 'close');
+    },
+  };
+}
+
+interface Seen { method?: string; url?: string; auth?: string }
+/** An image endpoint that answers `/models` with `models` (or `status`), and keeps every request it gets. */
+async function fakeEndpoint(models: unknown, status = 200): Promise<{ origin: string; seen: Seen[]; close: () => void }> {
+  const seen: Seen[] = [];
+  const server = createServer((req: IncomingMessage, res: ServerResponse) => {
+    seen.push({ method: req.method, url: req.url, auth: req.headers.authorization });
+    res.writeHead(status, { 'content-type': 'application/json' });
+    res.end(JSON.stringify(models));
+  });
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+  return { origin: `http://127.0.0.1:${(server.address() as { port: number }).port}`, seen, close: () => server.close() };
+}
+
+const get = async (url: string) => {
+  const res = await fetch(url);
+  return { status: res.status, body: await res.json() };
+};
+const put = async (url: string, body: unknown) => {
+  const res = await fetch(url, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  return { status: res.status, body: await res.json() };
+};
+
+test('parseModelList: the OpenAI shape, a plain list, deduped and sorted; anything else is no list', () => {
+  assert.deepEqual(parseModelList({ data: [{ id: 'flux' }, { id: 'sdxl' }] }), ['flux', 'sdxl']);
+  assert.deepEqual(parseModelList({ data: [{ id: 'b' }, { id: 'a' }, { id: 'b' }] }), ['a', 'b']);
+  assert.deepEqual(parseModelList(['b', 'a']), ['a', 'b']);
+  assert.deepEqual(parseModelList({ data: [{ id: 'flux' }, 'sdxl', { id: 42 }, null, {}] }), ['flux', 'sdxl']);
+  assert.deepEqual(parseModelList({}), []);
+  assert.deepEqual(parseModelList(null), []);
+  assert.deepEqual(parseModelList('nonsense'), []);
+});
+
+test('the route lists the models of the saved endpoint, with the key it was given for', async () => {
+  const data = realpathSync(scratch('media-models-'));
+  const half = await start(data);
+  const endpoint = await fakeEndpoint({ data: [{ id: 'flux' }, { id: 'sdxl' }] });
+  try {
+    await put(`${half.base}/settings/images`, { enabled: true, baseUrl: `${endpoint.origin}/v1`, apiKey: KEY });
+    const { status, body } = await get(`${half.base}/settings/images/models?kind=generate`);
+    assert.equal(status, 200);
+    assert.deepEqual(body, { models: ['flux', 'sdxl'] });
+    assert.equal(endpoint.seen.length, 1);
+    assert.equal(endpoint.seen[0].method, 'GET');
+    assert.equal(endpoint.seen[0].url, '/v1/models');
+    assert.equal(endpoint.seen[0].auth, `Bearer ${KEY}`);
+  } finally {
+    endpoint.close();
+    await half.stop();
+  }
+});
+
+test('the route asks of an address typed but not saved, and gives the key only to the address it was given for', async () => {
+  const data = realpathSync(scratch('media-models-'));
+  const half = await start(data);
+  const saved = await fakeEndpoint({ data: [{ id: 'saved' }] });
+  const other = await fakeEndpoint({ data: [{ id: 'other' }] });
+  try {
+    await put(`${half.base}/settings/images`, { enabled: true, baseUrl: `${saved.origin}/v1`, apiKey: KEY });
+    // The typed address is the saved one's origin: the key goes along.
+    let asked = await get(`${half.base}/settings/images/models?kind=generate&baseUrl=${encodeURIComponent(`${saved.origin}/v1`)}`);
+    assert.deepEqual(asked.body, { models: ['saved'] });
+    assert.equal(saved.seen.at(-1).auth, `Bearer ${KEY}`);
+    // The typed address is another origin: no key goes along.
+    asked = await get(`${half.base}/settings/images/models?kind=generate&baseUrl=${encodeURIComponent(`${other.origin}/v1`)}`);
+    assert.deepEqual(asked.body, { models: ['other'] });
+    assert.equal(other.seen.at(-1).auth, undefined);
+    // An address that is not one is said, not asked.
+    const bad = await get(`${half.base}/settings/images/models?kind=generate&baseUrl=not-a-url`);
+    assert.equal(bad.status, 400);
+  } finally {
+    saved.close();
+    other.close();
+    await half.stop();
+  }
+});
+
+test('the route asks of the editing endpoint, and its key goes only to the editing target', async () => {
+  const data = realpathSync(scratch('media-models-'));
+  const half = await start(data);
+  const generation = await fakeEndpoint({ data: [{ id: 'gen' }] });
+  const editing = await fakeEndpoint({ data: [{ id: 'edit' }] });
+  try {
+    await put(`${half.base}/settings/images`, { enabled: true, baseUrl: `${generation.origin}/v1`, apiKey: KEY, editEnabled: true, editBaseUrl: `${editing.origin}/v1`, editApiKey: 'sk-edit-0123456789' });
+    // The editing endpoint is asked, with the editing key.
+    let asked = await get(`${half.base}/settings/images/models?kind=edit`);
+    assert.deepEqual(asked.body, { models: ['edit'] });
+    assert.equal(editing.seen.at(-1).auth, 'Bearer sk-edit-0123456789');
+    assert.equal(generation.seen.length, 0);
+    // The generation endpoint is not asked for edits, and the editing key does not go to it.
+    asked = await get(`${half.base}/settings/images/models?kind=generate&baseUrl=${encodeURIComponent(`${editing.origin}/v1`)}`);
+    assert.deepEqual(asked.body, { models: ['edit'] });
+    assert.equal(editing.seen.at(-1).auth, undefined);
+  } finally {
+    generation.close();
+    editing.close();
+    await half.stop();
+  }
+});
+
+test('the route says what is wrong when there is no address, or the endpoint cannot be asked', async () => {
+  const data = realpathSync(scratch('media-models-'));
+  const half = await start(data);
+  try {
+    // Nothing saved: said, not asked.
+    const none = await get(`${half.base}/settings/images/models?kind=generate`);
+    assert.equal(none.status, 400);
+    // An endpoint that answers 404: said with what it answered.
+    const endpoint = await fakeEndpoint({ error: { message: 'no such route' } }, 404);
+    await put(`${half.base}/settings/images`, { enabled: true, baseUrl: `${endpoint.origin}/v1` });
+    const failed = await get(`${half.base}/settings/images/models?kind=generate`);
+    assert.equal(failed.status, 502);
+    assert.match((failed.body as { error: string }).error, /404/);
+    assert.match((failed.body as { error: string }).error, /no such route/);
+    endpoint.close();
+  } finally {
+    await half.stop();
+  }
+});

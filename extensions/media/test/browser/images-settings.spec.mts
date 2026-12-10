@@ -15,6 +15,8 @@ async function portal(page: Page) {
     // The page has the video model beside the image model: here it is not set up.
     if (p === '/api/x/pithagoras-media/settings/videos' && method === 'GET') return { videos: { enabled: false, backend: 'sdcpp', backends: [{ id: 'sdcpp', label: 'stable-diffusion.cpp' }], baseUrl: '', model: '', size: '', frames: null, fps: null, keySet: false, timeoutSeconds: 1800, storageLimitMb: 0, ready: false } };
     if (p === '/api/x/pithagoras-media/settings/images' && method === 'GET') return { images };
+    // The model menus ask the endpoint for its models; here it lists none, so the menus offer only what is added by name.
+    if (p === '/api/x/pithagoras-media/settings/images/models' && method === 'GET') return { models: [] };
     if (p === '/api/x/pithagoras-media/settings/images' && method === 'PUT') {
       const patch = json();
       sent.push({ path: p, body: patch });
@@ -45,6 +47,15 @@ async function openGroup(panel: Locator, name: string) {
   await expect(group).toHaveAttribute('open', '');
 }
 
+/** The "Editing endpoint" group: the editing model's picker sits inside it, the generating one outside. */
+const editGroup = (panel: Locator) => panel.locator('details:has(> summary:has-text("Editing endpoint"))');
+/** Sets a model the way the picker takes one the endpoint does not list: the plus adds it by name. */
+async function addModelByName(scope: Locator, name: string) {
+  await scope.getByRole('button', { name: 'Add a model by name' }).click();
+  await scope.getByLabel("The model's name").fill(name);
+  await scope.getByRole('button', { name: 'Add', exact: true }).click();
+}
+
 test('Escape over the image endpoint that was typed in asks first, and over one that was saved does not', async ({ page }) => {
   const { sent } = await portal(page);
   const ask = page.getByRole('alertdialog', { name: 'Discard your changes?' });
@@ -60,7 +71,7 @@ test('Escape over the image endpoint that was typed in asks first, and over one 
   await expect(ask).toBeVisible();
   await ask.getByRole('button', { name: 'Cancel' }).click();
   await expect(address).toHaveValue('https://images.example.com/v1');
-  await imagePanel(page).getByLabel('Model', { exact: true }).fill('image-model');
+  await addModelByName(imagePanel(page), 'image-model');
   await imagePanel(page).getByRole('button', { name: 'Save', exact: true }).click();
   await expect(imagePanel(page).getByRole('button', { name: 'Save', exact: true })).toBeHidden();
   expect(sent).toHaveLength(1);
@@ -82,7 +93,7 @@ test('image generation needs an endpoint before it can be switched on, and the k
 
   await panel.getByLabel('API address').fill('https://images.example.com/v1');
   await panel.getByLabel('API key').fill('sk-test-123');
-  await panel.getByLabel('Model', { exact: true }).fill('image-model');
+  await addModelByName(panel, 'image-model');
   await expect(tool).toBeDisabled();
   await expect(panel.getByText('Save or discard the changes first.')).toBeVisible();
   await panel.getByRole('button', { name: 'Save', exact: true }).click();
@@ -100,7 +111,7 @@ test('image generation needs an endpoint before it can be switched on, and the k
   expect(sent.at(-1)!.body).toEqual({ enabled: true });
 
   // Changing only the model keeps the key: it is not sent again.
-  await panel.getByLabel('Model', { exact: true }).fill('another-model');
+  await addModelByName(panel, 'another-model');
   await panel.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(panel.getByRole('button', { name: 'Save', exact: true })).toBeHidden();
   expect(sent.at(-1)!.body).toEqual({ baseUrl: 'https://images.example.com/v1', model: 'another-model', size: '' });
@@ -151,7 +162,7 @@ test('the time limit of a picture is a field of the image endpoint: five minutes
   await expect(field).toHaveValue('900');
 
   // Saving something else does not state the limit again.
-  await panel.getByLabel('Model', { exact: true }).fill('image-model');
+  await addModelByName(panel, 'image-model');
   await save.click();
   await expect(save).toBeHidden();
   expect(sent.at(-1)!.body).toEqual({ baseUrl: '', model: 'image-model', size: '' });
@@ -195,7 +206,7 @@ test('image editing has a switch and an endpoint of its own: it needs an address
   // Its own address, model and key: another server is not given the one above, and the switch waits for the save.
   await panel.getByLabel('Editing address').fill('https://edit.example.net/v1');
   await panel.getByLabel('Editing key').fill('sk-edit-456');
-  await panel.getByLabel('Editing model').fill('image-edit-model');
+  await addModelByName(editGroup(panel), 'image-edit-model');
   await expect(editing).toBeDisabled();
   await expect(panel.getByText('Save or discard the changes first.')).toBeVisible();
   await expect(panel.getByLabel('Editing key')).toHaveAttribute('placeholder', 'none needed for a local server');
@@ -209,7 +220,7 @@ test('image editing has a switch and an endpoint of its own: it needs an address
   await expect(panel.getByLabel('API key')).toHaveAttribute('placeholder', 'saved — type to replace');
 
   // Only the model changed: the key is not sent again.
-  await panel.getByLabel('Editing model').fill('another-edit-model');
+  await addModelByName(editGroup(panel), 'another-edit-model');
   await panel.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(panel.getByRole('button', { name: 'Save', exact: true })).toBeHidden();
   expect(sent.at(-1)!.body).toEqual({ editBaseUrl: 'https://edit.example.net/v1', editModel: 'another-edit-model' });
@@ -250,7 +261,7 @@ test('image editing has a maximum picture size of its own, sent only when change
   await expect(field).toHaveValue('2048x1024');
 
   // Saving something else does not state it again; emptied, it is taken away.
-  await panel.getByLabel('Editing model').fill('image-edit-model');
+  await addModelByName(editGroup(panel), 'image-edit-model');
   await save.click();
   await expect(save).toBeHidden();
   expect(sent.at(-1)!.body).toEqual({ editBaseUrl: '', editModel: 'image-edit-model' });
@@ -278,7 +289,7 @@ test('several pictures per edit is a switch of its own that waits for the editin
   await expect(panel.getByRole('switch', { name: 'Image editing', exact: true })).toHaveAttribute('aria-checked', 'true');
 
   // Typing in the editing form waits for its save, as the switch above it does.
-  await panel.getByLabel('Editing model').fill('image-edit-model');
+  await addModelByName(editGroup(panel), 'image-edit-model');
   await expect(several).toBeDisabled();
   await expect(panel.getByText('Save or discard the changes first.')).toBeVisible();
   await panel.getByRole('button', { name: 'Discard' }).click();
@@ -326,7 +337,7 @@ test('Stable Diffusion extra settings is a switch of its own, off by default, th
   await expect(sd).toBeDisabled();
   await panel.getByRole('button', { name: 'Discard' }).click();
   await expect(sd).toBeEnabled();
-  await panel.getByLabel('Editing model').fill('edit-model');
+  await addModelByName(editGroup(panel), 'edit-model');
   await expect(sd).toBeDisabled();
   await panel.getByRole('button', { name: 'Discard' }).click();
   await expect(sd).toBeEnabled();

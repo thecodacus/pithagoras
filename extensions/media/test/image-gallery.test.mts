@@ -834,14 +834,14 @@ test("a picture made on the page from references: the editing endpoint, the refe
       assert.equal(picture.params.size, "1024x1024");
     }
 
-    // A size of the request's own goes as asked, a model of its own does not: it is always the editing endpoint's. With the switch off, no block, and nothing said of noise.
+    // A size of the request's own goes as asked, and so does a model of its own: the editing endpoint is asked with the model the request names. With the switch off, no block, and nothing said of noise.
     settings({ baseUrl: origin, size: "", editEnabled: true, editMultiple: true, editModel: "edit-model", sdExtras: false });
-    await call("POST", "/images/generate", { prompt: "plain", references: [style.id], size: "768x1344", model: "generation-only-model" });
+    await call("POST", "/images/generate", { prompt: "plain", references: [style.id], size: "768x1344", model: "chosen-model" });
     const [one] = await settled();
     assert.equal(one.state, "done", one.error);
-    assert.deepEqual(partList(seen[2]).map((p) => [p.name, p.name === "image" ? p.bytes : p.bytes.toString()]), [["image", png("style")], ["prompt", "plain"], ["model", "edit-model"], ["n", "1"], ["size", "768x1344"]]);
+    assert.deepEqual(partList(seen[2]).map((p) => [p.name, p.name === "image" ? p.bytes : p.bytes.toString()]), [["image", png("style")], ["prompt", "plain"], ["model", "chosen-model"], ["n", "1"], ["size", "768x1344"]]);
     const plain = (await listed()).pictures.find((p: any) => p.id === one.pictureId);
-    assert.deepEqual(plain.params, { model: "edit-model", size: "768x1344", references: [style.id] });
+    assert.deepEqual(plain.params, { model: "chosen-model", size: "768x1344", references: [style.id] });
 
     // Without references the request is the one it always was.
     await clearJobs();

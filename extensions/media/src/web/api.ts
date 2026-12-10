@@ -24,6 +24,8 @@ export const api = {
   state: () => call<MediaState>("/state"),
   /** Image generation, as the page is told it: never the key, only whether one is set. */
   imagesFeature: () => call<{ images: ImagesFeature }>("/settings/images"),
+  /** The models an image endpoint lists, for the model menus: `kind` says which endpoint is asked, `baseUrl` one that is typed but not saved yet. */
+  imageModels: (kind: "generate" | "edit", baseUrl?: string) => call<{ models: string[] }>(`/settings/images/models${pageQuery({ kind, baseUrl })}`),
   /** Video generation alone, as images are. */
   videosFeature: () => call<{ videos: VideosFeature }>("/settings/videos"),
   /** `changed`: the agent got or lost a tool, which chats have from their next load. */

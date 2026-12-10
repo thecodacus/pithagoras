@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { LuRefreshCw, LuTriangleAlert } from "react-icons/lu";
 import { local, portal, t, tp, tx } from "../portal";
 import { api, type ImagesFeaturePatch, type VideosFeaturePatch } from "./api";
+import { ModelPicker } from "./ModelPicker";
 import { mediaChanged } from "./changes";
 import { MAX_SIZE, TIMEOUT_SECONDS } from "../server/image-settings";
 import { VIDEO_LIMITS, VIDEO_TIMEOUT_SECONDS } from "../server/video-settings";
@@ -147,6 +148,35 @@ export function ImagesAddon({ onError }: { onError: (e: string) => void }) {
   // What is changed here and not saved is in no other place.
   ui.useUnsavedDraft(!!draft || !!editDraft);
   const [open, toggle] = useSectionOpen("image", images ? images.baseUrl !== "" : undefined, !!draft || !!editDraft);
+  // The models the endpoints list, for the model menus: asked of the endpoint when the section first opens with an
+  // address saved, and by the button beside each field, which asks of the address typed there.
+  const [genModels, setGenModels] = useState<string[]>([]);
+  const [editModels, setEditModels] = useState<string[]>([]);
+  const [detecting, setDetecting] = useState<"generate" | "edit" | null>(null);
+  const [detectError, setDetectError] = useState<string | null>(null);
+  const detect = async (kind: "generate" | "edit", baseUrl: string) => {
+    setDetecting(kind);
+    setDetectError(null);
+    try {
+      const { models } = await api.imageModels(kind, baseUrl.trim() || undefined);
+      if (kind === "generate") setGenModels(models);
+      else setEditModels(models);
+    } catch (e) {
+      setDetectError((e as Error).message);
+    } finally {
+      setDetecting(null);
+    }
+  };
+  // Asked once when the section first opens with an address saved, as the provider settings ask as soon as they have one.
+  const askedOnce = useRef(false);
+  useEffect(() => {
+    if (!open || askedOnce.current || !images?.baseUrl) return;
+    askedOnce.current = true;
+    void detect("generate", "").then(() => {
+      if (images.editBaseUrl || images.baseUrl) void detect("edit", "");
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, images]);
 
   if (!images) return <ModelPending title={t("Image model")} failed={failed} onRetry={retry} />;
   const form = draft ?? { baseUrl: images.baseUrl, model: images.model, size: images.size, timeout: String(images.timeoutSeconds), apiKey: "" };
@@ -237,17 +267,24 @@ export function ImagesAddon({ onError }: { onError: (e: string) => void }) {
               className={`${inputCls} mt-1 text-xs`}
             />
           </label>
-          <label className="text-xs text-fg-muted">
+          {/* Not a label: the picker is a choice of its own, and a label would pass a click on its text to it. */}
+          <div className="text-xs text-fg-muted sm:col-span-2">
             {t("Model")}
-            <input
-              value={form.model}
-              onChange={(e) => edit({ model: e.target.value })}
-              placeholder="image-model"
-              spellCheck={false}
-              autoComplete="off"
-              className={`${inputCls} mt-1 font-mono text-xs`}
-            />
-          </label>
+            <div className="mt-1">
+              <ModelPicker
+                value={form.model}
+                onChange={(model) => edit({ model })}
+                models={genModels}
+                onDetect={() => void detect("generate", form.baseUrl)}
+                detecting={detecting === "generate"}
+                error={detectError}
+                onAdd={(name) => {
+                  setGenModels((m) => (m.includes(name) ? m : [...m, name].sort()));
+                  edit({ model: name });
+                }}
+              />
+            </div>
+          </div>
           <label className="text-xs text-fg-muted">
             {t("Picture size")}
             <input
@@ -342,17 +379,25 @@ export function ImagesAddon({ onError }: { onError: (e: string) => void }) {
                 className={`${inputCls} mt-1 text-xs`}
               />
             </label>
-            <label className="text-xs text-fg-muted">
+            {/* Not a label, as with the model above. */}
+            <div className="text-xs text-fg-muted sm:col-span-2">
               {t("Editing model")}
-              <input
-                value={editForm.model}
-                onChange={(e) => editEdit({ model: e.target.value })}
-                placeholder="image-edit-model"
-                spellCheck={false}
-                autoComplete="off"
-                className={`${inputCls} mt-1 font-mono text-xs`}
-              />
-            </label>
+              <div className="mt-1">
+                <ModelPicker
+                  value={editForm.model}
+                  onChange={(model) => editEdit({ model })}
+                  models={editModels}
+                  label={t("Editing model")}
+                  onDetect={() => void detect("edit", editForm.baseUrl)}
+                  detecting={detecting === "edit"}
+                  error={detectError}
+                  onAdd={(name) => {
+                    setEditModels((m) => (m.includes(name) ? m : [...m, name].sort()));
+                    editEdit({ model: name });
+                  }}
+                />
+              </div>
+            </div>
             <label className="text-xs text-fg-muted">
               {t("Maximum picture size")}
               <input

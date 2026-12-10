@@ -1,6 +1,7 @@
 import type { Router } from "express";
 import { portal } from "../host";
-import { ImageGenerationError, imageEditingMultiple, imageEditingReady, imageGenerationReady, imageGenerationState, parseImageGenerationPatch, saveImageGeneration } from "../image-generation";
+import { ImageGenerationError, imageEditingMultiple, imageEditingReady, imageGenerationConfig, imageGenerationReady, imageGenerationState, imageEditingTarget, originOf, parseBase, parseImageGenerationPatch, saveImageGeneration } from "../image-generation";
+import { listModels } from "../image-models";
 import { VideoGenerationError, parseVideoGenerationPatch, saveVideoGeneration, videoGenerationReady, videoGenerationState } from "../video-generation";
 
 /**
@@ -30,6 +31,43 @@ export function settingsRoutes(router: Router): void {
       res.json({ images: imageGenerationState() });
     } catch (e) {
       res.status(500).json({ error: (e as Error).message });
+    }
+  });
+
+  /**
+   * The models an image endpoint lists, for the model menus: `kind` says which endpoint is asked (generation, or
+   * editing, which may be another address), and `baseUrl` an address that is typed but not saved yet. The key goes
+   * only to the address it was given for, as everywhere else: an address asked that is not the saved one's origin
+   * gets no key.
+   */
+  router.get("/settings/images/models", async (req, res) => {
+    const kind = req.query.kind === "edit" ? "edit" : "generate";
+    const asked = typeof req.query.baseUrl === "string" ? req.query.baseUrl.trim() : "";
+    const config = imageGenerationConfig();
+    const target = imageEditingTarget(config);
+    let base = kind === "edit" ? target.baseUrl : config.baseUrl;
+    if (asked) {
+      const parsed = parseBase(asked);
+      if ("error" in parsed) return res.status(400).json({ error: parsed.error });
+      base = parsed.base;
+    }
+    if (!base) return res.status(400).json({ error: "Set the address of the image endpoint first" });
+    // The key goes only to the address it was given for: the edit key to the editing target, the generation key to
+    // the generation address, and an address asked that is neither's gets none.
+    const key =
+      kind === "edit"
+        ? originOf(base) === originOf(target.baseUrl)
+          ? target.apiKey
+          : originOf(base) === originOf(config.baseUrl)
+            ? config.apiKey
+            : ""
+        : originOf(base) === originOf(config.baseUrl)
+          ? config.apiKey
+          : "";
+    try {
+      res.json({ models: await listModels(base, key) });
+    } catch (e) {
+      res.status(502).json({ error: (e as Error).message });
     }
   });
 
