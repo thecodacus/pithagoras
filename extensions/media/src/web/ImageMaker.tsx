@@ -167,8 +167,8 @@ export function ImageMaker({
   const changing = features.editReady;
 
   // The models the endpoint lists, for the model menu: asked of the endpoint the request goes to, the editing one
-  // when there are references (a new picture with them is made there), and again when the settings say a different
-  // one. What it says is kept as it is; when it cannot be asked, the menu is the one kept.
+  // when there are references (a new picture with them is made there). What it says is kept as it is; when it cannot
+  // be asked, the menu falls back to the endpoint's own and the model kept.
   const [models, setModels] = useState<string[]>([]);
   const hasReferences = references.length > 0;
   useEffect(() => {
@@ -187,7 +187,7 @@ export function ImageMaker({
     return () => {
       live = false;
     };
-  }, [editing, hasReferences, changing, generating, features.baseUrl, features.editBaseUrl, features.editModel]);
+  }, [editing, hasReferences, changing, generating, features.baseUrl, features.editBaseUrl]);
   // The references are open in Generate: the row of pictures is theirs then, as it is the change's in Edit.
   const referring = !editing && generating && referencesOpen;
   const list = editing ? sources : references;
@@ -195,23 +195,16 @@ export function ImageMaker({
   // A new picture with references is made by the editing endpoint, so its model is preselected when none is chosen —
   // a preselection, not a lock: the choice stays changeable, and the endpoint's own is used when none is chosen.
   const referenceModel = referring && references.length > 0;
-  // The model preselected for references, and whether references were there at the last render: the preselection is
-  // taken back when the references go and the field still holds what was put in it.
-  const preselected = useRef<string | null>(null);
-  const hadReferences = useRef(false);
+  // The preselection is shown, not written into the field: picking a model is what the field keeps, and the editing
+  // model is only shown while references are there and none is picked. Nothing is kept for the preselection itself,
+  // so closing the page with references open keeps nothing in the form, and taking the references out undoes nothing.
+  const [preselected, setPreselected] = useState(false);
   useEffect(() => {
-    if (referenceModel && !hadReferences.current && !fields.model && features.editModel) {
-      preselected.current = features.editModel;
-      setField({ model: features.editModel });
-    }
-    if (!referenceModel && hadReferences.current && preselected.current !== null && fields.model === preselected.current) {
-      preselected.current = null;
-      setField({ model: "" });
-    }
-    hadReferences.current = referenceModel;
+    setPreselected(referenceModel && !fields.model && features.editModel !== "");
     // Only the turn between having and not having references is what matters; the fields are read at that turn.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [referenceModel]);
+  const shownModel = preselected && !fields.model && features.editModel ? features.editModel : fields.model;
   const full = running >= limit;
   const count = Math.min(form.count, Math.max(1, limit - running));
   const refused = editing || referring ? refusal(list, multiple) : undefined;
@@ -280,7 +273,7 @@ export function ImageMaker({
         onStarted(jobs);
       } else {
         // The model goes with references too: the editing endpoint is asked, and the model chosen here is the one it
-        // is asked with (the endpoint's own when none is chosen).
+        // is asked with (the editing endpoint's own model when none is chosen).
         const { jobs } = await api.makePictures({ prompt: said, ...settings.body, ...(references.length ? { references: references.map((p) => p.id) } : {}), count });
         onStarted(jobs);
       }
@@ -379,12 +372,15 @@ export function ImageMaker({
             id="image-model"
             aria-label={t("Model")}
             className="mt-1 w-full"
-            value={fields.model}
-            onChange={(model) => setField({ model })}
+            value={shownModel}
+            onChange={(model) => {
+              setPreselected(false);
+              setField({ model });
+            }}
             options={[
               { value: "", label: empty },
               ...models.map((model) => ({ value: model, label: model })),
-              ...(fields.model && !models.includes(fields.model) ? [{ value: fields.model, label: fields.model }] : []),
+              ...(shownModel && !models.includes(shownModel) ? [{ value: shownModel, label: shownModel }] : []),
             ]}
           />
         </div>

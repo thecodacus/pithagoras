@@ -5,7 +5,7 @@ import { EventEmitter, once } from 'node:events';
 import { realpathSync } from 'node:fs';
 import express from 'express';
 import media from '../src/server.ts';
-import { parseModelList } from '../src/server/image-models.ts';
+import { listModels, parseModelList } from '../src/server/image-models.ts';
 import { folderFiles } from '../../../core/server/src/folder-files.ts';
 import { scratch } from '../../../tests/helpers.mts';
 
@@ -73,6 +73,22 @@ const put = async (url: string, body: unknown) => {
   const res = await fetch(url, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
   return { status: res.status, body: await res.json() };
 };
+
+test('listModels asks at {base}/models, whatever the address ends with', async () => {
+  const endpoint = await fakeEndpoint({ data: [{ id: 'm' }] });
+  try {
+    assert.deepEqual(await listModels(`${endpoint.origin}/v1`, ''), ['m']);
+    assert.deepEqual(await listModels(`${endpoint.origin}/v1/`, ''), ['m']);
+    assert.deepEqual(await listModels(`${endpoint.origin}/v1/models`, ''), ['m']);
+    assert.deepEqual(endpoint.seen.map((s) => [s.method, s.url]), [
+      ['GET', '/v1/models'],
+      ['GET', '/v1/models'],
+      ['GET', '/v1/models'],
+    ]);
+  } finally {
+    endpoint.close();
+  }
+});
 
 test('parseModelList: the OpenAI shape, a plain list, deduped and sorted; anything else is no list', () => {
   assert.deepEqual(parseModelList({ data: [{ id: 'flux' }, { id: 'sdxl' }] }), ['flux', 'sdxl']);
@@ -147,6 +163,22 @@ test('the route asks of the editing endpoint, and its key goes only to the editi
   } finally {
     generation.close();
     editing.close();
+    await half.stop();
+  }
+});
+
+test('the editing endpoint asked without an address of its own is the generation one, and the generation key goes along', async () => {
+  const data = realpathSync(scratch('media-models-'));
+  const half = await start(data);
+  const generation = await fakeEndpoint({ data: [{ id: 'gen' }] });
+  try {
+    await put(`${half.base}/settings/images`, { enabled: true, baseUrl: `${generation.origin}/v1`, apiKey: KEY });
+    // No editing address is saved: the edits go to the generation server, so the generation key is the one that goes.
+    const asked = await get(`${half.base}/settings/images/models?kind=edit`);
+    assert.deepEqual(asked.body, { models: ['gen'] });
+    assert.equal(generation.seen.at(-1).auth, `Bearer ${KEY}`);
+  } finally {
+    generation.close();
     await half.stop();
   }
 });

@@ -2462,7 +2462,8 @@ test('reference pictures in Generate: opened, ticked in the gallery in order, re
   await page.getByPlaceholder('Describe the picture').fill('The fox from the first picture, skiing');
   await page.getByRole('button', { name: 'Make the picture' }).click();
   await expect.poll(() => p.state.generated.length).toBe(1);
-  expect(p.state.generated[0]).toEqual({ prompt: 'The fox from the first picture, skiing', model: 'edit-model', count: 1, references: [sheet.id, style.id] });
+  // Nothing is sent for the preselection itself: the server asks the editing endpoint with its editing model.
+  expect(p.state.generated[0]).toEqual({ prompt: 'The fox from the first picture, skiing', count: 1, references: [sheet.id, style.id] });
   expect(p.state.edited).toEqual([]);
 
   // Closed again: none are sent, and the boxes select.

@@ -82,6 +82,7 @@ export function ModelPicker({
             }}
             placeholder={t("The model's name")}
             aria-label={t("The model's name")}
+            maxLength={200}
             spellCheck={false}
             autoComplete="off"
             className={`${ui.classes.input} h-8 min-w-0 flex-1 font-mono text-xs`}

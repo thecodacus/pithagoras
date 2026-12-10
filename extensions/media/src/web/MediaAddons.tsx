@@ -152,19 +152,25 @@ export function ImagesAddon({ onError }: { onError: (e: string) => void }) {
   // address saved, and by the button beside each field, which asks of the address typed there.
   const [genModels, setGenModels] = useState<string[]>([]);
   const [editModels, setEditModels] = useState<string[]>([]);
-  const [detecting, setDetecting] = useState<"generate" | "edit" | null>(null);
-  const [detectError, setDetectError] = useState<string | null>(null);
+  // Each endpoint is detected for itself: its own spin and its own error, and an answer that comes after a newer
+  // ask of the same endpoint is not kept.
+  const [detecting, setDetecting] = useState({ generate: false, edit: false });
+  const [detectError, setDetectError] = useState<{ generate: string | null; edit: string | null }>({ generate: null, edit: null });
+  const detectSeq = useRef({ generate: 0, edit: 0 });
   const detect = async (kind: "generate" | "edit", baseUrl: string) => {
-    setDetecting(kind);
-    setDetectError(null);
+    const seq = ++detectSeq.current[kind];
+    setDetecting((d) => ({ ...d, [kind]: true }));
+    setDetectError((e) => ({ ...e, [kind]: null }));
     try {
       const { models } = await api.imageModels(kind, baseUrl.trim() || undefined);
-      if (kind === "generate") setGenModels(models);
-      else setEditModels(models);
+      if (detectSeq.current[kind] === seq) {
+        if (kind === "generate") setGenModels(models);
+        else setEditModels(models);
+      }
     } catch (e) {
-      setDetectError((e as Error).message);
+      if (detectSeq.current[kind] === seq) setDetectError((prev) => ({ ...prev, [kind]: (e as Error).message }));
     } finally {
-      setDetecting(null);
+      if (detectSeq.current[kind] === seq) setDetecting((d) => ({ ...d, [kind]: false }));
     }
   };
   // Asked once when the section first opens with an address saved, as the provider settings ask as soon as they have one.
@@ -276,8 +282,8 @@ export function ImagesAddon({ onError }: { onError: (e: string) => void }) {
                 onChange={(model) => edit({ model })}
                 models={genModels}
                 onDetect={() => void detect("generate", form.baseUrl)}
-                detecting={detecting === "generate"}
-                error={detectError}
+                detecting={detecting.generate}
+                error={detectError.generate}
                 onAdd={(name) => {
                   setGenModels((m) => (m.includes(name) ? m : [...m, name].sort()));
                   edit({ model: name });
@@ -389,8 +395,8 @@ export function ImagesAddon({ onError }: { onError: (e: string) => void }) {
                   models={editModels}
                   label={t("Editing model")}
                   onDetect={() => void detect("edit", editForm.baseUrl)}
-                  detecting={detecting === "edit"}
-                  error={detectError}
+                  detecting={detecting.edit}
+                  error={detectError.edit}
                   onAdd={(name) => {
                     setEditModels((m) => (m.includes(name) ? m : [...m, name].sort()));
                     editEdit({ model: name });
