@@ -173,6 +173,9 @@ export function ImageMaker({
   const hasReferences = references.length > 0;
   useEffect(() => {
     if (!(editing ? changing : generating)) return;
+    // The list belongs to the endpoint it was asked of: while the new endpoint's is on its way, the menu offers the
+    // endpoint's own and the model kept, not the last endpoint's list to pick from.
+    setModels([]);
     let live = true;
     api
       .imageModels(editing || hasReferences ? "edit" : "generate")
