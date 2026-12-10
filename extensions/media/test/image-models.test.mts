@@ -69,8 +69,8 @@ const get = async (url: string) => {
   const res = await fetch(url);
   return { status: res.status, body: await res.json() };
 };
-const put = async (url: string, body: unknown) => {
-  const res = await fetch(url, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+const post = async (url: string, body: unknown) => {
+  const res = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
   return { status: res.status, body: await res.json() };
 };
 
@@ -110,7 +110,7 @@ test('the route lists the models of the saved endpoint, with the key it was give
   const half = await start(data);
   const endpoint = await fakeEndpoint({ data: [{ id: 'flux' }, { id: 'sdxl' }] });
   try {
-    await put(`${half.base}/settings/images`, { enabled: true, baseUrl: `${endpoint.origin}/v1`, apiKey: KEY });
+    await post(`${half.base}/settings/images/providers`, { baseUrl: `${endpoint.origin}/v1`, apiKey: KEY });
     const { status, body } = await get(`${half.base}/settings/images/models?kind=generate`);
     assert.equal(status, 200);
     assert.deepEqual(body, { models: ['flux', 'sdxl'] });
@@ -130,7 +130,7 @@ test('the route asks of an address typed but not saved, and gives the key only t
   const saved = await fakeEndpoint({ data: [{ id: 'saved' }] });
   const other = await fakeEndpoint({ data: [{ id: 'other' }] });
   try {
-    await put(`${half.base}/settings/images`, { enabled: true, baseUrl: `${saved.origin}/v1`, apiKey: KEY });
+    await post(`${half.base}/settings/images/providers`, { baseUrl: `${saved.origin}/v1`, apiKey: KEY });
     // The typed address is the saved one's origin: the key goes along.
     let asked = await get(`${half.base}/settings/images/models?kind=generate&baseUrl=${encodeURIComponent(`${saved.origin}/v1`)}`);
     assert.deepEqual(asked.body, { models: ['saved'] });
@@ -149,41 +149,30 @@ test('the route asks of an address typed but not saved, and gives the key only t
   }
 });
 
-test('the route asks of the editing endpoint, and its key goes only to the editing target', async () => {
+test('the route asks of a provider by id, with the key it was given for, and says so when there is none', async () => {
   const data = realpathSync(scratch('media-models-'));
   const half = await start(data);
-  const generation = await fakeEndpoint({ data: [{ id: 'gen' }] });
-  const editing = await fakeEndpoint({ data: [{ id: 'edit' }] });
+  const first = await fakeEndpoint({ data: [{ id: 'first' }] });
+  const second = await fakeEndpoint({ data: [{ id: 'second' }] });
   try {
-    await put(`${half.base}/settings/images`, { enabled: true, baseUrl: `${generation.origin}/v1`, apiKey: KEY, editEnabled: true, editBaseUrl: `${editing.origin}/v1`, editApiKey: 'sk-edit-0123456789' });
-    // The editing endpoint is asked, with the editing key.
-    let asked = await get(`${half.base}/settings/images/models?kind=edit`);
-    assert.deepEqual(asked.body, { models: ['edit'] });
-    assert.equal(editing.seen.at(-1).auth, 'Bearer sk-edit-0123456789');
-    assert.equal(generation.seen.length, 0);
-    // The generation endpoint is not asked for edits, and the editing key does not go to it.
-    asked = await get(`${half.base}/settings/images/models?kind=generate&baseUrl=${encodeURIComponent(`${editing.origin}/v1`)}`);
-    assert.deepEqual(asked.body, { models: ['edit'] });
-    assert.equal(editing.seen.at(-1).auth, undefined);
+    const a = await post(`${half.base}/settings/images/providers`, { baseUrl: `${first.origin}/v1`, apiKey: KEY });
+    const b = await post(`${half.base}/settings/images/providers`, { baseUrl: `${second.origin}/v1` });
+    const idA = a.body.images.providers[0].id as string;
+    const idB = b.body.images.providers[1].id as string;
+    // The provider that is not active is asked, with no key: it was given none.
+    const asked = await get(`${half.base}/settings/images/models?providerId=${idB}`);
+    assert.deepEqual(asked.body, { models: ['second'] });
+    assert.equal(second.seen.at(-1).auth, undefined);
+    // The active one is asked when no provider is named.
+    const active = await get(`${half.base}/settings/images/models`);
+    assert.deepEqual(active.body, { models: ['first'] });
+    assert.equal(first.seen.at(-1).auth, `Bearer ${KEY}`);
+    // A provider that is not set up is said, not asked.
+    const none = await get(`${half.base}/settings/images/models?providerId=not-there`);
+    assert.equal(none.status, 404);
   } finally {
-    generation.close();
-    editing.close();
-    await half.stop();
-  }
-});
-
-test('the editing endpoint asked without an address of its own is the generation one, and the generation key goes along', async () => {
-  const data = realpathSync(scratch('media-models-'));
-  const half = await start(data);
-  const generation = await fakeEndpoint({ data: [{ id: 'gen' }] });
-  try {
-    await put(`${half.base}/settings/images`, { enabled: true, baseUrl: `${generation.origin}/v1`, apiKey: KEY });
-    // No editing address is saved: the edits go to the generation server, so the generation key is the one that goes.
-    const asked = await get(`${half.base}/settings/images/models?kind=edit`);
-    assert.deepEqual(asked.body, { models: ['gen'] });
-    assert.equal(generation.seen.at(-1).auth, `Bearer ${KEY}`);
-  } finally {
-    generation.close();
+    first.close();
+    second.close();
     await half.stop();
   }
 });
@@ -197,7 +186,7 @@ test('the route says what is wrong when there is no address, or the endpoint can
     const none = await get(`${half.base}/settings/images/models?kind=generate`);
     assert.equal(none.status, 400);
     // An endpoint that answers 404: said with what it answered.
-    await put(`${half.base}/settings/images`, { enabled: true, baseUrl: `${endpoint.origin}/v1` });
+    await post(`${half.base}/settings/images/providers`, { baseUrl: `${endpoint.origin}/v1` });
     const failed = await get(`${half.base}/settings/images/models?kind=generate`);
     assert.equal(failed.status, 502);
     assert.match((failed.body as { error: string }).error, /404/);

@@ -7,6 +7,7 @@ import sharp from "sharp";
 import { inProcessHome } from "../../../tests/helpers.mts";
 import { startMedia } from "./portal.mts";
 import * as gen from "../src/server/image-generation.ts";
+import { saveImages } from "./image-providers.mts";
 import * as gallery from "../src/server/image-gallery.ts";
 import { MAX_RUNNING } from "../src/server/image-jobs.ts";
 import { parseEdit } from "../src/server/api/images.ts";
@@ -98,9 +99,9 @@ async function settled(): Promise<any[]> {
 async function clearJobs() {
   for (const job of (await call("GET", "/images/jobs")).body.jobs) await call("DELETE", `/images/jobs/${job.id}`);
 }
-const settings = (more: Partial<ReturnType<typeof gen.imageGenerationConfig>> = {}) =>
-  gen.saveImageGeneration({ enabled: true, model: "image-model", size: "", apiKey: KEY, editEnabled: false, editBaseUrl: "", editModel: "", editApiKey: "", editMultiple: false, sdExtras: false, ...more });
-const gone = () => gen.saveImageGeneration({ enabled: false, editEnabled: false, sdExtras: false });
+const settings = (more: Record<string, any> = {}) =>
+  saveImages({ enabled: true, model: "image-model", size: "", apiKey: KEY, editEnabled: false, editModel: "", editMultiple: false, sdExtras: false, ...more });
+const gone = () => saveImages({ enabled: false, editEnabled: false, sdExtras: false });
 /** A chat with a folder of its own. */
 function chat(id: string, title = "A chat") {
   const folder = mkdtempSync(path.join(temp, "chat-"));
@@ -388,7 +389,7 @@ test("an edit job carries what was done to make a too-large picture fit, and non
     assert.equal("notes" in kept, false, "a picture that fit is not warned about");
   } finally {
     server.close();
-    gen.saveImageGeneration({ editMaxSize: "" });
+    saveImages({ editMaxSize: "" });
     gone();
   }
 });
@@ -615,7 +616,7 @@ test("while the Stable Diffusion switch is off, nothing that only stable-diffusi
     assert.equal(partList(seen[1]).find((p) => p.name === "prompt")!.bytes.toString(), "a", "no block");
 
     // On, they are sent; and the setting is the person's to change, and is kept as a boolean.
-    assert.match(String(gen.parseImageGenerationPatch({ sdExtras: "yes" })), /sdExtras must be true or false/);
+    assert.match(String(gen.parseProviderPatch({ sdExtras: "yes" })), /sdExtras must be true or false/);
     settings({ baseUrl: origin, sdExtras: true });
     assert.equal((await call("POST", "/images/generate", { prompt: "a", seed: 3 })).status, 202);
     await settled();
@@ -692,7 +693,7 @@ test("an edit of several pictures from the page scales the one over the maximum 
   } finally {
     server.close();
     // The maximum is the setting of every test after this one, too.
-    gen.saveImageGeneration({ editMaxSize: "", editMultiple: false });
+    saveImages({ editMaxSize: "", editMultiple: false });
     gone();
   }
 });
@@ -711,7 +712,7 @@ test("the pictures of the page are made within the time limit of the settings, g
     await settled();
     assert.deepEqual(limits(), [300_000, 300_000], "five minutes without a setting");
 
-    gen.saveImageGeneration({ timeoutSeconds: 900 });
+    saveImages({ timeoutSeconds: 900 });
     await call("POST", "/images/generate", { prompt: "limit saved" });
     await settled();
     await call("POST", "/images/edit", { prompt: "limit saved", sources: [source.id] });
@@ -720,7 +721,7 @@ test("the pictures of the page are made within the time limit of the settings, g
   } finally {
     timeouts.mock.restore();
     server.close();
-    gen.saveImageGeneration({ timeoutSeconds: null });
+    saveImages({ timeoutSeconds: null });
     gone();
   }
 });
@@ -880,7 +881,7 @@ test("a reference that was scaled down to fit is said to be a reference, not a p
     assert.match(edit.notes[0], /^The image was scaled down .* to fit what an edit takes\. The result is not scaled back up\.$/);
   } finally {
     server.close();
-    gen.saveImageGeneration({ editMaxSize: "" });
+    saveImages({ editMaxSize: "" });
     gone();
   }
 });
@@ -1249,19 +1250,19 @@ test("the pictures of a deleted chat whose folder cannot be reached leave the ga
 
 test("the sidebar is told whether the page is there: on while an address is set and the add-on is on", async () => {
   gone();
-  gen.saveImageGeneration({ baseUrl: "https://images.example.com/v1" });
+  saveImages({ baseUrl: "https://images.example.com/v1" });
   assert.deepEqual((await call("GET", "/state")).body.images, { enabled: false });
-  gen.saveImageGeneration({ enabled: true });
+  saveImages({ enabled: true });
   assert.deepEqual((await call("GET", "/state")).body.images, { enabled: true });
   gone();
   // Changing pictures is set up apart from making them, and the page is there for either: the agent's changes are kept in it, and the server edits.
-  gen.saveImageGeneration({ baseUrl: "", editEnabled: true, editBaseUrl: "https://edits.example.com/v1" });
+  saveImages({ baseUrl: "https://edits.example.com/v1", editEnabled: true });
   assert.deepEqual((await call("GET", "/state")).body.images, { enabled: true }, "only changing is set up");
   const state = (await call("GET", "/settings/images")).body.images;
   assert.equal(state.enabled, false);
   assert.equal(state.ready, false, "nothing to make pictures with: only changing is set up");
   assert.equal(state.editReady, true);
-  gen.saveImageGeneration({ editEnabled: false });
+  saveImages({ editEnabled: false });
   assert.deepEqual((await call("GET", "/state")).body.images, { enabled: false }, "an address for changes that is switched off is not a page");
   gone();
 });

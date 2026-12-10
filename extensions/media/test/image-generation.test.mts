@@ -12,6 +12,7 @@ import { GENERATED_DIR } from "../src/server/image-gallery.ts";
 import { editedName } from "../src/server/pi/edit-image-tool.ts";
 import { fitBytes } from "../src/server/picture-scale.ts";
 import { getSetting, putSetting } from "../src/server/store.ts";
+import { saveImages as setImages } from "./image-providers.mts";
 
 const temp = inProcessHome("pitha-images-");
 // Media as the portal runs it: its settings in its own store, its tools in the chats of the portal's database.
@@ -77,25 +78,30 @@ const config = (baseUrl: string, more: Partial<ReturnType<typeof gen.imageGenera
 });
 /** What the page is told of a fresh install, with `more` changed. */
 const fresh = (more: Record<string, unknown> = {}) => ({
-  enabled: false, baseUrl: "", model: "", size: "", keySet: false, editEnabled: false, editBaseUrl: "", editModel: "", editMultiple: false, editMaxSize: "", timeoutSeconds: 300, sdExtras: false, editKeySet: false, ready: false, editReady: false, models: [], hiddenModels: [], ...more,
+  enabled: false, baseUrl: "", model: "", size: "", keySet: false, editEnabled: false, editBaseUrl: "", editModel: "", editMultiple: false, editMaxSize: "", timeoutSeconds: 300, sdExtras: false, editKeySet: false, ready: false, editReady: false, models: [], hiddenModels: [], providers: [], activeId: null, ...more,
 });
 
+/** What is stored, as the tests left it. */
+const storedImages = (): any => {
+  try { return JSON.parse(getSetting("image_generation") || "{}"); } catch { return {}; }
+};
+
 test("a request is checked: the address is a base with no secret in it, the size a real one", () => {
-  const parse = gen.parseImageGenerationPatch;
-  assert.deepEqual(parse({ baseUrl: " https://images.example.com/v1/ ", model: " m ", size: "1024x1024", apiKey: " k ", enabled: true }), {
-    baseUrl: "https://images.example.com/v1", model: "m", size: "1024x1024", apiKey: "k", enabled: true,
+  const parse = gen.parseProviderPatch;
+  assert.deepEqual(parse({ baseUrl: " https://images.example.com/v1/ ", generateModel: " m ", generateSize: "1024x1024", apiKey: " k ", generateEnabled: true }), {
+    baseUrl: "https://images.example.com/v1", generateModel: "m", generateSize: "1024x1024", apiKey: "k", generateEnabled: true,
   });
-  assert.deepEqual(parse({ baseUrl: "", size: "" }), { baseUrl: "", size: "" }, "emptied is the way back to nothing");
+  assert.deepEqual(parse({ baseUrl: "", generateSize: "" }), { baseUrl: "", generateSize: "" }, "emptied is the way back to nothing");
   for (const bad of ["ftp://x/v1", "not a url", "https://user:pass@host/v1", "https://host/v1?api_key=abc", "https://host/v1#x"]) {
     assert.equal(typeof parse({ baseUrl: bad }), "string", bad);
   }
-  assert.equal(typeof parse({ size: "huge" }), "string");
+  assert.equal(typeof parse({ generateSize: "huge" }), "string");
   // A default size is one the Media page takes as well: each side from 64 to 8192, or auto.
-  for (const bad of ["16x16", "99999x99999", "63x64", "1024x8193"]) assert.match(String(parse({ size: bad })), /each side from 64 to 8192/, bad);
-  for (const good of ["auto", "64x64", "8192x8192", " 1024x768 "]) assert.equal((parse({ size: good }) as { size: string }).size, good.trim(), good);
-  assert.equal((parse({ size: "  " }) as { size: string }).size, "", "emptied is the way back to none");
-  assert.equal(typeof parse({ enabled: "yes" }), "string");
-  assert.equal(typeof parse({ model: 5 }), "string");
+  for (const bad of ["16x16", "99999x99999", "63x64", "1024x8193"]) assert.match(String(parse({ generateSize: bad })), /each side from 64 to 8192/, bad);
+  for (const good of ["auto", "64x64", "8192x8192", " 1024x768 "]) assert.equal((parse({ generateSize: good }) as { generateSize: string }).generateSize, good.trim(), good);
+  assert.equal((parse({ generateSize: "  " }) as { generateSize: string }).generateSize, "", "emptied is the way back to none");
+  assert.equal(typeof parse({ generateEnabled: "yes" }), "string");
+  assert.equal(typeof parse({ generateModel: 5 }), "string");
 });
 
 test("the route is added to the address unless it is there", () => {
@@ -108,12 +114,12 @@ test("the route is added to the address unless it is there", () => {
 test("it is off until switched on with an address, and the key is kept but never shown", () => {
   assert.equal(gen.imageGenerationReady(), false);
   assert.deepEqual(gen.imageGenerationState(), fresh());
-  assert.throws(() => gen.saveImageGeneration({ enabled: true }), /address/, "no address to ask: not on");
+  assert.throws(() => setImages({ enabled: true }), /address/, "no address to ask: not on");
   assert.equal(gen.imageGenerationReady(), false);
 
-  gen.saveImageGeneration({ baseUrl: "https://images.example.com/v1", model: "m", apiKey: KEY });
+  setImages({ baseUrl: "https://images.example.com/v1", model: "m", apiKey: KEY });
   assert.equal(gen.imageGenerationReady(), false, "an address alone does not switch it on");
-  gen.saveImageGeneration({ enabled: true });
+  setImages({ enabled: true });
   assert.equal(gen.imageGenerationReady(), true);
   const state = gen.imageGenerationState();
   assert.equal(state.keySet, true);
@@ -122,33 +128,33 @@ test("it is off until switched on with an address, and the key is kept but never
   assert.ok(!JSON.stringify(state).includes(KEY), "nothing the page is given holds the key");
 
   // Kept while the address stays the server's; taken away with another server's.
-  gen.saveImageGeneration({ model: "other" });
+  setImages({ model: "other" });
   assert.equal(gen.imageGenerationConfig().apiKey, KEY);
-  gen.saveImageGeneration({ baseUrl: "https://images.example.com/v2" });
+  setImages({ baseUrl: "https://images.example.com/v2" });
   assert.equal(gen.imageGenerationConfig().apiKey, KEY, "the same host");
-  gen.saveImageGeneration({ baseUrl: "https://elsewhere.example.org/v1" });
+  setImages({ baseUrl: "https://elsewhere.example.org/v1" });
   assert.equal(gen.imageGenerationConfig().apiKey, "", "a key is one server's: another is not given it");
-  gen.saveImageGeneration({ baseUrl: "https://images.example.com/v1", apiKey: "k2" });
+  setImages({ baseUrl: "https://images.example.com/v1", apiKey: "k2" });
   assert.equal(gen.imageGenerationConfig().apiKey, "k2");
-  gen.saveImageGeneration({ apiKey: "" });
+  setImages({ apiKey: "" });
   assert.equal(gen.imageGenerationState().keySet, false);
-  assert.throws(() => gen.saveImageGeneration({ baseUrl: "" }), /address/, "not while it is on");
-  gen.saveImageGeneration({ enabled: false });
+  assert.throws(() => setImages({ baseUrl: "" }), /address/, "not while it is on");
+  setImages({ enabled: false });
   assert.equal(gen.imageGenerationReady(), false);
 });
 
 test("a key saved before any address goes with the first address, and is dropped only for another server", () => {
-  gen.saveImageGeneration({ enabled: false, baseUrl: "", model: "", size: "", apiKey: "" });
+  setImages({ enabled: false, baseUrl: "", model: "", size: "", apiKey: "" });
   // What the Images form sends on two saves: the key first, then the address with the key field left empty.
-  gen.saveImageGeneration({ baseUrl: "", model: "", size: "", apiKey: KEY });
+  setImages({ baseUrl: "", model: "", size: "", apiKey: KEY });
   assert.equal(gen.imageGenerationState().keySet, true);
-  gen.saveImageGeneration({ baseUrl: "https://images.example.com/v1", model: "image-model", size: "" });
+  setImages({ baseUrl: "https://images.example.com/v1", model: "image-model", size: "" });
   assert.equal(gen.imageGenerationState().keySet, true, "given for no server before: it is this one's now");
   assert.equal(gen.imageGenerationConfig().apiKey, KEY);
   // Now it is a server's: another is not given it.
-  gen.saveImageGeneration({ baseUrl: "https://elsewhere.example.org/v1", model: "image-model", size: "" });
+  setImages({ baseUrl: "https://elsewhere.example.org/v1", model: "image-model", size: "" });
   assert.equal(gen.imageGenerationState().keySet, false);
-  gen.saveImageGeneration({ baseUrl: "", apiKey: "" });
+  setImages({ baseUrl: "", apiKey: "" });
 });
 
 test("a default size saved before sizes were limited, and outside the limits, is none", () => {
@@ -427,11 +433,11 @@ test("while it is off, or has no address, the tool is not there at all", () => {
   const chat = chatIn(mkdtempSync(path.join(temp, "chat-")));
   assert.deepEqual(picturesOf(chat), []);
 
-  gen.saveImageGeneration({ baseUrl: "https://images.example.com/v1", enabled: true });
+  setImages({ baseUrl: "https://images.example.com/v1", enabled: true });
   assert.deepEqual(picturesOf(chat), ["generate_image"]);
 
   // Loaded again after a switch, as pi does on a reload: it follows.
-  gen.saveImageGeneration({ enabled: false });
+  setImages({ enabled: false });
   assert.deepEqual(picturesOf(chat), []);
 });
 
@@ -439,7 +445,7 @@ test("the tool makes a picture in the chat's folder and answers as show_image do
   const folder = mkdtempSync(path.join(temp, "chat-"));
   const { origin, seen, server } = await fake((_req, res) => json(res, { data: [{ b64_json: b64(PNG) }] }));
   try {
-    gen.saveImageGeneration({ baseUrl: origin, model: "image-model", apiKey: KEY, enabled: true });
+    setImages({ baseUrl: origin, model: "image-model", apiKey: KEY, enabled: true });
     const { call, tool } = load(folder);
     const params = tool.parameters;
     assert.deepEqual(Object.keys(params.properties).sort(), ["prompt", "size", "title"]);
@@ -469,7 +475,7 @@ test("the name is made by the portal: nothing the agent or the endpoint says rea
   const folder = mkdtempSync(path.join(temp, "chat-"));
   const { origin, server } = await fake((_req, res) => json(res, { data: [{ b64_json: b64(JPEG), revised_prompt: "../../../escape", url: "../../x" }], created: "../../y" }));
   try {
-    gen.saveImageGeneration({ baseUrl: origin, enabled: true });
+    setImages({ baseUrl: origin, enabled: true });
     const { call } = load(folder);
     const result = await call({ prompt: "../../../etc/passwd", title: "../../x.png" });
     assert.match(result.details.files[0].path, /^generated-images\/image-[\d-]+-[0-9a-f]{6}\.jpg$/);
@@ -486,7 +492,7 @@ test("a folder in the chat that leads out of it is not written through", async (
   symlinkSync(outside, path.join(folder, GENERATED_DIR));
   const { origin, server } = await fake((_req, res) => json(res, { data: [{ b64_json: b64(PNG) }] }));
   try {
-    gen.saveImageGeneration({ baseUrl: origin, enabled: true });
+    setImages({ baseUrl: origin, enabled: true });
     await assert.rejects(load(folder).call({ prompt: "p" }));
     assert.deepEqual(readdirSync(outside), [], "nothing outside the folder");
   } finally {
@@ -499,7 +505,7 @@ test("the tool fails loudly: a bad ask, an endpoint with no picture, an add-on s
   let answer: unknown = { data: [{ b64_json: b64(PNG) }] };
   const { origin, server } = await fake((_req, res) => json(res, answer));
   try {
-    gen.saveImageGeneration({ baseUrl: origin, enabled: true });
+    setImages({ baseUrl: origin, enabled: true });
     const { call } = load(folder);
     await assert.rejects(call({ prompt: "   " }), /prompt is required/);
     await assert.rejects(call({ prompt: "x".repeat(4001) }), /over 4000 characters/);
@@ -511,7 +517,7 @@ test("the tool fails loudly: a bad ask, an endpoint with no picture, an add-on s
     assert.equal(existsSync(path.join(folder, GENERATED_DIR)), false, "what is not a picture is not kept");
     // Changed since it was loaded: in force at once; switched off since: refused.
     server.closeAllConnections();
-    gen.saveImageGeneration({ enabled: false });
+    setImages({ enabled: false });
     await assert.rejects(call({ prompt: "p" }), /switched off/);
   } finally {
     server.close();
@@ -526,117 +532,100 @@ test("the API holds the settings, never gives the key back, and reloads chats on
     return { status: r.status, body: JSON.parse(text) };
   };
   // As a fresh install has it, whatever the tests before left.
-  gen.saveImageGeneration({ enabled: false, baseUrl: "", model: "", size: "", apiKey: "" });
+  reset();
   assert.deepEqual((await call("GET", "/settings/images")).body, { images: fresh() });
-  assert.equal((await call("PUT", "/settings/images", { enabled: true })).status, 400, "nowhere to ask yet");
-  assert.equal((await call("PUT", "/settings/images", { baseUrl: "https://u:p@h.example/v1" })).status, 400);
-  assert.equal((await call("PUT", "/settings/images", { size: "wide" })).status, 400);
+  assert.equal((await call("POST", "/settings/images/providers", { generateEnabled: true })).status, 400, "nowhere to ask yet");
+  assert.equal((await call("POST", "/settings/images/providers", { baseUrl: "https://u:p@h.example/v1" })).status, 400);
+  assert.equal((await call("POST", "/settings/images/providers", { generateSize: "wide" })).status, 400);
 
-  const saved = await call("PUT", "/settings/images", { baseUrl: "https://images.example.com/v1", model: "image-model", apiKey: KEY });
+  const saved = await call("POST", "/settings/images/providers", { baseUrl: "https://images.example.com/v1", generateModel: "image-model", apiKey: KEY });
   assert.equal(saved.status, 200);
-  assert.deepEqual(saved.body, { images: fresh({ baseUrl: "https://images.example.com/v1", model: "image-model", keySet: true }), changed: false, reloaded: 0, waiting: 0 });
-  const on = await call("PUT", "/settings/images", { enabled: true });
+  const id = saved.body.images.providers[0].id as string;
+  assert.deepEqual(saved.body, { images: { ...fresh({ baseUrl: "https://images.example.com/v1", model: "image-model", keySet: true, editBaseUrl: "https://images.example.com/v1", editKeySet: true }), providers: [{ id, name: "", baseUrl: "https://images.example.com/v1", keySet: true, generate: { enabled: false, model: "image-model", size: "" }, edit: { enabled: false, model: "", multiple: false, maxSize: "" }, sdExtras: false, models: [], hiddenModels: [] }], activeId: id }, changed: false, reloaded: 0, waiting: 0 });
+  const on = await call("PATCH", `/settings/images/providers/${id}`, { generateEnabled: true });
   assert.equal(on.body.changed, true, "the tool is there from now on: chats are reloaded");
   assert.equal(on.body.images.enabled, true);
-  assert.equal((await call("PUT", "/settings/images", { model: "other" })).body.changed, false, "the model is read at each call: no reload");
+  assert.equal((await call("PATCH", `/settings/images/providers/${id}`, { generateModel: "other" })).body.changed, false, "the model is read at each call: no reload");
 
   assert.equal((await call("GET", "/settings/images")).body.images.keySet, true);
-  assert.equal((await call("PUT", "/settings/images", { apiKey: "" })).body.images.keySet, false);
+  assert.equal((await call("PATCH", `/settings/images/providers/${id}`, { apiKey: "" })).body.images.keySet, false);
   // Said again, and still no key in what the page is given.
-  await call("PUT", "/settings/images", { apiKey: KEY });
+  await call("PATCH", `/settings/images/providers/${id}`, { apiKey: KEY });
   const all = await call("GET", "/settings/images");
   assert.equal(all.body.images.keySet, true);
   assert.ok(!("apiKey" in all.body.images));
-  await call("PUT", "/settings/images", { enabled: false });
+  await call("PATCH", `/settings/images/providers/${id}`, { generateEnabled: false });
 });
 
 // --- editing a picture ---
 
 /** As a fresh install has the settings, whatever the tests before left. */
-const reset = () => gen.saveImageGeneration({
-  enabled: false, editEnabled: false, baseUrl: "", model: "", size: "", apiKey: "", editBaseUrl: "", editModel: "", editApiKey: "", editMultiple: false, editMaxSize: "", timeoutSeconds: 300, sdExtras: false,
-});
+const reset = () => putSetting("image_generation", "{}");
 
 test("a request for editing is checked as one for generation is", () => {
-  const parse = gen.parseImageGenerationPatch;
-  assert.deepEqual(parse({ editEnabled: true, editBaseUrl: " https://edit.example.com/v1/ ", editModel: " m ", editApiKey: " k " }), {
-    editEnabled: true, editBaseUrl: "https://edit.example.com/v1", editModel: "m", editApiKey: "k",
+  const parse = gen.parseProviderPatch;
+  assert.deepEqual(parse({ editEnabled: true, editModel: " m ", editMultiple: true, editMaxSize: " 2048x1024 " }), {
+    editEnabled: true, editModel: "m", editMultiple: true, editMaxSize: "2048x1024",
   });
-  assert.deepEqual(parse({ editBaseUrl: "" }), { editBaseUrl: "" }, "emptied is the way back to the address of generation");
-  for (const bad of ["ftp://x/v1", "not a url", "https://user:pass@host/v1", "https://host/v1?api_key=abc", "https://host/v1#x"]) {
-    assert.equal(typeof parse({ editBaseUrl: bad }), "string", bad);
-  }
+  assert.deepEqual(parse({ editMaxSize: "" }), { editMaxSize: "" }, "emptied is the way back to no limit");
   assert.equal(typeof parse({ editEnabled: "yes" }), "string");
   assert.equal(typeof parse({ editModel: 5 }), "string");
   assert.equal(typeof parse({ editModel: "m".repeat(201) }), "string");
-  assert.equal(typeof parse({ editApiKey: 5 }), "string");
-  assert.equal(typeof parse({ editApiKey: "k".repeat(4001) }), "string");
+  assert.equal(typeof parse({ editMultiple: 1 }), "string");
+  assert.equal(typeof parse({ editMaxSize: "huge" }), "string");
+  // The key is one field for the provider, checked as generation's is.
+  assert.equal(typeof parse({ apiKey: 5 }), "string");
+  assert.equal(typeof parse({ apiKey: "k".repeat(4001) }), "string");
 });
 
-test("editing is off until it is switched on with an address, its own or generation's, and its key is never shown", () => {
+test("editing is off until it is switched on with an address, and its key is never shown", () => {
   reset();
   assert.equal(gen.imageEditingReady(), false);
-  assert.throws(() => gen.saveImageGeneration({ editEnabled: true }), /address/, "nowhere to ask: not on");
+  assert.throws(() => setImages({ editEnabled: true }), /address/, "nowhere to ask: not on");
   assert.equal(gen.imageEditingReady(), false);
 
-  gen.saveImageGeneration({ baseUrl: "https://images.example.com/v1", apiKey: KEY });
+  setImages({ baseUrl: "https://images.example.com/v1", apiKey: KEY });
   assert.equal(gen.imageEditingReady(), false, "an address alone does not switch it on");
-  gen.saveImageGeneration({ editEnabled: true });
-  assert.equal(gen.imageEditingReady(), true, "the address of generation will do");
+  setImages({ editEnabled: true });
+  assert.equal(gen.imageEditingReady(), true, "the provider's own address will do");
   assert.equal(gen.imageGenerationReady(), false, "and is a switch of its own: generation is still off");
-  assert.deepEqual(gen.imageGenerationState(), fresh({ baseUrl: "https://images.example.com/v1", keySet: true, editEnabled: true, editReady: true }));
-
-  gen.saveImageGeneration({ editBaseUrl: "https://edit.example.net/v1", editModel: "edit-model", editApiKey: "edit-key" });
   const state = gen.imageGenerationState();
-  assert.deepEqual(state, fresh({ baseUrl: "https://images.example.com/v1", keySet: true, editEnabled: true, editBaseUrl: "https://edit.example.net/v1", editModel: "edit-model", editKeySet: true, editReady: true }));
-  assert.ok(!JSON.stringify(state).includes("edit-key") && !JSON.stringify(state).includes(KEY), "nothing the page is given holds a key");
+  assert.equal(state.editReady, true);
+  assert.equal(state.editBaseUrl, "https://images.example.com/v1", "edits go to the provider's address");
+  assert.equal(state.editKeySet, true, "editing has the provider's key");
+  assert.ok(!JSON.stringify(state).includes(KEY), "nothing the page is given holds a key");
 
-  // Back to the address of generation; and no address at all is no editing, whatever the switch says.
-  gen.saveImageGeneration({ editBaseUrl: "" });
-  assert.equal(gen.imageEditingTarget().baseUrl, "https://images.example.com/v1");
-  assert.throws(() => gen.saveImageGeneration({ baseUrl: "" }), /address/, "not while it is on");
-  gen.saveImageGeneration({ editEnabled: false });
+  // The edit's model is its own, beside generation's.
+  setImages({ editModel: "edit-model" });
+  assert.equal(gen.imageEditingTarget().model, "edit-model");
+  assert.equal(gen.imageGenerationState().editModel, "edit-model");
+
+  // No address at all is no editing, whatever the switch says.
+  assert.throws(() => setImages({ baseUrl: "" }), /address/, "not while it is on");
+  setImages({ editEnabled: false });
   assert.equal(gen.imageEditingReady(), false);
   reset();
 });
 
-test("a key goes only to the server it was given for: generation's never to another edit address", () => {
+test("a key goes only to the server it was given for", () => {
   reset();
   const target = gen.imageEditingTarget;
-  gen.saveImageGeneration({ baseUrl: "https://images.example.com/v1", apiKey: KEY, editEnabled: true, editModel: "edit-model" });
-  assert.deepEqual(target(), { baseUrl: "https://images.example.com/v1", model: "edit-model", apiKey: KEY, multiple: false, maxSize: "", timeoutSeconds: 300, sdExtras: false }, "edits to the generation server have its key");
+  setImages({ baseUrl: "https://images.example.com/v1", apiKey: KEY, editEnabled: true, editModel: "edit-model" });
+  assert.deepEqual(target(), { baseUrl: "https://images.example.com/v1", model: "edit-model", apiKey: KEY, multiple: false, maxSize: "", timeoutSeconds: 300, sdExtras: false }, "edits go to the provider's address with its key");
   assert.equal(target().model, "edit-model", "and never the model of generation, which may only make pictures");
 
-  gen.saveImageGeneration({ editBaseUrl: "https://edit.example.net/v1" });
-  assert.equal(target().apiKey, "", "another server is not given the key of generation");
-  gen.saveImageGeneration({ editBaseUrl: "https://images.example.com/v2" });
-  assert.equal(target().apiKey, KEY, "the same server, by another route");
-  gen.saveImageGeneration({ editBaseUrl: "https://edit.example.net/v1", editApiKey: "ek" });
-  assert.equal(target().apiKey, "ek");
-  gen.saveImageGeneration({ editBaseUrl: "https://edit.example.net/v2" });
-  assert.equal(target().apiKey, "ek", "kept while the address stays the server's");
-  gen.saveImageGeneration({ baseUrl: "https://elsewhere.example.org/v1" });
-  assert.equal(target().apiKey, "ek", "the key of edits does not follow the address of generation while edits have one of their own");
-  gen.saveImageGeneration({ editBaseUrl: "https://third.example.org/v1" });
-  assert.equal(gen.imageGenerationState().editKeySet, false, "a new address of another server without a key has none");
+  // The provider moves to another server: the key was given for the old one, and edits go there with it.
+  setImages({ baseUrl: "https://elsewhere.example.org/v1" });
+  assert.equal(target().apiKey, "", "another server is not given the key");
+  assert.equal(gen.imageGenerationState().keySet, false);
+  assert.equal(gen.imageGenerationState().editKeySet, false, "editing has the provider's key, which is none now");
 
-  // Edits going where generation goes: the key given for them goes with the address, not with the switch.
-  reset();
-  gen.saveImageGeneration({ baseUrl: "https://images.example.com/v1", editEnabled: true, editApiKey: "ek" });
-  gen.saveImageGeneration({ baseUrl: "https://images.example.com/v2" });
-  assert.equal(target().apiKey, "ek", "the same server");
-  gen.saveImageGeneration({ baseUrl: "https://elsewhere.example.org/v1" });
-  assert.equal(gen.imageGenerationState().editKeySet, false, "edits went to another server with it: the key was not given for that");
-  assert.equal(target().apiKey, "");
-
-  // A key saved before there was an address was given for none, and goes with the first.
-  reset();
-  gen.saveImageGeneration({ editApiKey: "ek" });
-  assert.equal(gen.imageGenerationState().editKeySet, true);
-  gen.saveImageGeneration({ editBaseUrl: "https://edit.example.net/v1" });
-  assert.equal(target().apiKey, "ek");
-  gen.saveImageGeneration({ editBaseUrl: "" });
-  assert.equal(gen.imageGenerationState().editKeySet, false, "back at generation's server, which the key was not given for");
+  // The same server by another route keeps it.
+  setImages({ baseUrl: "https://images.example.com/v2", apiKey: KEY });
+  setImages({ baseUrl: "https://images.example.com/v3" });
+  assert.equal(target().apiKey, KEY, "kept while the address stays the server's");
+  setImages({ baseUrl: "https://third.example.org/v1" });
+  assert.equal(target().apiKey, "", "a new address of another server without a key has none");
   reset();
 });
 
@@ -804,34 +793,28 @@ test("the time limit is a setting: five minutes without one, whole seconds from 
   assert.equal(gen.imageGenerationState().timeoutSeconds, 300);
   assert.equal(gen.imageEditingTarget().timeoutSeconds, 300, "editing has the same limit");
 
-  const parse = gen.parseImageGenerationPatch;
-  assert.deepEqual(parse({ timeoutSeconds: 30 }), { timeoutSeconds: 30 });
-  assert.deepEqual(parse({ timeoutSeconds: 3600 }), { timeoutSeconds: 3600 });
+  for (const ok of [30, 3600]) {
+    gen.setImageTimeout(ok);
+    assert.equal(gen.imageGenerationConfig().timeoutSeconds, ok);
+  }
   for (const bad of [29, 3601, 0, -300, 90.5, "300", NaN, Infinity]) {
-    assert.match(String(parse({ timeoutSeconds: bad })), /whole number of seconds from 30 to 3600/, String(bad));
+    assert.throws(() => gen.setImageTimeout(bad as number), /whole number of seconds from 30 to 3600/, String(bad));
   }
 
-  gen.saveImageGeneration({ timeoutSeconds: 900 });
+  setImages({ timeoutSeconds: 900 });
   assert.equal(gen.imageGenerationConfig().timeoutSeconds, 900);
   assert.equal(gen.imageGenerationState().timeoutSeconds, 900);
   assert.equal(gen.imageEditingTarget().timeoutSeconds, 900, "generation and editing share it");
-  gen.saveImageGeneration({ model: "m" });
+  setImages({ model: "m" });
   assert.equal(gen.imageGenerationConfig().timeoutSeconds, 900, "another change leaves it");
 
-  // Saving something else does not store the default as if it had been chosen: a setup that never chose one keeps getting the default of the day.
-  reset();
-  putSetting("image_generation", JSON.stringify({ enabled: true, baseUrl: "https://images.example.com/v1" }));
-  gen.saveImageGeneration({ model: "m" });
-  assert.ok(!("timeoutSeconds" in JSON.parse(getSetting("image_generation")!)), "not written");
-  gen.saveImageGeneration({ timeoutSeconds: 300 });
+  // The limit is kept as it is chosen, and null takes it back to the default of the day.
+  setImages({ timeoutSeconds: 300 });
   assert.equal(JSON.parse(getSetting("image_generation")!).timeoutSeconds, 300, "written once chosen");
-  gen.saveImageGeneration({ model: "n" });
+  setImages({ model: "n" });
   assert.equal(JSON.parse(getSetting("image_generation")!).timeoutSeconds, 300, "and kept");
-  gen.saveImageGeneration({ timeoutSeconds: 900 });
-  assert.deepEqual(parse({ timeoutSeconds: null }), { timeoutSeconds: null }, "null takes it away");
-  assert.equal(gen.saveImageGeneration({ timeoutSeconds: null }).timeoutSeconds, 300);
-  assert.ok(!("timeoutSeconds" in JSON.parse(getSetting("image_generation")!)), "the default is the default of the day again");
-  assert.equal(gen.imageGenerationConfig().timeoutSeconds, 300);
+  setImages({ timeoutSeconds: null });
+  assert.equal(gen.imageGenerationConfig().timeoutSeconds, 300, "null is the default again");
 
   // A setup saved before there was a limit, or with one that is no limit, gets the default.
   putSetting("image_generation", JSON.stringify({ enabled: true, baseUrl: "https://images.example.com/v1" }));
@@ -868,7 +851,7 @@ test("a picture that takes longer than the old limit is waited for, one past the
 // --- several pictures ---
 
 test("a request may say the editing endpoint takes several pictures, and it is off until it does", () => {
-  const parse = gen.parseImageGenerationPatch;
+  const parse = gen.parseProviderPatch;
   assert.deepEqual(parse({ editMultiple: true }), { editMultiple: true });
   assert.deepEqual(parse({ editMultiple: false }), { editMultiple: false });
   assert.equal(typeof parse({ editMultiple: "yes" }), "string");
@@ -877,73 +860,59 @@ test("a request may say the editing endpoint takes several pictures, and it is o
   reset();
   assert.equal(gen.imageGenerationConfig().editMultiple, false, "a fresh install takes one picture");
   assert.equal(gen.imageGenerationState().editMultiple, false);
-  gen.saveImageGeneration({ baseUrl: "https://images.example.com/v1", editEnabled: true });
+  setImages({ baseUrl: "https://images.example.com/v1", editEnabled: true });
   assert.equal(gen.imageEditingMultiple(), false, "editing on is not several pictures on");
   assert.equal(gen.imageEditingTarget().multiple, false);
-  gen.saveImageGeneration({ editMultiple: true });
+  setImages({ editMultiple: true });
   assert.equal(gen.imageEditingMultiple(), true);
   assert.equal(gen.imageEditingTarget().multiple, true);
   assert.equal(gen.imageGenerationState().editMultiple, true);
   // It is the edit tool's shape, so it counts only while there is one.
-  gen.saveImageGeneration({ editEnabled: false });
+  setImages({ editEnabled: false });
   assert.equal(gen.imageEditingMultiple(), false);
   reset();
 });
 
-test("what only stable-diffusion.cpp reads is said of the endpoint: either address moving to another server takes the switch off, or the page would send it a block it takes as words", () => {
+test("what only stable-diffusion.cpp reads is said of the provider: moving to another server takes the switch off, or the page would send it a block it takes as words", () => {
   reset();
-  gen.saveImageGeneration({ baseUrl: "http://sd-box.example:1234/v1", enabled: true, editEnabled: true, sdExtras: true });
-  gen.saveImageGeneration({ baseUrl: "http://sd-box.example:1234/v2", model: "m" });
+  setImages({ baseUrl: "http://sd-box.example:1234/v1", enabled: true, editEnabled: true, sdExtras: true });
+  setImages({ baseUrl: "http://sd-box.example:1234/v2", model: "m" });
   assert.equal(gen.imageGenerationConfig().sdExtras, true, "the same server by another route");
-  gen.saveImageGeneration({ editBaseUrl: "http://sd-box.example:1234/edit" });
-  assert.equal(gen.imageGenerationConfig().sdExtras, true, "and by an address of its own");
-  gen.saveImageGeneration({ baseUrl: "https://api.other.example/v1" });
-  assert.equal(gen.imageGenerationConfig().sdExtras, false, "generation moved");
+  setImages({ baseUrl: "https://api.other.example/v1" });
+  assert.equal(gen.imageGenerationConfig().sdExtras, false, "the provider moved");
   assert.equal(gen.imageGenerationState().sdExtras, false);
-  assert.equal(gen.imageEditingTarget().sdExtras, false);
+  assert.equal(gen.imageEditingTarget().sdExtras, false, "and edits go to the provider's address, so they lose it with it");
   // Said again, it is what was said for the new server; and in the same save as the move, too.
-  gen.saveImageGeneration({ sdExtras: true });
+  setImages({ sdExtras: true });
   assert.equal(gen.imageGenerationConfig().sdExtras, true);
-  gen.saveImageGeneration({ baseUrl: "https://third.example.org/v1", sdExtras: true });
+  setImages({ baseUrl: "https://third.example.org/v1", sdExtras: true });
   assert.equal(gen.imageGenerationConfig().sdExtras, true);
-  // Edits that go elsewhere than generation, moved to another server: one switch covers both, so it goes off.
-  gen.saveImageGeneration({ editBaseUrl: "https://edit.example.net/v1" });
-  assert.equal(gen.imageGenerationConfig().sdExtras, false, "edits moved");
   // A first address is no move: it may be given with the switch, or before it.
   reset();
-  gen.saveImageGeneration({ sdExtras: true });
-  gen.saveImageGeneration({ baseUrl: "http://sd-box.example:1234/v1", enabled: true });
+  setImages({ sdExtras: true });
+  setImages({ baseUrl: "http://sd-box.example:1234/v1", enabled: true });
   assert.equal(gen.imageGenerationConfig().sdExtras, true);
-  // Edits that follow generation's address follow its server.
-  gen.saveImageGeneration({ baseUrl: "https://elsewhere.example.org/v1" });
+  // The provider moving to another server takes the switch off.
+  setImages({ baseUrl: "https://elsewhere.example.org/v1" });
   assert.equal(gen.imageGenerationConfig().sdExtras, false);
   reset();
 });
 
 test("what an endpoint takes is said of that endpoint: another server is not assumed to take several pictures", () => {
   reset();
-  gen.saveImageGeneration({ baseUrl: "https://images.example.com/v1", editEnabled: true, editMultiple: true });
-  gen.saveImageGeneration({ baseUrl: "https://images.example.com/v2" });
+  setImages({ baseUrl: "https://images.example.com/v1", editEnabled: true, editMultiple: true });
+  setImages({ baseUrl: "https://images.example.com/v2" });
   assert.equal(gen.imageGenerationConfig().editMultiple, true, "the same server by another route");
-  gen.saveImageGeneration({ editBaseUrl: "https://images.example.com/edit" });
-  assert.equal(gen.imageGenerationConfig().editMultiple, true, "and by an address of its own");
-  gen.saveImageGeneration({ editBaseUrl: "https://edit.example.net/v1" });
-  assert.equal(gen.imageGenerationConfig().editMultiple, false, "edits moved to another server: it is not known to take them");
+  setImages({ baseUrl: "https://edit.example.net/v1" });
+  assert.equal(gen.imageGenerationConfig().editMultiple, false, "the provider moved to another server: it is not known to take them");
   // Said again for the new server, it stays; and in the same save as the move, it is what was said.
-  gen.saveImageGeneration({ editMultiple: true });
-  gen.saveImageGeneration({ editBaseUrl: "https://third.example.org/v1", editMultiple: true });
+  setImages({ editMultiple: true });
+  setImages({ baseUrl: "https://third.example.org/v1", editMultiple: true });
   assert.equal(gen.imageGenerationConfig().editMultiple, true);
-  // Generation's address moving does not touch edits that have an address of their own.
-  gen.saveImageGeneration({ baseUrl: "https://elsewhere.example.org/v1" });
-  assert.equal(gen.imageGenerationConfig().editMultiple, true);
-  // Edits that follow generation's address follow its server, too.
-  gen.saveImageGeneration({ editBaseUrl: "", editMultiple: true });
-  gen.saveImageGeneration({ baseUrl: "https://another.example.org/v1" });
-  assert.equal(gen.imageGenerationConfig().editMultiple, false);
   // Said before there was an address, it was said of none, and goes with the first.
   reset();
-  gen.saveImageGeneration({ editMultiple: true });
-  gen.saveImageGeneration({ editBaseUrl: "https://edit.example.net/v1" });
+  setImages({ editMultiple: true });
+  setImages({ baseUrl: "https://edit.example.net/v1" });
   assert.equal(gen.imageGenerationConfig().editMultiple, true);
   reset();
 });
@@ -1034,7 +1003,7 @@ test("a picture the sandbox closed to the agent is not edited for it, and nothin
   setAgentAccess(() => [{ uid: 61234, groups: [61234] }]);
   try {
     reset();
-    gen.saveImageGeneration({ baseUrl: origin, apiKey: KEY, editEnabled: true });
+    setImages({ baseUrl: origin, apiKey: KEY, editEnabled: true });
     const { call } = loadEdit(folder);
     await assert.rejects(call({ path: "closed/secret.png", prompt: "p" }), /closed to the agent/);
     assert.equal(seen.length, 0, "nothing was sent");
@@ -1052,14 +1021,14 @@ test("while editing is off, or has no address, the edit tool is not there at all
   assert.deepEqual(picturesOf(chat), []);
 
   // Generation on is not editing on.
-  gen.saveImageGeneration({ baseUrl: "https://images.example.com/v1", enabled: true });
+  setImages({ baseUrl: "https://images.example.com/v1", enabled: true });
   assert.deepEqual(picturesOf(chat), ["generate_image"]);
 
-  gen.saveImageGeneration({ editEnabled: true });
+  setImages({ editEnabled: true });
   assert.deepEqual(picturesOf(chat), ["generate_image", "edit_image"]);
 
   // Loaded again after a switch, as pi does on a reload: it follows.
-  gen.saveImageGeneration({ editEnabled: false });
+  setImages({ editEnabled: false });
   assert.deepEqual(picturesOf(chat), ["generate_image"]);
   reset();
 });
@@ -1069,7 +1038,7 @@ test("the tool changes a picture of the chat's folder into a new one next to its
   const { origin, seen, server } = await fake((_req, res) => json(res, { data: [{ b64_json: b64(WEBP) }] }));
   try {
     reset();
-    gen.saveImageGeneration({ baseUrl: origin, model: "generation-model", apiKey: KEY, editEnabled: true, editModel: "edit-model" });
+    setImages({ baseUrl: origin, model: "generation-model", apiKey: KEY, editEnabled: true, editModel: "edit-model" });
     const { call, tool } = loadEdit(folder);
     assert.deepEqual(Object.keys(tool.parameters.properties).sort(), ["path", "prompt", "title"]);
     assert.ok(!JSON.stringify(tool).includes(KEY));
@@ -1129,7 +1098,7 @@ test("an original with a long name of four-byte letters is edited as any other, 
   const { origin, seen, server } = await fake((_req, res) => json(res, { data: [{ b64_json: b64(WEBP) }] }));
   try {
     reset();
-    gen.saveImageGeneration({ baseUrl: origin, editEnabled: true });
+    setImages({ baseUrl: origin, editEnabled: true });
     const { call } = loadEdit(folder);
     const first = await call({ path: name, prompt: "p" });
     const second = await call({ path: name, prompt: "p" });
@@ -1153,7 +1122,7 @@ test("the tool reads only what is in the chat's folder, and only a picture: noth
   const { origin, seen, server } = await fake((_req, res) => json(res, { data: [{ b64_json: b64(PNG) }] }));
   try {
     reset();
-    gen.saveImageGeneration({ baseUrl: origin, editEnabled: true });
+    setImages({ baseUrl: origin, editEnabled: true });
     const { call } = loadEdit(folder);
     await assert.rejects(call({ path: path.join(outside, "secret.png"), prompt: "p" }), /Only a picture in the chat's folder can be edited/);
     await assert.rejects(call({ path: "../secret.png", prompt: "p" }), /Only a picture in the chat's folder can be edited/);
@@ -1179,7 +1148,7 @@ test("a picture over the limit is refused as too large for an edit, not told to 
   const { origin, seen, server } = await fake((_req, res) => json(res, { data: [{ b64_json: b64(PNG) }] }));
   try {
     reset();
-    gen.saveImageGeneration({ baseUrl: origin, editEnabled: true });
+    setImages({ baseUrl: origin, editEnabled: true });
     const { call } = loadEdit(folder);
     await assert.rejects(call({ path: "huge.png", prompt: "p" }), (e: Error) => {
       assert.match(e.message, /over 25 MB, which is more than can be read to be scaled down for an edit/);
@@ -1202,7 +1171,7 @@ test("a failed edit leaves nothing behind: no file, no folder, and the original 
   const { origin, server } = await fake((_req, res) => json(res, answer, status));
   try {
     reset();
-    gen.saveImageGeneration({ baseUrl: origin, editEnabled: true });
+    setImages({ baseUrl: origin, editEnabled: true });
     const { call } = loadEdit(folder);
     const untouched = () => {
       assert.equal(existsSync(path.join(folder, GENERATED_DIR)), false, "no folder made for it");
@@ -1233,7 +1202,7 @@ test("a failed edit leaves nothing behind: no file, no folder, and the original 
     await assert.rejects(loadEdit(other).call({ path: "photo.png", prompt: "p" }));
     assert.deepEqual(readdirSync(outside), [], "nothing outside the folder");
     // Switched off since it was loaded: refused.
-    gen.saveImageGeneration({ editEnabled: false });
+    setImages({ editEnabled: false });
     await assert.rejects(call({ path: "photo.png", prompt: "p" }), /switched off/);
   } finally {
     server.close();
@@ -1246,7 +1215,7 @@ test("a picture made by the portal can be edited, and the result sits beside it 
   const { origin, server } = await fake((_req, res) => json(res, { data: [{ b64_json: b64(PNG) }] }));
   try {
     reset();
-    gen.saveImageGeneration({ baseUrl: origin, enabled: true, editEnabled: true });
+    setImages({ baseUrl: origin, enabled: true, editEnabled: true });
     const made = await load(folder).call({ prompt: "a lighthouse" });
     const edited = await loadEdit(folder).call({ path: made.details.files[0].path, prompt: "at night" });
     assert.equal(edited.details.files[0].path, made.details.files[0].path.replace(/\.png$/, "-edited.png"));
@@ -1260,14 +1229,14 @@ test("a picture made by the portal can be edited, and the result sits beside it 
 test("an endpoint that takes one picture gets a tool with one path, and one that takes several a tool with a list", () => {
   reset();
   const folder = chatWith();
-  gen.saveImageGeneration({ baseUrl: "https://images.example.com/v1", editEnabled: true });
+  setImages({ baseUrl: "https://images.example.com/v1", editEnabled: true });
   const one = loadEdit(folder).tool;
   assert.deepEqual(Object.keys(one.parameters.properties).sort(), ["path", "prompt", "title"], "off: the tool is as it was");
   assert.deepEqual(one.parameters.required.sort(), ["path", "prompt"]);
   assert.doesNotMatch(one.description, /place in the list|\bpaths\b/);
   assert.match(one.description, /make a new one from it as reference/, "one picture can be the reference for a new one");
 
-  gen.saveImageGeneration({ editMultiple: true });
+  setImages({ editMultiple: true });
   const many = loadEdit(folder).tool;
   assert.equal(many.name, "edit_image", "the same tool, not another");
   assert.deepEqual(Object.keys(many.parameters.properties).sort(), ["paths", "prompt", "title"], "a list instead of a path, so that there is one way to say it");
@@ -1282,7 +1251,7 @@ test("an endpoint that takes one picture gets a tool with one path, and one that
   assert.ok(!JSON.stringify(many).includes("sk-"));
 
   // Several with editing off is no tool at all.
-  gen.saveImageGeneration({ editEnabled: false });
+  setImages({ editEnabled: false });
   assert.equal(loadEdit(folder).tool, undefined);
   reset();
 });
@@ -1290,7 +1259,7 @@ test("an endpoint that takes one picture gets a tool with one path, and one that
 test("an agent whose endpoint takes one picture is told so, and what to do about several, rather than left to use one and say nothing", () => {
   reset();
   const folder = chatWith();
-  gen.saveImageGeneration({ baseUrl: "https://images.example.com/v1", editEnabled: true });
+  setImages({ baseUrl: "https://images.example.com/v1", editEnabled: true });
   const one = loadEdit(folder).tool;
   assert.match(one.description, /takes ONE picture per edit/, "the limit is said, not left out");
   assert.match(one.description, /do not edit with one of them; say so/, "no picture is dropped without a word");
@@ -1300,7 +1269,7 @@ test("an agent whose endpoint takes one picture is told so, and what to do about
   assert.match(one.description, attached, "a picture only attached to a message has no path: the agent says so rather than guess one");
 
   // With several taken, the same sentence is not there, and the limits are: the count and the weight.
-  gen.saveImageGeneration({ editMultiple: true });
+  setImages({ editMultiple: true });
   const many = loadEdit(folder).tool;
   assert.doesNotMatch(many.description, /ONE picture|do not edit with one of them/);
   assert.match(many.description, new RegExp(`1 to ${editing.MAX_EDIT_PICTURES} pictures`));
@@ -1317,7 +1286,7 @@ test("a list of pictures for an endpoint that takes one is refused before anythi
   const { origin, seen, server } = await fake((_req, res) => json(res, { data: [{ b64_json: b64(JPEG) }] }));
   try {
     reset();
-    gen.saveImageGeneration({ baseUrl: origin, editEnabled: true });
+    setImages({ baseUrl: origin, editEnabled: true });
     // A call that was loaded when several were on, or by a model that sends a list anyway: asked of the setting as it is now.
     await assert.rejects(
       loadEdit(folder).call({ paths: ["a.png", "b.jpg", "c.gif"], prompt: "p" }),
@@ -1326,7 +1295,7 @@ test("a list of pictures for an endpoint that takes one is refused before anythi
     assert.equal(seen.length, 0, "nothing reached the endpoint");
     assert.deepEqual(readdirSync(folder).sort(), ["a.png", "b.jpg", "c.gif"], "and nothing was written");
     // Switched on, the same three go, in one request, as image[] each.
-    gen.saveImageGeneration({ editMultiple: true });
+    setImages({ editMultiple: true });
     await loadEdit(folder).call({ paths: ["a.png", "b.jpg", "c.gif"], prompt: "p" });
     assert.equal(partList(seen[0]).filter((part) => part.name === "image[]").length, 3);
   } finally {
@@ -1340,7 +1309,7 @@ test("the tool makes one picture of several, in the order given, named after the
   const { origin, seen, server } = await fake((_req, res) => json(res, { data: [{ b64_json: b64(WEBP) }] }));
   try {
     reset();
-    gen.saveImageGeneration({ baseUrl: origin, apiKey: KEY, editEnabled: true, editMultiple: true, editModel: "edit-model" });
+    setImages({ baseUrl: origin, apiKey: KEY, editEnabled: true, editMultiple: true, editModel: "edit-model" });
     const { call } = loadEdit(folder);
     const result = await call({ paths: ["person.png", "style.jpg", path.join(folder, "shots", "pattern.gif")], prompt: "the person from the first, painted as the second, on the third", title: "Painted" });
     assert.deepEqual(result.details, { files: [{ path: "generated-images/person-edited.webp", title: "Painted", from: ["person.png", "style.jpg", "shots/pattern.gif"] }] }, "one picture, made from all of them, in their order");
@@ -1381,7 +1350,7 @@ test("a picture of a list that is refused refuses the call, says which it is, an
   const { origin, seen, server } = await fake((_req, res) => json(res, { data: [{ b64_json: b64(PNG) }] }));
   try {
     reset();
-    gen.saveImageGeneration({ baseUrl: origin, editEnabled: true, editMultiple: true });
+    setImages({ baseUrl: origin, editEnabled: true, editMultiple: true });
     const { call } = loadEdit(folder);
     const refused = (paths: string[], message: RegExp) => assert.rejects(call({ paths, prompt: "p" }), (e: Error) => { assert.match(e.message, message); return true; });
     await refused(["a.png", path.join(outside, "secret.png")], /^Picture 2 \(.*secret\.png\): Only a picture in the chat's folder can be edited/);
@@ -1415,20 +1384,20 @@ test("the setting is read at each call: a list is refused once the endpoint is n
   const { origin, seen, server } = await fake((_req, res) => json(res, { data: [{ b64_json: b64(WEBP) }] }));
   try {
     reset();
-    gen.saveImageGeneration({ baseUrl: origin, editEnabled: true, editMultiple: true });
+    setImages({ baseUrl: origin, editEnabled: true, editMultiple: true });
     const withList = loadEdit(folder);
-    gen.saveImageGeneration({ editMultiple: false });
+    setImages({ editMultiple: false });
     await assert.rejects(withList.call({ paths: ["a.png", "b.jpg"], prompt: "p" }), /not set up to take several pictures, so none was sent/);
     assert.equal(seen.length, 0, "nothing was sent");
     assert.ok((await withList.call({ paths: ["a.png"], prompt: "p" })).details.files[0].path, "one picture is as ever");
 
     // Switched on since the tool was loaded with one path: the person's setting is in force at once, for the call that names several.
     const withPath = loadEdit(folder);
-    gen.saveImageGeneration({ editMultiple: true });
+    setImages({ editMultiple: true });
     assert.equal((await withPath.call({ paths: ["a.png", "b.jpg"], prompt: "p" })).details.files[0].path, "generated-images/a-edited (2).webp");
     assert.equal(partList(seen.at(-1)!).filter((part) => part.name === "image[]").length, 2);
     // And switched off with editing since: there is nothing to call.
-    gen.saveImageGeneration({ editEnabled: false });
+    setImages({ editEnabled: false });
     await assert.rejects(withPath.call({ paths: ["a.png"], prompt: "p" }), /switched off/);
   } finally {
     server.close();
@@ -1445,24 +1414,24 @@ test("the API holds the edit settings, never gives a key back, and reloads chats
   };
   try {
     reset();
-    assert.equal((await call("PUT", "/settings/images", { editEnabled: true })).status, 400, "nowhere to ask yet");
-    assert.equal((await call("PUT", "/settings/images", { editBaseUrl: "https://u:p@h.example/v1" })).status, 400);
-    assert.equal((await call("PUT", "/settings/images", { editEnabled: "yes" })).status, 400);
+    assert.equal((await call("POST", "/settings/images/providers", { editEnabled: true })).status, 400, "nowhere to ask yet");
+    assert.equal((await call("POST", "/settings/images/providers", { editEnabled: "yes" })).status, 400);
 
-    const saved = await call("PUT", "/settings/images", { editBaseUrl: "https://edit.example.net/v1", editModel: "edit-model", editApiKey: "edit-key" });
+    const saved = await call("POST", "/settings/images/providers", { baseUrl: "https://edit.example.net/v1", editModel: "edit-model", apiKey: "edit-key" });
     assert.equal(saved.status, 200);
-    assert.deepEqual(saved.body, { images: fresh({ editBaseUrl: "https://edit.example.net/v1", editModel: "edit-model", editKeySet: true }), changed: false, reloaded: 0, waiting: 0 });
-    const on = await call("PUT", "/settings/images", { editEnabled: true });
+    const id = saved.body.images.providers[0].id as string;
+    assert.equal(saved.body.images.editReady, false, "editing is off until it is switched on");
+    const on = await call("PATCH", `/settings/images/providers/${id}`, { editEnabled: true });
     assert.equal(on.body.changed, true, "the tool is there from now on: chats are reloaded");
     assert.equal(on.body.images.editReady, true);
-    assert.equal((await call("PUT", "/settings/images", { editModel: "other" })).body.changed, false, "the model is read at each call: no reload");
+    assert.equal((await call("PATCH", `/settings/images/providers/${id}`, { editModel: "other" })).body.changed, false, "the model is read at each call: no reload");
     const all = await call("GET", "/settings/images");
-    assert.equal(all.body.images.editKeySet, true);
-    assert.ok(!("editApiKey" in all.body.images));
-    assert.equal((await call("PUT", "/settings/images", { editApiKey: "" })).body.images.editKeySet, false);
-    // Generation coming on does not change what edits have; editing going off is a change.
-    assert.equal((await call("PUT", "/settings/images", { baseUrl: "https://images.example.com/v1", enabled: true })).body.changed, true, "generation's own tool came");
-    assert.equal((await call("PUT", "/settings/images", { editEnabled: false })).body.changed, true);
+    assert.equal(all.body.images.editKeySet, true, "editing has the provider's key");
+    assert.ok(!("apiKey" in all.body.images));
+    assert.equal((await call("PATCH", `/settings/images/providers/${id}`, { apiKey: "" })).body.images.editKeySet, false);
+    // Generation coming on is a tool of its own; editing going off is a change too.
+    assert.equal((await call("PATCH", `/settings/images/providers/${id}`, { generateEnabled: true })).body.changed, true, "generation's own tool came");
+    assert.equal((await call("PATCH", `/settings/images/providers/${id}`, { editEnabled: false })).body.changed, true);
   } finally {
     reset();
   }
@@ -1476,17 +1445,18 @@ test("the API says whether several pictures are taken, and reloads chats when th
   try {
     reset();
     assert.equal((await call("GET", "/settings/images")).body.images.editMultiple, false, "off by default");
-    assert.equal((await call("PUT", "/settings/images", { editMultiple: "yes" })).status, 400);
+    assert.equal((await call("POST", "/settings/images/providers", { baseUrl: "https://images.example.com/v1", editMultiple: "yes" })).status, 400);
     // Without an edit tool there is no shape to change: said, but nobody is reloaded.
-    const early = await call("PUT", "/settings/images", { baseUrl: "https://images.example.com/v1", editMultiple: true });
+    const early = await call("POST", "/settings/images/providers", { baseUrl: "https://images.example.com/v1", editMultiple: true });
     assert.equal(early.body.images.editMultiple, true);
     assert.equal(early.body.changed, false);
-    assert.equal((await call("PUT", "/settings/images", { editEnabled: true })).body.changed, true, "the tool came, with a list");
-    assert.equal((await call("PUT", "/settings/images", { editMultiple: false })).body.changed, true, "the tool is one with a path now: chats are reloaded");
-    assert.equal((await call("PUT", "/settings/images", { editMultiple: false })).body.changed, false, "said again: nothing to do");
-    assert.equal((await call("PUT", "/settings/images", { editMultiple: true })).body.changed, true);
-    // Moving edits to another server takes it off, which the tool's shape follows.
-    const moved = await call("PUT", "/settings/images", { editBaseUrl: "https://edit.example.net/v1" });
+    const id = early.body.images.providers[0].id as string;
+    assert.equal((await call("PATCH", `/settings/images/providers/${id}`, { editEnabled: true })).body.changed, true, "the tool came, with a list");
+    assert.equal((await call("PATCH", `/settings/images/providers/${id}`, { editMultiple: false })).body.changed, true, "the tool is one with a path now: chats are reloaded");
+    assert.equal((await call("PATCH", `/settings/images/providers/${id}`, { editMultiple: false })).body.changed, false, "said again: nothing to do");
+    assert.equal((await call("PATCH", `/settings/images/providers/${id}`, { editMultiple: true })).body.changed, true);
+    // Moving the provider to another server takes it off, which the tool's shape follows.
+    const moved = await call("PATCH", `/settings/images/providers/${id}`, { baseUrl: "https://edit.example.net/v1" });
     assert.equal(moved.body.images.editMultiple, false);
     assert.equal(moved.body.changed, true);
     assert.equal((await call("GET", "/settings/images")).body.images.editMultiple, false);
@@ -1526,7 +1496,7 @@ const pngOf = (w: number, h: number) => {
 };
 
 test("the maximum size of an edit is saved as the size of generation is written, and is none until chosen", () => {
-  const parse = gen.parseImageGenerationPatch;
+  const parse = gen.parseProviderPatch;
   assert.deepEqual(parse({ editMaxSize: " 2048x1024 " }), { editMaxSize: "2048x1024" });
   assert.deepEqual(parse({ editMaxSize: "" }), { editMaxSize: "" }, "emptied is no limit");
   for (const bad of ["auto", "2048", "2048*1024", "big", "1x1", "123456x10", "00x00", "0x2048", "2048x00", "02048x2048", 2048, null]) {
@@ -1537,14 +1507,14 @@ test("the maximum size of an edit is saved as the size of generation is written,
   assert.equal(gen.imageGenerationConfig().editMaxSize, "", "a fresh install has none");
   assert.equal(gen.imageGenerationState().editMaxSize, "");
   assert.equal(gen.imageEditingTarget().maxSize, "");
-  gen.saveImageGeneration({ baseUrl: "https://images.example.com/v1", editEnabled: true, editMaxSize: "2048x1024" });
+  setImages({ baseUrl: "https://images.example.com/v1", editEnabled: true, editMaxSize: "2048x1024" });
   assert.equal(gen.imageGenerationConfig().editMaxSize, "2048x1024");
   assert.equal(gen.imageGenerationState().editMaxSize, "2048x1024");
   assert.equal(gen.imageEditingTarget().maxSize, "2048x1024");
   assert.equal(gen.imageGenerationConfig().size, "", "generation's own size is another setting");
-  gen.saveImageGeneration({ model: "other" });
+  setImages({ model: "other" });
   assert.equal(gen.imageGenerationConfig().editMaxSize, "2048x1024", "another change leaves it");
-  gen.saveImageGeneration({ editMaxSize: "" });
+  setImages({ editMaxSize: "" });
   assert.equal(gen.imageEditingTarget().maxSize, "", "taken away");
 
   // A setup saved before there was a maximum has none; one that cannot be read is as good as none.
@@ -1742,7 +1712,7 @@ test("edit_image scales a picture beyond the maximum size down, says so in its a
   const { origin, seen, server } = await fake((_req, res) => json(res, { data: [{ b64_json: b64(JPEG) }] }));
   try {
     reset();
-    gen.saveImageGeneration({ baseUrl: origin, editEnabled: true, editMultiple: true, editMaxSize: "2048x2048" });
+    setImages({ baseUrl: origin, editEnabled: true, editMultiple: true, editMaxSize: "2048x2048" });
     const { call } = loadEdit(folder);
     const one = await call({ path: "wide.png", prompt: "p" });
     assert.equal(seen.length, 1, "sent");
@@ -1758,7 +1728,7 @@ test("edit_image scales a picture beyond the maximum size down, says so in its a
     // A picture within the limit has nothing added to its answer.
     assert.match((await call({ path: "small.png", prompt: "p" })).content[0].text, /^Edited small\.png, and shown to the user: generated-images\/small-edited \(2\)\.jpg$/);
     // The limit is read at each call: raised, the same picture goes as it is.
-    gen.saveImageGeneration({ editMaxSize: "4096x4096" });
+    setImages({ editMaxSize: "4096x4096" });
     await call({ path: "wide.png", prompt: "p" });
     assert.deepEqual(sentImages(seen.at(-1)!)[0].bytes, wide);
   } finally {
@@ -1775,14 +1745,15 @@ test("the API saves the maximum size of an edit and refuses one that is no size,
   try {
     reset();
     assert.equal((await call("GET", "/settings/images")).body.images.editMaxSize, "", "none by default");
-    const saved = await call("PUT", "/settings/images", { editMaxSize: "2048x2048" });
+    const saved = await call("POST", "/settings/images/providers", { baseUrl: "https://images.example.com/v1", editMaxSize: "2048x2048" });
     assert.equal(saved.status, 200);
-    assert.deepEqual(saved.body, { images: fresh({ editMaxSize: "2048x2048" }), changed: false, reloaded: 0, waiting: 0 });
+    assert.equal(saved.body.changed, false, "the size is read at each call: no reload");
+    const id = saved.body.images.providers[0].id as string;
     assert.equal((await call("GET", "/settings/images")).body.images.editMaxSize, "2048x2048");
-    const refused = await call("PUT", "/settings/images", { editMaxSize: "huge" });
+    const refused = await call("PATCH", `/settings/images/providers/${id}`, { editMaxSize: "huge" });
     assert.equal(refused.status, 400);
     assert.equal((await call("GET", "/settings/images")).body.images.editMaxSize, "2048x2048", "a refused one changes nothing");
-    assert.equal((await call("PUT", "/settings/images", { editMaxSize: "" })).body.images.editMaxSize, "");
+    assert.equal((await call("PATCH", `/settings/images/providers/${id}`, { editMaxSize: "" })).body.images.editMaxSize, "");
   } finally {
     reset();
   }
@@ -1793,7 +1764,7 @@ test("the agent's tools send nothing that only stable-diffusion.cpp reads, with 
   try {
     for (const sdExtras of [false, true]) {
       reset();
-      gen.saveImageGeneration({ baseUrl: origin, enabled: true, editEnabled: true, sdExtras });
+      setImages({ baseUrl: origin, enabled: true, editEnabled: true, sdExtras });
       const folder = chatWith();
       const make = load(folder);
       const change = loadEdit(folder);
@@ -1820,9 +1791,9 @@ test("the Stable Diffusion switch is off in a setup saved without it, is a plain
   assert.equal(gen.imageGenerationConfig().sdExtras, false);
   assert.equal(gen.imageEditingTarget().sdExtras, false);
   assert.equal(gen.imageGenerationState().sdExtras, false);
-  for (const bad of ["yes", 1, null, "true"]) assert.match(String(gen.parseImageGenerationPatch({ sdExtras: bad })), /sdExtras must be true or false/, String(bad));
-  assert.deepEqual(gen.parseImageGenerationPatch({ sdExtras: true }), { sdExtras: true });
-  gen.saveImageGeneration({ sdExtras: true });
+  for (const bad of ["yes", 1, null, "true"]) assert.match(String(gen.parseProviderPatch({ sdExtras: bad })), /sdExtras must be true or false/, String(bad));
+  assert.deepEqual(gen.parseProviderPatch({ sdExtras: true }), { sdExtras: true });
+  setImages({ sdExtras: true });
   assert.equal(gen.imageGenerationConfig().sdExtras, true);
   assert.equal(gen.imageEditingTarget().sdExtras, true);
   assert.equal(gen.imageGenerationConfig().baseUrl, "https://images.example.com/v1", "the rest is as it was");
@@ -1838,17 +1809,17 @@ test("the models added by name and the ones kept out of the menus are the person
   assert.deepEqual(gen.imageGenerationConfig().models, []);
   assert.deepEqual(gen.imageGenerationConfig().hiddenModels, []);
   // The patch is checked: a list, of names.
-  assert.match(String(gen.parseImageGenerationPatch({ models: "x" })), /added models must be a list/);
-  assert.match(String(gen.parseImageGenerationPatch({ hiddenModels: [1] })), /A model name must be text/);
-  assert.match(String(gen.parseImageGenerationPatch({ models: [""] })), /A model name must be text/);
-  assert.deepEqual(gen.parseImageGenerationPatch({ models: [" b ", "a", "a"] }), { models: ["b", "a"] }, "deduped, trimmed, in the order given");
+  assert.match(String(gen.parseProviderPatch({ models: "x" })), /added models must be a list/);
+  assert.match(String(gen.parseProviderPatch({ hiddenModels: [1] })), /A model name must be text/);
+  assert.match(String(gen.parseProviderPatch({ models: [""] })), /A model name must be text/);
+  assert.deepEqual(gen.parseProviderPatch({ models: [" b ", "a", "a"] }), { models: ["b", "a"] }, "deduped, trimmed, in the order given");
   // Saved, and told of: the state carries the lists, so the Media page can offer them without asking the endpoint.
-  gen.saveImageGeneration({ models: ["test", "other"], hiddenModels: ["listed"] });
+  setImages({ models: ["test", "other"], hiddenModels: ["listed"] });
   assert.deepEqual(gen.imageGenerationConfig().models, ["test", "other"]);
   assert.deepEqual(gen.imageGenerationState().models, ["test", "other"]);
   assert.deepEqual(gen.imageGenerationState().hiddenModels, ["listed"]);
   // The lists are the person's names, not the endpoint's: they stay when the address moves.
-  gen.saveImageGeneration({ baseUrl: "https://other.example.com/v1" });
+  setImages({ baseUrl: "https://other.example.com/v1" });
   assert.deepEqual(gen.imageGenerationConfig().models, ["test", "other"]);
   assert.deepEqual(gen.imageGenerationConfig().hiddenModels, ["listed"]);
   // An unreadable list is as good as none.
@@ -1867,7 +1838,7 @@ test("without references generate_image is what it was: its shape while editing 
   const { origin, seen, server } = await fake((_req, res) => json(res, { data: [{ b64_json: b64(PNG) }] }));
   try {
     reset();
-    gen.saveImageGeneration({ baseUrl: origin, enabled: true, model: "image-model", size: "1024x1024", apiKey: KEY, sdExtras: true });
+    setImages({ baseUrl: origin, enabled: true, model: "image-model", size: "1024x1024", apiKey: KEY, sdExtras: true });
     const folder = chatWith();
     const plain = load(folder);
     assert.deepEqual(Object.keys(plain.tool.parameters.properties).sort(), ["prompt", "size", "title"], "no references while editing is off");
@@ -1875,7 +1846,7 @@ test("without references generate_image is what it was: its shape while editing 
     await plain.call({ prompt: "a lighthouse at dusk", title: "Lighthouse" });
 
     // Editing on, with several pictures and the Stable Diffusion switch on: the tool can take references, and a call without them is the request it always was.
-    gen.saveImageGeneration({ editEnabled: true, editMultiple: true, editModel: "edit-model" });
+    setImages({ editEnabled: true, editMultiple: true, editModel: "edit-model" });
     const withRefs = load(folder);
     assert.deepEqual(Object.keys(withRefs.tool.parameters.properties).sort(), ["prompt", "references", "size", "title"]);
     assert.deepEqual(withRefs.tool.parameters.required, ["prompt"], "references are optional");
@@ -1901,7 +1872,7 @@ test("with references the picture is a new one, asked of the editing endpoint, f
   const { origin, seen, server } = await fake((_req, res) => json(res, { data: [{ b64_json: b64(WEBP) }] }));
   try {
     reset();
-    gen.saveImageGeneration({ baseUrl: origin, enabled: true, model: "image-model", size: "1024x1024", apiKey: KEY, editEnabled: true, editMultiple: true, editModel: "edit-model", sdExtras: true });
+    setImages({ baseUrl: origin, enabled: true, model: "image-model", size: "1024x1024", apiKey: KEY, editEnabled: true, editMultiple: true, editModel: "edit-model", sdExtras: true });
     const { call, tool } = load(folder);
     const refs = tool.parameters.properties.references;
     assert.deepEqual([refs.type, refs.items.type, refs.minItems, refs.maxItems], ["array", "string", 1, editing.MAX_EDIT_PICTURES]);
@@ -1944,7 +1915,7 @@ test("with references the picture is a new one, asked of the editing endpoint, f
       ["size", "768x1344"],
     ]);
     // With no size anywhere, none is sent: the endpoint's own is what it makes.
-    gen.saveImageGeneration({ size: "", editModel: "" });
+    setImages({ size: "", editModel: "" });
     await call({ prompt: "p", references: ["sheet.png"] });
     assert.deepEqual(fields(seen[2]).map(([name]) => name), ["image", "prompt", "n"]);
   } finally {
@@ -1958,7 +1929,7 @@ test("with Stable Diffusion extra settings off, references go without a block, a
   const { origin, seen, server } = await fake((_req, res) => json(res, { data: [{ b64_json: b64(PNG) }] }));
   try {
     reset();
-    gen.saveImageGeneration({ baseUrl: origin, enabled: true, editEnabled: true, sdExtras: false });
+    setImages({ baseUrl: origin, enabled: true, editEnabled: true, sdExtras: false });
     const result = await load(folder).call({ prompt: "the character, waving", references: ["sheet.png"] });
     assert.equal(parts(seen[0]).prompt.bytes.toString(), "the character, waving", "nothing another server would read as words");
     assert.ok(!seen[0].raw!.includes("sd_cpp_extra_args"));
@@ -1976,12 +1947,12 @@ test("references are refused before anything is sent: editing off, several where
   const { origin, seen, server } = await fake((_req, res) => json(res, { data: [{ b64_json: b64(PNG) }] }));
   try {
     reset();
-    gen.saveImageGeneration({ baseUrl: origin, enabled: true, editEnabled: true, editMultiple: false });
+    setImages({ baseUrl: origin, enabled: true, editEnabled: true, editMultiple: false });
     const { call } = load(folder);
     const refused = (references: unknown, message: RegExp) => assert.rejects(call({ prompt: "p", references }), (e: Error) => (assert.match(e.message, message), true));
     // One reference where the endpoint takes one picture; two are refused with the count and the switch.
     await refused(["a.png", "b.jpg"], /^The editing endpoint is not set up to take several pictures, so none was sent \(2 were given\)\. Use one, or tell the person that "Several pictures per edit" can be switched on under Media in Settings/);
-    gen.saveImageGeneration({ editMultiple: true });
+    setImages({ editMultiple: true });
     await refused(Array(editing.MAX_EDIT_PICTURES + 1).fill("a.png"), /at most 8 pictures, and 9 were given/);
     await refused(["a.png", path.join(outside, "secret.png")], /^Reference 2 \(.*secret\.png\): Only a picture in the chat's folder can be used as a reference/);
     await refused(["../secret.png"], /^Only a picture in the chat's folder can be used as a reference/);
@@ -1989,12 +1960,12 @@ test("references are refused before anything is sent: editing off, several where
     await refused(["huge.png"], /^The picture is over 25 MB, which is more than can be read to be scaled down for an edit/);
     await refused(["a.png", 5], /^Reference 2 \(5\): Name the picture by its path/);
     // With the Stable Diffusion switch on, a block of the prompt's own would hide the one that starts from noise.
-    gen.saveImageGeneration({ sdExtras: true });
+    setImages({ sdExtras: true });
     await assert.rejects(call({ prompt: 'the fox <sd_cpp_extra_args>{"seed":1}</sd_cpp_extra_args>', references: ["a.png"] }), (e: Error) => (assert.match(e.message, /^The prompt has an sd_cpp_extra_args block of its own, which would hide the one that makes a picture with references start from noise/), true));
-    gen.saveImageGeneration({ sdExtras: false });
+    setImages({ sdExtras: false });
 
     // Editing switched off since the tool was loaded: it says what to switch on, and makes nothing without them.
-    gen.saveImageGeneration({ editEnabled: false });
+    setImages({ editEnabled: false });
     const off = /^References are sent to the person's image editing endpoint, and image editing is switched off or has no address now\. Make the picture without them, or tell the person that Image editing can be switched on under Media in Settings\.$/;
     await refused(["a.png"], off);
     // A tool loaded with editing off has no references to give; a model that gives some anyway is told the same.
@@ -2017,7 +1988,7 @@ test("a reference beyond the maximum size of an edit is scaled down to fit, and 
   const { origin, seen, server } = await fake((_req, res) => json(res, { data: [{ b64_json: b64(PNG) }] }));
   try {
     reset();
-    gen.saveImageGeneration({ baseUrl: origin, enabled: true, editEnabled: true, editMaxSize: "128x128", sdExtras: true });
+    setImages({ baseUrl: origin, enabled: true, editEnabled: true, editMaxSize: "128x128", sdExtras: true });
     const result = await load(folder).call({ prompt: "the character, on a beach", references: ["sheet.png"] });
     assert.equal(await dimensions(sentImages(seen[0])[0].bytes), "128x64");
     // Said of a reference, which is not what the result is made of: nothing of a result scaled back up.

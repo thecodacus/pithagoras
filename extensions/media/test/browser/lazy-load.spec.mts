@@ -21,7 +21,7 @@ async function portal(page: Page) {
     if (path === '/api/models') return { models: [], providers: {} };
     // Pictures can be made: the page is in the sidebar.
     if (path === '/api/x/pithagoras-media/state') return { images: { enabled: true }, videos: { enabled: false } };
-    if (path === '/api/x/pithagoras-media/settings/images') return { images: { enabled: true, baseUrl: 'https://images.example.com/v1', model: '', size: '', keySet: false, editEnabled: false, editBaseUrl: '', editModel: '', editMultiple: false, editMaxSize: '', editKeySet: false, timeoutSeconds: 300, sdExtras: false, ready: true, editReady: false } };
+    if (path === '/api/x/pithagoras-media/settings/images') return { images: { enabled: true, providers: [], activeId: null, baseUrl: 'https://images.example.com/v1', model: '', size: '', keySet: false, editEnabled: false, editBaseUrl: '', editModel: '', editMultiple: false, editMaxSize: '', editKeySet: false, timeoutSeconds: 300, sdExtras: false, ready: true, editReady: false, models: [], hiddenModels: [] } };
     if (path === '/api/x/pithagoras-media/images') return { pictures: [], next: null, total: 0, pageBytes: 0 };
     if (path === '/api/x/pithagoras-media/images/jobs') return { jobs: [], limit: 4 };
     if (path === '/api/x/pithagoras-media/settings/videos') return { videos: { enabled: false, backend: 'sdcpp', backends: [{ id: 'sdcpp', label: 'stable-diffusion.cpp' }], baseUrl: '', model: '', size: '', frames: null, fps: null, keySet: false, timeoutSeconds: 1800, storageLimitMb: 0, ready: false } };
