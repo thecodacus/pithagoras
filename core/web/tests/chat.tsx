@@ -89,6 +89,19 @@ if (phase === 'outputs') events.push(
   ev('message_end', { message: { role: 'assistant', content: [{ type: 'text', text: 'Sales doubled.' }] } }, 2),
   ev('agent_end', {}, 1),
 );
+// What the agent looked at: pi's `read` of a picture answers with the picture beside its text. Here the same render is
+// read twice, drawn again in between (2×1, then 1×2), the second time by a model that does not see pictures. `?phase=reads`.
+const render = (id: string, data: string, note: string, ago: number) => [
+  ev('tool_execution_start', { toolCallId: id, toolName: 'read', args: { path: '.skap/renders/crate.png' } }, ago),
+  ev('tool_execution_end', { toolCallId: id, toolName: 'read', result: { content: [{ type: 'text', text: `Read image file [image/png]${note}` }, { type: 'image', data, mimeType: 'image/png' }] } }, ago - 0.5),
+];
+if (phase === 'reads') events.push(
+  ev('portal_prompt', { message: 'Model a crate and check it from the front.' }, 9),
+  ...render('v1', 'iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAIAAAB7QOjdAAAAD0lEQVR4nGM4oaFxQkMDAAjvAjGUj0GrAAAAAElFTkSuQmCC', '', 8),
+  ...render('v2', 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAACCAIAAAAW4yFwAAAADklEQVR4nGPQ0DjBAMQAB4gCMW/OJHYAAAAASUVORK5CYII=', '\n[Current model does not support images. The image will be omitted from this request.]', 6),
+  ev('message_end', { message: { role: 'assistant', content: [{ type: 'text', text: 'The crate looks right.' }] } }, 2),
+  ev('agent_end', {}, 1),
+);
 // A finished reply with what writing it took, as llama.cpp measured it: `?phase=stats`.
 if (phase === 'stats') events.push(
   ev('portal_prompt', { message: 'hi' }, 6),
@@ -310,7 +323,7 @@ if (phase === 'lazy-stale') {
   });
 }
 
-const session: Session = { id: 'preview', title: 'Fix the build', workspace: '/workspaces/pithagoras', executor: 'host', status: phase === 'interrupted' ? 'interrupted' : phase === 'args' || phase === 'code' || phase === 'pictures' || phase === 'outputs' || phase === 'stats' || phase === 'flagged' || phase === 'flagged-lazy' ? 'idle' : 'running', created_at: '', updated_at: '', last_error: null, pinned: false, provider: 'llama-server', model: 'Model A', thinking_level: 'medium' } as Session;
+const session: Session = { id: 'preview', title: 'Fix the build', workspace: '/workspaces/pithagoras', executor: 'host', status: phase === 'interrupted' ? 'interrupted' : phase === 'args' || phase === 'code' || phase === 'pictures' || phase === 'outputs' || phase === 'reads' || phase === 'stats' || phase === 'flagged' || phase === 'flagged-lazy' ? 'idle' : 'running', created_at: '', updated_at: '', last_error: null, pinned: false, provider: 'llama-server', model: 'Model A', thinking_level: 'medium' } as Session;
 const noop = async () => {};
 // An extension moves its status twenty times a second: how often the chat asks for /background is counted.
 if (phase === 'nudge') {

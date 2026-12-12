@@ -20,7 +20,7 @@ import {
 } from "react-icons/lu";
 import type { IconType } from "react-icons";
 import { Markdown } from "./Markdown";
-import { formatElapsed, formatTokens, lineCount, prefillShare, promptLabel, shownFrom, stripAnsi, type Activity, type Item } from "../transcript";
+import { formatElapsed, formatTokens, lineCount, prefillShare, promptLabel, shownFrom, stripAnsi, type Activity, type CallImage, type Item } from "../transcript";
 import { SHELL_TOOL, unwrapCall } from "../tool-activity";
 import { argLabel, isBlock, isScalar } from "../tool-args";
 import { useFollowBottom } from "../use-follow-bottom";
@@ -400,11 +400,24 @@ export function ToolCall({
           ) : (
             item.status === "running" && <div className="chat-tool-label"><Shimmer>{t("Waiting for output…")}</Shimmer></div>
           )}
+          {item.images?.map((image, i) => (
+            // By place: a call's answer may hold the same picture twice.
+            <CallPicture key={i} image={image} alt={typeof args?.path === "string" && args.path ? args.path : name} />
+          ))}
           <ToolActions item={item} cut={clipped} chat={chat} />
         </div>
       </Collapse>
     </div>
   );
+}
+
+/**
+ * A picture a call's answer held, as the model was given it: what pi's `read` of a PNG looked at, drawn from the answer
+ * itself, which the page already has. Contained, never cropped. Only built once the card is opened.
+ */
+function CallPicture({ image, alt }: { image: CallImage; alt: string }) {
+  const src = useMemo(() => `data:${image.mimeType};base64,${image.data}`, [image.mimeType, image.data]);
+  return <img src={src} alt={alt} className="max-h-80 max-w-full self-start rounded-lg border border-line object-contain" />;
 }
 
 /**
