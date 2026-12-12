@@ -231,6 +231,29 @@ test("a setup saved before there were providers keeps what it had, and a key giv
   }
 });
 
+test("a setup saved before there were providers keeps the key and the switches said of the editing endpoint where edits stay on that server", () => {
+  const was = getSetting("image_generation");
+  try {
+    // An empty editing address was the generation server all along, so the key given for editing was given for it,
+    // and the switches said of it stand: the provider asks of the same server.
+    putSetting("image_generation", JSON.stringify({ baseUrl: "https://shared.example.com/v1", apiKey: "", enabled: true, editEnabled: true, editBaseUrl: "", editApiKey: "edit-key", editMultiple: true, sdExtras: true }));
+    let state = gen.imageGenerationState();
+    assert.equal(state.providers[0].keySet, true, "the key was given for the address edits went to, which is the provider's");
+    assert.equal(gen.imageGenerationConfig().apiKey, "edit-key", "edits no longer go to the server without the key it was given");
+    assert.equal(state.editMultiple, true, "the switch was said of this server and stays");
+    assert.equal(state.sdExtras, true, "the switch was said of this server and stays");
+
+    // The editing address on another origin: edits now go to the making server, which the switches were never said
+    // of — the old form took them off when edits moved to another server, so the migration does too.
+    putSetting("image_generation", JSON.stringify({ baseUrl: "https://make.example.com/v1", enabled: true, editEnabled: true, editBaseUrl: "https://edit.example.com/v1", editMultiple: true, sdExtras: true }));
+    state = gen.imageGenerationState();
+    assert.equal(state.editMultiple, false, "the making server is not known to take several pictures");
+    assert.equal(state.sdExtras, false, "the making server is not known to be stable-diffusion.cpp's");
+  } finally {
+    putSetting("image_generation", was ?? "{}");
+  }
+});
+
 test("a picture comes back as base64 and is asked for with the model, the prompt and the key", async () => {
   const { origin, seen, server } = await fake((_req, res) => json(res, { data: [{ b64_json: b64(PNG) }] }));
   try {

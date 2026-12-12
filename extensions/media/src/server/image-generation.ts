@@ -178,7 +178,8 @@ function parseProvider(raw: unknown): ImageProvider | null {
  * kept is worth keeping — a key, a model, a size, a list of models — with no address yet or none at all; a provider
  * with no address is not in use until one is given it. A key given for editing never crosses to another origin: it
  * was given for the address it stands beside, and sending it to a different endpoint would send it where it was
- * never meant to go.
+ * never meant to go. And the switches said of the editing endpoint — several pictures, stable-diffusion.cpp — are
+ * not carried to a server they were never said of.
  */
 function migrateFlat(raw: Record<string, unknown>): StoredImageState {
   const id = newProviderId();
@@ -203,16 +204,21 @@ function migrateFlat(raw: Record<string, unknown>): StoredImageState {
   const makingKey = text(raw.apiKey);
   const editKey = text(raw.editApiKey);
   // The key given for editing stands in for the making key only where the provider ends up asking of the address it
-  // was given for — the same origin — and an edit-only setup keeps the key it was given for.
-  const editKeyFits = editUrl !== "" && originOf(editUrl) !== "" && originOf(editUrl) === originOf(address);
+  // was given for — the same origin. An empty editing address was the making address all along (the old form read
+  // an empty one as the generation server), so the key given for it stands in too.
+  const editKeyFits = editUrl === "" ? address !== "" : originOf(editUrl) !== "" && originOf(editUrl) === originOf(address);
+  // "Takes several pictures" and "stable-diffusion.cpp" were said of the server edits went to. When that was a
+  // different origin than the one the provider now asks, the old form took them off when edits moved to another
+  // server, so the migration does too — they are not assumed of the new one.
+  const editMoved = baseUrl !== "" && editUrl !== "" && originOf(editUrl) !== originOf(baseUrl);
   const provider: ImageProvider = {
     id,
     name: "",
     baseUrl: address,
     apiKey: baseUrl ? makingKey || (editKeyFits ? editKey : "") : editKey || makingKey,
     generate: { enabled: raw.enabled === true, model: text(raw.model), size: validSize(raw.size) },
-    edit: { enabled: raw.editEnabled === true, model: text(raw.editModel), multiple: raw.editMultiple === true, maxSize: validMaxSize(raw.editMaxSize) },
-    sdExtras: raw.sdExtras === true,
+    edit: { enabled: raw.editEnabled === true, model: text(raw.editModel), multiple: raw.editMultiple === true && !editMoved, maxSize: validMaxSize(raw.editMaxSize) },
+    sdExtras: raw.sdExtras === true && !editMoved,
     models,
     hiddenModels,
   };
