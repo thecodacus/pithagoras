@@ -61,6 +61,8 @@ export interface Skill {
   enabled: boolean;
   /** Set when it was imported rather than written here. */
   source: SkillSource | null;
+  /** The extension whose server half gives it to chats: listed while it does, and that extension's to change. */
+  extension: string | null;
   content: string;
 }
 

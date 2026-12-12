@@ -1640,6 +1640,13 @@ back. Installing your package reloads the open chats, so a chat whose pi was
 running has them from its next step. A factory that throws is that chat's load error: nothing your package
 adds to its pi is there, and the chat says why. One whose promise fails later
 is only in the [log](/guide/settings#logs).
+A skill your factory gives with pi's `resources_discover`
+(`pi.on("resources_discover", () => ({ skillPaths: [dir] }))`) is listed in
+Settings → Agent → [Skills](/guide/skills), read-only and marked with your
+package's name. To list it, the page runs your factories at each look for a chat
+in Standard that the portal does not have (`portal.chats.get` finds no chat by
+its id), and what they register there goes nowhere. So a skill is listed while
+your factory gives it, and one it gives only in a mode's chats is not listed.
 A server half is plain Node, though: what it imports is its own package's
 dependencies, not what pi lends its extensions. So a tool's parameters are
 written as a JSON schema, as above, unless the package depends on `typebox`
