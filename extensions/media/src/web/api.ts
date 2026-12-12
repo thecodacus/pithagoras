@@ -24,11 +24,25 @@ export const api = {
   state: () => call<MediaState>("/state"),
   /** Image generation, as the page is told it: never the key, only whether one is set. */
   imagesFeature: () => call<{ images: ImagesFeature }>("/settings/images"),
+  /** The models an image provider lists, for the model menus: `providerId` the provider to ask, `baseUrl` one that is typed but not saved yet. */
+  imageModels: (kind: "generate" | "edit", baseUrl?: string, providerId?: string) => call<{ models: string[] }>(`/settings/images/models${pageQuery({ kind, baseUrl, providerId })}`),
   /** Video generation alone, as images are. */
   videosFeature: () => call<{ videos: VideosFeature }>("/settings/videos"),
-  /** `changed`: the agent got or lost a tool, which chats have from their next load. */
-  setImagesFeature: (patch: ImagesFeaturePatch) =>
-    call<{ images: ImagesFeature; changed: boolean; reloaded: number; waiting: number }>("/settings/images", { method: "PUT", body: JSON.stringify(patch) }),
+  /** Adds an image provider; the first one added is the one that is active. `changed`: the agent got or lost a tool, which chats have from their next load. */
+  addImageProvider: (patch: ImageProviderPatch) =>
+    call<{ images: ImagesFeature; changed: boolean; reloaded: number; waiting: number }>("/settings/images/providers", { method: "POST", body: JSON.stringify(patch) }),
+  /** Changes an image provider. `changed`: the agent got or lost a tool, which chats have from their next load. */
+  updateImageProvider: (id: string, patch: ImageProviderPatch) =>
+    call<{ images: ImagesFeature; changed: boolean; reloaded: number; waiting: number }>(`/settings/images/providers/${id}`, { method: "PATCH", body: JSON.stringify(patch) }),
+  /** Removes an image provider; the active one moving to the first that is left. */
+  removeImageProvider: (id: string) =>
+    call<{ images: ImagesFeature; changed: boolean; reloaded: number; waiting: number }>(`/settings/images/providers/${id}`, { method: "DELETE" }),
+  /** Makes an image provider the one the Media page and the agent ask. */
+  setActiveImageProvider: (id: string) =>
+    call<{ images: ImagesFeature; changed: boolean; reloaded: number; waiting: number }>("/settings/images/active", { method: "PUT", body: JSON.stringify({ id }) }),
+  /** The one time limit of the add-on; null is the default again. */
+  setImageTimeout: (timeoutSeconds: number | null) =>
+    call<{ images: ImagesFeature; changed: boolean; reloaded: number; waiting: number }>("/settings/images", { method: "PUT", body: JSON.stringify({ timeoutSeconds }) }),
   /** `changed`: the agent got or lost its video tools, which chats have from their next load. */
   setVideosFeature: (patch: VideosFeaturePatch) =>
     call<{ videos: VideosFeature; changed: boolean; reloaded: number; waiting: number }>("/settings/videos", { method: "PUT", body: JSON.stringify(patch) }),
@@ -116,6 +130,54 @@ export interface ImagesFeature {
   editReady: boolean;
   /** The endpoint is stable-diffusion.cpp's server: the page shows, and sends, the settings that only it reads. Off by default. */
   sdExtras: boolean;
+  /** Models added by name in the settings, kept past what the endpoint lists. */
+  models: string[];
+  /** Models the endpoint lists that are kept out of the model menus. */
+  hiddenModels: string[];
+  /** The image providers set up, as the page is told them: never a key, only whether one is set. */
+  providers: ImageProviderView[];
+  /** The provider the Media page and the agent ask, or null when there is none. */
+  activeId: string | null;
+}
+
+/** One image provider as the page is told it: never a key, only whether one is set. */
+export interface ImageProviderView {
+  id: string;
+  /** Shown in the menus, beside the address; empty shows the address. */
+  name: string;
+  baseUrl: string;
+  keySet: boolean;
+  /** What the provider makes: on, with the model and size a new picture is asked with. */
+  generate: { enabled: boolean; model: string; size: string };
+  /** What the provider changes: on, with its own model and the options an edit has. */
+  edit: { enabled: boolean; model: string; multiple: boolean; maxSize: string };
+  /** The provider is stable-diffusion.cpp's server; the page shows, and sends, the settings that only it reads. */
+  sdExtras: boolean;
+  /** Models added by name in the settings, kept past what the endpoint lists. */
+  models: string[];
+  /** Models the endpoint lists that are kept out of the model menus. */
+  hiddenModels: string[];
+}
+
+/** What may change of an image provider when one is added or changed. */
+export interface ImageProviderPatch {
+  name?: string;
+  baseUrl?: string;
+  /** "" takes the saved key away; left out keeps it. */
+  apiKey?: string;
+  generateEnabled?: boolean;
+  generateModel?: string;
+  generateSize?: string;
+  editEnabled?: boolean;
+  editModel?: string;
+  editMultiple?: boolean;
+  /** "2048x2048"; "" takes the limit away. */
+  editMaxSize?: string;
+  sdExtras?: boolean;
+  /** The whole list of models added by name: a change replaces it. */
+  models?: string[];
+  /** The whole list of models kept out of the menus: a change replaces it. */
+  hiddenModels?: string[];
 }
 
 /** Made on the page, made by the agent in a chat, or found in a folder the agent's tools write into, with no chat to name. */
@@ -222,24 +284,6 @@ export interface ChangeRequest extends PictureSettingsBody {
   sources: string[];
   mask?: string;
   count?: number;
-}
-
-/** What the page may change of it. A key left out keeps the saved one; "" takes it away. */
-export interface ImagesFeaturePatch {
-  enabled?: boolean;
-  baseUrl?: string;
-  model?: string;
-  size?: string;
-  apiKey?: string;
-  editEnabled?: boolean;
-  editBaseUrl?: string;
-  editModel?: string;
-  editApiKey?: string;
-  editMultiple?: boolean;
-  editMaxSize?: string;
-  /** null takes a saved limit away: the default again. */
-  timeoutSeconds?: number | null;
-  sdExtras?: boolean;
 }
 
 /** Video generation as the page is told it: never the key, only whether one is set. */

@@ -165,12 +165,52 @@ export function ImageMaker({
   // Making and changing have a switch and an address each: either can be on without the other.
   const generating = features.ready;
   const changing = features.editReady;
+
+  // The models the endpoint lists, for the model menu: asked of the endpoint the request goes to, the editing one
+  // when there are references (a new picture with them is made there). What it says is kept as it is; when it cannot
+  // be asked, the menu falls back to the endpoint's own and the model kept.
+  const [models, setModels] = useState<string[]>([]);
+  const hasReferences = references.length > 0;
+  useEffect(() => {
+    if (!(editing ? changing : generating)) return;
+    // The list belongs to the endpoint it was asked of: while the new endpoint's is on its way, the menu offers the
+    // endpoint's own and the model kept, not the last endpoint's list to pick from.
+    setModels([]);
+    let live = true;
+    api
+      .imageModels(editing || hasReferences ? "edit" : "generate")
+      .then(
+        ({ models }) => {
+          if (live) setModels(models);
+        },
+        () => {
+          if (live) setModels([]);
+        },
+      );
+    return () => {
+      live = false;
+    };
+  }, [editing, hasReferences, changing, generating, features.baseUrl, features.editBaseUrl]);
+  // What the menu offers: the endpoint's list without the hidden ones, and the models added by name in the settings,
+  // which are kept past the endpoint's list — so they are offered even when the endpoint cannot be asked.
+  const offered = [...models.filter((model) => !features.hiddenModels.includes(model)), ...features.models.filter((model) => !models.includes(model))];
   // The references are open in Generate: the row of pictures is theirs then, as it is the change's in Edit.
   const referring = !editing && generating && referencesOpen;
   const list = editing ? sources : references;
   const setList = editing ? onSources : onReferences;
-  // A new picture with references is made by the editing endpoint, always with its model: the one typed for making pictures is kept, and neither shown nor sent.
+  // A new picture with references is made by the editing endpoint, so its model is preselected when none is chosen —
+  // a preselection, not a lock: the choice stays changeable, and the endpoint's own is used when none is chosen.
   const referenceModel = referring && references.length > 0;
+  // The preselection is shown, not written into the field: picking a model is what the field keeps, and the editing
+  // model is only shown while references are there and none is picked. Nothing is kept for the preselection itself,
+  // so closing the page with references open keeps nothing in the form, and taking the references out undoes nothing.
+  const [preselected, setPreselected] = useState(false);
+  useEffect(() => {
+    setPreselected(referenceModel && !fields.model && features.editModel !== "");
+    // Only the turn between having and not having references is what matters; the fields are read at that turn.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [referenceModel]);
+  const shownModel = preselected && !fields.model && features.editModel ? features.editModel : fields.model;
   const full = running >= limit;
   const count = Math.min(form.count, Math.max(1, limit - running));
   const refused = editing || referring ? refusal(list, multiple) : undefined;
@@ -238,8 +278,9 @@ export function ImageMaker({
         const { jobs } = await api.changePicture({ prompt: said, sources: sources.map((p) => p.id), ...settings.body, ...(painted ? { mask: painted } : {}), count });
         onStarted(jobs);
       } else {
-        const { model: _typed, ...withoutModel } = settings.body;
-        const { jobs } = await api.makePictures({ prompt: said, ...(references.length ? { ...withoutModel, references: references.map((p) => p.id) } : settings.body), count });
+        // The model goes with references too: the editing endpoint is asked, and the model chosen here is the one it
+        // is asked with (the editing endpoint's own model when none is chosen).
+        const { jobs } = await api.makePictures({ prompt: said, ...settings.body, ...(references.length ? { references: references.map((p) => p.id) } : {}), count });
         onStarted(jobs);
       }
     } catch (e) {
@@ -330,21 +371,25 @@ export function ImageMaker({
   const settings = (
     <div className="mt-3">
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-        <label className="col-span-2 text-xs text-fg-muted sm:col-span-1">
+        {/* Not a label: the Select is a button of its own, and a label would pass a click on its text to it. */}
+        <div className="col-span-2 text-xs text-fg-muted sm:col-span-1">
           {t("Model")}
-          <input
+          <Select<string>
             id="image-model"
-            value={referenceModel ? features.editModel : fields.model}
-            onChange={(e) => setField({ model: e.target.value })}
-            placeholder={(editing || referenceModel ? features.editModel : features.model) || empty}
-            disabled={referenceModel}
-            aria-describedby={referenceModel ? "image-model-hint" : undefined}
-            maxLength={200}
-            spellCheck={false}
-            autoComplete="off"
-            className={`${numberCls} disabled:opacity-50`}
+            aria-label={t("Model")}
+            className="mt-1 w-full"
+            value={shownModel}
+            onChange={(model) => {
+              setPreselected(false);
+              setField({ model });
+            }}
+            options={[
+              { value: "", label: empty },
+              ...offered.map((model) => ({ value: model, label: model })),
+              ...(shownModel && !offered.includes(shownModel) ? [{ value: shownModel, label: shownModel }] : []),
+            ]}
           />
-        </label>
+        </div>
         {numberField("width", t("Width"), shownSize.width || empty)}
         {numberField("height", t("Height"), shownSize.height || empty)}
         {/* Not a label: the Select is a button of its own, and a label would pass a click on its text to it. */}
@@ -360,8 +405,10 @@ export function ImageMaker({
         </div>
       </div>
       {referenceModel && (
-        <p id="image-model-hint" className="mt-1 text-[11px] text-fg-faint">
-          {features.editModel ? t("Reference pictures use the editing model: {name}", { name: features.editModel }) : t("Reference pictures use the editing endpoint's own model.")}
+        <p className="mt-1 text-[11px] text-fg-faint">
+          {features.editModel
+            ? t("Reference pictures go to the editing endpoint, so its model is chosen here: change it if another model of that endpoint makes pictures too.")
+            : t("Reference pictures use the editing endpoint's own model.")}
         </p>
       )}
 

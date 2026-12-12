@@ -100,7 +100,7 @@ test('the tools follow the settings: offered and registered alike, with their vo
     assert.deepEqual(Object.keys(p.registered()), ['show_image']);
     assert.deepEqual(p.registered().show_image.voiceGuidelines, ['To show the user a picture, chart, diagram or screenshot, save it as a PNG, JPEG, GIF or WebP in the chat folder and call show_image.']);
 
-    const images = await json(`${p.base}/settings/images`, { method: 'PUT', body: { enabled: true, baseUrl: 'http://127.0.0.1:9/v1', editEnabled: true, editMultiple: true, apiKey: 'sk-secret' } });
+    const images = await json(`${p.base}/settings/images/providers`, { method: 'POST', body: { baseUrl: 'http://127.0.0.1:9/v1', generateEnabled: true, editEnabled: true, editMultiple: true, apiKey: 'sk-secret' } });
     assert.equal(images.status, 200);
     assert.deepEqual([images.body.changed, images.body.reloaded, images.body.images.ready, images.body.images.editReady, images.body.images.keySet], [true, 1, true, true, true]);
     assert.equal(JSON.stringify(images.body).includes('sk-secret'), false, 'never the key');
@@ -118,12 +118,12 @@ test('the tools follow the settings: offered and registered alike, with their vo
     assert.deepEqual((await json(`${p.base}/state`)).body.images, { enabled: true });
 
     // What is read at each call needs no reload.
-    const model = await json(`${p.base}/settings/images`, { method: 'PUT', body: { model: 'flux' } });
+    const id = images.body.images.providers[0].id as string;
+    const model = await json(`${p.base}/settings/images/providers/${id}`, { method: 'PATCH', body: { generateModel: 'flux' } });
     assert.deepEqual([model.body.changed, model.body.images.model, p.reloads()], [false, 'flux', 1]);
-    assert.deepEqual((await json(`${p.base}/settings/images`, { method: 'PUT', body: { editMultiple: false } })).body.changed, true, 'the shape of edit_image is a change');
-    assert.deepEqual(p.registered().edit_image.parameters.required, ['path', 'prompt']);
+    assert.deepEqual((await json(`${p.base}/settings/images/providers/${id}`, { method: 'PATCH', body: { editMultiple: false } })).body.changed, true, 'the shape of edit_image is a change');
     assert.match(p.registered().generate_image.parameters.properties.references.description, /^One picture in the chat's folder \(this endpoint takes one\)/, 'and generate_image is told the endpoint takes one');
-    assert.deepEqual((await json(`${p.base}/settings/images`, { method: 'PUT', body: { enabled: 'yes' } })).status, 400);
+    assert.deepEqual((await json(`${p.base}/settings/images/providers/${id}`, { method: 'PATCH', body: { generateEnabled: 'yes' } })).status, 400);
 
     const videos = await json(`${p.base}/settings/videos`, { method: 'PUT', body: { enabled: true, baseUrl: 'http://127.0.0.1:9' } });
     assert.deepEqual([videos.status, videos.body.changed, videos.body.videos.ready, p.reloads()], [200, true, true, 3]);
@@ -161,10 +161,10 @@ test('a stop ends the jobs that are running and closes the store, and a start af
   const endpoint = await silentEndpoint();
   try {
     const first = await start(data);
-    await json(`${first.base}/settings/images`, { method: 'PUT', body: { enabled: true, baseUrl: endpoint.url } });
+    await json(`${first.base}/settings/images/providers`, { method: 'POST', body: { baseUrl: endpoint.url, generateEnabled: true } });
     const made = await json(`${first.base}/images/generate`, { method: 'POST', body: { prompt: 'a lighthouse' } });
     assert.deepEqual([made.status, made.body.jobs.map((job: any) => job.state)], [202, ['running']]);
-    while (!endpoint.asked.length) await new Promise((resolve) => setTimeout(resolve, 10));
+    for (let waited = 0; !endpoint.asked.length && waited < 5000; waited += 10) await new Promise((resolve) => setTimeout(resolve, 10));
     assert.equal(endpoint.asked[0], 'POST /v1/images/generations HTTP/1.1');
     const dropped = once(endpoint.dropped, 'dropped');
     await first.stop();

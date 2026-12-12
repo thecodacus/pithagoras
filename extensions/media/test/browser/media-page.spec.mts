@@ -47,7 +47,7 @@ const svg = (id: string) => `<svg xmlns="http://www.w3.org/2000/svg" width="320"
 
 const images = {
   enabled: true, baseUrl: 'https://images.example.com/v1', model: 'image-model', size: '1024x1024', keySet: true, editEnabled: true, editBaseUrl: '', editModel: '', editMultiple: false, timeoutSeconds: 300,
-  editKeySet: false, editReady: true, sdExtras: false, ready: true,
+  editKeySet: false, editReady: true, sdExtras: false, ready: true, models: [], hiddenModels: [], providers: [], activeId: null,
 };
 const videosFeature = {
   enabled: true, backend: 'sdcpp', backends: [{ id: 'sdcpp', label: 'stable-diffusion.cpp' }], baseUrl: 'https://video.example.com', model: 'video-model', size: '832x480', frames: 33, fps: 16, keySet: true,

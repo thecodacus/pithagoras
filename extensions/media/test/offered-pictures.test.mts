@@ -4,7 +4,7 @@ import { writeFileSync } from "node:fs";
 import path from "node:path";
 import { inProcessHome } from "../../../tests/helpers.mts";
 import { startMedia } from "./portal.mts";
-import * as gen from "../src/server/image-generation.ts";
+import { saveImages as saveImageGeneration } from "./image-providers.mts";
 
 /**
  * The tool lists learn what a chat registered. A chat that is open while image
@@ -25,9 +25,9 @@ test("a tool the settings just made is listed before any chat has reported it, a
   db.rememberTools([{ name: "show_image", source: "pithagoras-media", package: null, inline: true }]);
   assert.deepEqual(shown(), { show_image: true });
 
-  gen.saveImageGeneration({ baseUrl: "https://images.example.com/v1", enabled: true });
+  saveImageGeneration({ baseUrl: "https://images.example.com/v1", enabled: true });
   assert.deepEqual(shown(), { generate_image: true, show_image: true });
-  gen.saveImageGeneration({ editEnabled: true });
+  saveImageGeneration({ editEnabled: true });
   assert.deepEqual(shown(), { edit_image: true, generate_image: true, show_image: true });
   // The lists of a chat that has not started, and of one in a project, are what is shown.
   db.createSession({ id: "idle", title: "idle", workspace: home, executor: "host" });
@@ -35,12 +35,12 @@ test("a tool the settings just made is listed before any chat has reported it, a
   assert.deepEqual(idle.filter((t) => t.name === "edit_image").map((t) => [t.source, t.inline]), [["pithagoras-media", true]]);
   assert.equal(db.knownTools().some((t) => t.name === "edit_image"), false, "nothing is written down that no chat has registered");
 
-  gen.saveImageGeneration({ editEnabled: false });
+  saveImageGeneration({ editEnabled: false });
   assert.deepEqual(shown(), { generate_image: true, show_image: true });
 });
 
 test("an extension's tool of the same name that a chat reported is left as it is, and not listed twice", () => {
-  gen.saveImageGeneration({ editEnabled: true });
+  saveImageGeneration({ editEnabled: true });
   db.rememberTools([{ name: "edit_image", source: "my-images", package: "npm:my-images", inline: false }]);
   const theirs = db.shownTools().filter((t) => t.name === "edit_image");
   assert.equal(theirs.length, 1);

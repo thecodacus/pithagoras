@@ -71,13 +71,13 @@ const svg = (id: string, w = 800, h = 600) => {
 const feature = (over: Record<string, unknown> = {}) => {
   const f = {
     enabled: true, baseUrl: 'https://images.example.com/v1', model: 'image-model', size: '1024x1024', keySet: true,
-    editEnabled: true, editBaseUrl: '', editModel: '', editMultiple: false, timeoutSeconds: 300, editKeySet: false, editReady: true, sdExtras: false, ...over,
+    editEnabled: true, editBaseUrl: '', editModel: '', editMultiple: false, timeoutSeconds: 300, editKeySet: false, editReady: true, sdExtras: false, models: [], hiddenModels: [], ...over,
   };
   // The portal says whether pictures can be made, as it says whether they can be changed.
   return { ready: f.enabled && f.baseUrl !== '', ...f };
 };
 
-async function portal(page: Page, { pictures = [] as Pic[], images = feature(), flagOn = true, jobs = [] as Job[], failList = false, videosOn = false } = {}) {
+async function portal(page: Page, { pictures = [] as Pic[], images = feature(), flagOn = true, jobs = [] as Job[], failList = false, models = [] as string[], editModels = [] as string[], videosOn = false } = {}) {
   const pics = [...pictures];
   const state = { jobs: [...jobs], generated: [] as any[], edited: [] as any[], deleted: [] as string[][], stopped: [] as string[], uploads: [] as { name: string | null; type: string | undefined; size: number }[], listed: [] as string[], files: [] as string[], thumbFiles: [] as string[], limit: 4 };
   const sorted = () => [...pics].sort((a, b) => b.createdAt - a.createdAt || (a.id < b.id ? 1 : -1));
@@ -86,6 +86,7 @@ async function portal(page: Page, { pictures = [] as Pic[], images = feature(), 
   await mockPortal(page, async ({ path: p, method, url, json, route }) => {
     if (p === '/api/x/pithagoras-media/state') return { images: { enabled: flagOn }, videos: { enabled: videosOn } };
     if (p === '/api/x/pithagoras-media/settings/images') return { images };
+    if (p === '/api/x/pithagoras-media/settings/images/models' && method === 'GET') return { models: url.searchParams.get('kind') === 'edit' ? editModels : models };
     if (p === '/api/x/pithagoras-media/images' && method === 'GET') {
       state.listed.push(url.search);
       if (failList) return reply(500, { error: 'The gallery could not be read' });
@@ -584,7 +585,8 @@ test('a picture made here does not stay above one that came after it: the grid i
 
 /** The settings of the form, written as a person would: the fields by their labels. */
 const fillOpenAi = async (page: Page) => {
-  await page.getByLabel('Model').fill('draw-2');
+  await page.getByRole('combobox', { name: 'Model' }).click();
+  await page.getByRole('option', { name: 'draw-2', exact: true }).click();
   await page.getByLabel('Width').fill('768');
   await page.getByLabel('Height').fill('512');
   await page.getByRole('combobox', { name: 'How many' }).click();
@@ -603,7 +605,7 @@ async function advanced(page: Page) {
 const TIP = 'Using stable-diffusion.cpp? Switch on “Stable Diffusion extra settings” under Media in Settings for more options.';
 
 test('the settings of a request are sent as set, and are kept for the next visit, not the words', async ({ page }) => {
-  const p = await portal(page);
+  const p = await portal(page, { models: ['draw-2'] });
   await page.goto('/x/pithagoras-media/media');
   await fillOpenAi(page);
   await page.getByPlaceholder('Describe the picture').fill('Two boats');
@@ -612,7 +614,7 @@ test('the settings of a request are sent as set, and are kept for the next visit
   expect(p.state.generated).toEqual([{ prompt: 'Two boats', model: 'draw-2', size: '768x512', outputFormat: 'jpeg', outputCompression: 80, count: 2 }]);
   await expect(grid(page).locator('.image-preview.is-making')).toHaveCount(2);
   await page.reload();
-  await expect(page.getByLabel('Model')).toHaveValue('draw-2');
+  await expect(page.getByRole('combobox', { name: 'Model' })).toContainText('draw-2');
   await expect(page.getByLabel('Width')).toHaveValue('768');
   await expect(page.getByLabel('Height')).toHaveValue('512');
   await expect(page.getByRole('combobox', { name: 'How many' })).toHaveText('2');
@@ -624,9 +626,9 @@ test('the settings of a request are sent as set, and are kept for the next visit
 });
 
 test('a field that is left empty shows what is used instead, and sends nothing; the model and size of the add-on are those', async ({ page }) => {
-  const p = await portal(page, { images: feature({ model: 'saved-model', size: '640x480', editModel: 'edit-model' }) });
+  const p = await portal(page, { images: feature({ model: 'saved-model', size: '640x480', editModel: 'edit-model' }), editModels: ['only-for-edits'] });
   await page.goto('/x/pithagoras-media/media');
-  await expect(page.getByLabel('Model')).toHaveAttribute('placeholder', 'saved-model');
+  await expect(page.getByRole('combobox', { name: 'Model' })).toContainText("The endpoint's own");
   await expect(page.getByLabel('Width')).toHaveAttribute('placeholder', '640');
   await expect(page.getByLabel('Height')).toHaveAttribute('placeholder', '480');
   await page.getByPlaceholder('Describe the picture').fill('A boat');
@@ -634,12 +636,13 @@ test('a field that is left empty shows what is used instead, and sends nothing; 
   expect(p.state.generated).toEqual([{ prompt: 'A boat', count: 1 }]);
   // A change has its own model, and no size: what it comes out as is the endpoint's to say.
   await toEdit(page);
-  await expect(page.getByLabel('Model')).toHaveAttribute('placeholder', 'edit-model');
+  await expect(page.getByRole('combobox', { name: 'Model' })).toContainText("The endpoint's own");
   await expect(page.getByLabel('Width')).toHaveAttribute('placeholder', "The endpoint's own");
   // Making and changing keep their own settings.
-  await page.getByLabel('Model').fill('only-for-edits');
+  await page.getByRole('combobox', { name: 'Model' }).click();
+  await page.getByRole('option', { name: 'only-for-edits', exact: true }).click();
   await toMake(page);
-  await expect(page.getByLabel('Model')).toHaveValue('');
+  await expect(page.getByRole('combobox', { name: 'Model' })).toContainText("The endpoint's own");
 });
 
 test('without the Stable Diffusion switch only the OpenAI settings are there, and nothing else is sent, whatever was typed before', async ({ page }) => {
@@ -2453,12 +2456,13 @@ test('reference pictures in Generate: opened, ticked in the gallery in order, re
   await expect(cell(page, 'Watercolour').locator('.gallery-order')).toHaveText('1');
   await references(page).getByRole('button', { name: 'Move A fox sheet earlier' }).click();
   await expect.poll(() => referenceNames(page)).toEqual(['A fox sheet', 'Watercolour']);
-  // From noise, as the add-on says the endpoint is stable-diffusion.cpp; the editing model is what is used without one typed.
+  // From noise, as the add-on says the endpoint is stable-diffusion.cpp; the editing model is preselected, not forced.
   await expect(maker(page).getByText('The new picture starts from noise: the references guide it, and none of them is changed.')).toBeVisible();
-  await expect(page.locator('#image-model')).toHaveAttribute('placeholder', 'edit-model');
+  await expect(page.locator('#image-model')).toContainText('edit-model');
   await page.getByPlaceholder('Describe the picture').fill('The fox from the first picture, skiing');
   await page.getByRole('button', { name: 'Make the picture' }).click();
   await expect.poll(() => p.state.generated.length).toBe(1);
+  // Nothing is sent for the preselection itself: the server asks the editing endpoint with its editing model.
   expect(p.state.generated[0]).toEqual({ prompt: 'The fox from the first picture, skiing', count: 1, references: [sheet.id, style.id] });
   expect(p.state.edited).toEqual([]);
 
@@ -2545,31 +2549,48 @@ test('a picture made from references says so under Details, and Run again makes 
   expect(p.state.generated).toHaveLength(1);
 });
 
-test('with references the Model field shows the editing model and is off: a model typed for making pictures is kept, and not sent', async ({ page }) => {
+test('with references the Model field stays usable: the editing model is preselected, not forced, and a change of it goes', async ({ page }) => {
   const sheet = pic({ prompt: 'A fox sheet' });
-  const p = await portal(page, { pictures: [sheet], images: feature({ model: 'image-model', editModel: 'edit-model', editMultiple: true }) });
+  const p = await portal(page, { pictures: [sheet], images: feature({ model: 'image-model', editModel: 'edit-model', editMultiple: true }), editModels: ['edit-model', 'other-edit-model'] });
   await page.goto('/x/pithagoras-media/media');
   const model = page.locator('#image-model');
-  await model.fill('generation-only-model');
+  await expect(model).toContainText("The endpoint's own");
   await maker(page).getByRole('button', { name: 'Use reference pictures' }).click();
-  // Open and empty, the picture is made as ever, with the model typed.
-  await expect(model).toBeEnabled();
   await tick(page, 'A fox sheet');
-  await expect(model).toBeDisabled();
-  await expect(model).toHaveValue('edit-model');
-  await expect(model).toHaveAccessibleDescription('Reference pictures use the editing model: edit-model');
+  // The editing model is preselected, and the field stays usable.
+  await expect(model).toBeEnabled();
+  await expect(model).toContainText('edit-model');
+  await expect(maker(page).getByText('Reference pictures go to the editing endpoint, so its model is chosen here: change it if another model of that endpoint makes pictures too.')).toBeVisible();
+  // Left as preselected, taking the references out again undoes the preselection.
+  await maker(page).getByRole('button', { name: 'Leave out the reference pictures' }).click();
+  await expect(model).toContainText("The endpoint's own");
+  // Ticked again and changed to another model of the editing endpoint: that one goes, not forced back.
+  await maker(page).getByRole('button', { name: 'Use reference pictures' }).click();
+  await tick(page, 'A fox sheet');
+  await expect(model).toContainText('edit-model');
+  await model.click();
+  await page.getByRole('option', { name: 'other-edit-model', exact: true }).click();
   await page.getByPlaceholder('Describe the picture').fill('The fox, sailing');
   await page.getByRole('button', { name: 'Make the picture' }).click();
   await expect.poll(() => p.state.generated.length).toBe(1);
-  expect(p.state.generated[0]).toEqual({ prompt: 'The fox, sailing', count: 1, references: [sheet.id] });
-  // Without references the typed one is back, and sent.
-  await maker(page).getByRole('button', { name: 'Leave out the reference pictures' }).click();
-  await expect(model).toBeEnabled();
-  await expect(model).toHaveValue('generation-only-model');
-  await expect(maker(page).getByText(/Reference pictures use the editing/)).toHaveCount(0);
-  await page.getByRole('button', { name: 'Make the picture' }).click();
-  await expect.poll(() => p.state.generated.length).toBe(2);
-  expect(p.state.generated[1]).toEqual({ prompt: 'The fox, sailing', model: 'generation-only-model', count: 1 });
+  expect(p.state.generated[0]).toEqual({ prompt: 'The fox, sailing', model: 'other-edit-model', count: 1, references: [sheet.id] });
+});
+
+test('the model menu offers the models added by name in the settings, and leaves out the hidden ones', async ({ page }) => {
+  await portal(page, { images: feature({ models: ['added-model'], hiddenModels: ['listed-model'] }), models: ['listed-model', 'listed-other'] });
+  await page.goto('/x/pithagoras-media/media');
+  await page.locator('#image-model').click();
+  // What the endpoint lists that is not hidden, and what was added by name.
+  await expect(page.getByRole('option', { name: 'listed-other', exact: true })).toBeVisible();
+  await expect(page.getByRole('option', { name: 'added-model', exact: true })).toBeVisible();
+  await expect(page.getByRole('option', { name: 'listed-model', exact: true })).toHaveCount(0);
+});
+
+test('models added by name are offered on the Media page even when the endpoint lists none', async ({ page }) => {
+  await portal(page, { images: feature({ models: ['added-model'] }) });
+  await page.goto('/x/pithagoras-media/media');
+  await page.locator('#image-model').click();
+  await expect(page.getByRole('option', { name: 'added-model', exact: true })).toBeVisible();
 });
 
 test('with no editing model set, the Model field says references use the editing endpoint’s own', async ({ page }) => {
@@ -2577,8 +2598,8 @@ test('with no editing model set, the Model field says references use the editing
   await page.goto('/x/pithagoras-media/media');
   await maker(page).getByRole('button', { name: 'Use reference pictures' }).click();
   await tick(page, 'A fox sheet');
-  await expect(page.locator('#image-model')).toBeDisabled();
-  await expect(page.locator('#image-model')).toHaveValue('');
+  await expect(page.locator('#image-model')).toBeEnabled();
+  await expect(page.locator('#image-model')).toContainText("The endpoint's own");
   await expect(maker(page).getByText("Reference pictures use the editing endpoint's own model.")).toBeVisible();
 });
 
