@@ -475,7 +475,7 @@ export class ToolSearch {
       return listing(defuse(list + tail, this.tag), named);
     }
     const found = rank(tools, text);
-    if (!found.length) return listing(defuse(`No lazy tool matches "${oneLine(text)}". Search with other words, or with none to list the groups.`, this.tag), []);
+    if (!found.length) return listing(defuse(`No lazy tool matches "${oneLine(text)}". Search with other words, or with no query and no name to list the groups.`, this.tag), []);
     const shown = found.slice(0, HITS);
     const detailed = shown.slice(0, DETAILED);
     let hits = `${found.length} lazy tool${found.length === 1 ? "" : "s"} matching "${oneLine(text)}":`;
@@ -553,7 +553,7 @@ export class ToolSearch {
       name: TOOL_SEARCH,
       label: "Tool search",
       description:
-        "Find the tools that are not in your list, and call them. action search: find them by words (no query lists the groups); describe: one tool's description, parameters and rules (name); " +
+        "Find the tools that are not in your list, and call them. action search: find them by words (no query and no name lists the groups); describe: one tool's description, parameters and rules (name); " +
         "call: run it (name, args). Search or describe a tool before its first call.",
       promptSnippet: "search, describe and call the tools kept out of this list",
       promptGuidelines: [this.head.hint, ruleLinesNote(this.tag)].filter(Boolean),

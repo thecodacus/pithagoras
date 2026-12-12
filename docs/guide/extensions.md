@@ -556,7 +556,7 @@ when it first registers.
 
 | Action | What it does |
 | --- | --- |
-| `search` | `query`: words from a tool's name, from what it does, from its parameters or from its group's name, ranked (BM25). Each hit has the tool's name, its parameters and the first line of its description; the best few carry the parameters as a JSON schema, up to a size. No query lists the groups, as many as fit in a search's size, and counts the rest |
+| `search` | `query`: words from a tool's name, from what it does, from its parameters or from its group's name, ranked (BM25). Each hit has the tool's name, its parameters and the first line of its description; the best few carry the parameters as a JSON schema, up to a size. With no `query` the `name` is searched, which is where a model made to write a name puts its words. No query and no name list the groups, as many as fit in a search's size, and count the rest |
 | `describe` | `name`: the tool's full description, its parameters as a JSON schema, and its rules |
 | `call` | `name` and `args` (an object, or its JSON text): runs the tool and returns its result |
 
