@@ -1,6 +1,6 @@
 // Development-only fixture: the chat's activity, thinking, tools and compaction, without a server.
 // Open /tests/chat.html?phase=model|prefill|thinking|reasoning|compacting|tools|agents|child-agent|interrupted|turns to see each state,
-// and add &loading=1 for the conversation still arriving.
+// and add &loading=1 for the conversation still arriving. Add &answers to have a sent message answered by a streamed reply.
 import React from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter } from 'react-router-dom';
@@ -349,7 +349,17 @@ function Fixture() {
   const shown = which === session.id ? session : { ...session, id: which, title: which === 'first' ? 'First chat' : 'Second chat', status: 'idle' as const };
   return <div style={{ height: '100vh', display: 'flex', flexDirection: 'column' }}>
     <div style={{ padding: 8, display: 'flex', gap: 8 }}><Select aria-label="Preview select" size="sm" className="w-64" value={v} onChange={setV} options={[{ value: 'a', label: 'Project notes' }, { value: 'b', label: 'Release plan', hint: 'Temporary — not stored' }, { value: 'c', label: 'Meeting summary' }]} /><label className="flex items-center gap-2 text-xs"><input type="checkbox" defaultChecked />Checkbox</label><input type="range" defaultValue={40} />{phase === 'switch' && <button onClick={() => setWhich('second')}>Open the second chat</button>}{phase === 'switch' && <button onClick={() => setWhich('first')}>Open the first chat</button>}{phase === 'paste' && <button onClick={paste}>Paste from the extension</button>}</div>
-    <div style={{ flex: 1, minHeight: 0 }}><Chat session={shown} events={shownEvents} onSend={async (message) => { (window as any).sent = [...((window as any).sent ?? []), message]; }} onEditMessage={noop} onDeleteMessage={async (seq: number) => { (window as any).deleted = [...((window as any).deleted ?? []), seq]; }} onTakeBackQueued={noop} onSendQueuedNow={noop} onAbort={noop} onClientCommand={noop} onRename={noop} onSetMode={noop} loading={new URLSearchParams(location.search).has('loading')} /></div>
+    <div style={{ flex: 1, minHeight: 0 }}><Chat session={shown} events={shownEvents} onSend={async (message) => {
+      (window as any).sent = [...((window as any).sent ?? []), message];
+      // With ?answers, the send is answered the way a run is — the prompt joins
+      // the transcript, a turn opens, and the reply streams in over a couple of
+      // seconds — so the anchor-follow can be watched (and tested) at work.
+      if (!new URLSearchParams(location.search).has('answers')) return;
+      setShownEvents((list) => [...list, { seq: ++seq, type: 'portal_prompt', at: Date.now(), payload: { message } }, { seq: ++seq, type: 'turn_start', at: Date.now(), payload: {} }]);
+      for (let i = 1; i <= 30; i++) {
+        setTimeout(() => setShownEvents((list) => [...list, { seq: ++seq, type: 'message_update', at: Date.now(), payload: { streamId: 'new', assistantMessageEvent: { type: 'text_delta', delta: `\n\nLine ${i} of the new answer: it reads the files, checks them and writes what it found. Then it writes that down again, so the answer grows long enough to scroll.` } } }]), i * 120);
+      }
+    }} onEditMessage={noop} onDeleteMessage={async (seq: number) => { (window as any).deleted = [...((window as any).deleted ?? []), seq]; }} onTakeBackQueued={noop} onSendQueuedNow={noop} onAbort={noop} onClientCommand={noop} onRename={noop} onSetMode={noop} loading={new URLSearchParams(location.search).has('loading')} /></div>
   </div>;
 }
 // The language, as Settings changes it: `window.setLang('de')`.

@@ -38,6 +38,7 @@ import { TitleInput } from "./TitleInput";
 import { caretFrom, drafts, withUnsent } from "../drafts";
 import { onFill } from "../editor-fills";
 import { local } from "../safe-storage";
+import { useAnchorFollow } from "../use-anchor-follow";
 import { across as laidAcross, fancy, glide, launch, leaveRef, mark, settle, slideOver, useLeaveRef, type Mark } from "../motion";
 import { CLIENT_COMMANDS, isClientCommand, isCommand } from "../client-commands";
 import { isComposing, isEnter, opensComposer, stopsRun } from "../shortcuts";
@@ -832,6 +833,11 @@ export function Chat({
     );
   };
   const scroller = useFollowBottom<HTMLDivElement>();
+  // Anchor follow: a new answer is read from its start (see use-anchor-follow);
+  // pending is set when sending and placed once the first row of the answer is drawn.
+  const [anchorFollow] = useAnchorFollow();
+  const pendingAnchor = useRef(false);
+  const anchorFor = useRef<string | null>(null);
   const lastSpoken = useRef<string | null>(null);
   // Interrupted or failed, the process is gone: nothing it started is still going.
   const ended = session.status === "interrupted" || session.status === "error";
@@ -898,6 +904,13 @@ export function Chat({
     }
     return undefined;
   }, [items]);
+  // The entry following the last thing said: the start of the answer that
+  // the anchor follow puts at the top edge (see use-anchor-follow).
+  const anchorId = useMemo(() => {
+    if (!lastSaid) return undefined;
+    const i = items.findIndex((it) => it.id === lastSaid);
+    return i >= 0 && i + 1 < items.length ? items[i + 1].id : undefined;
+  }, [items, lastSaid]);
   // A switch to another version, by the message clicked: until the chat has
   // loaded again without it, a second click would ask about a message that is
   // on its way out, and fail after the first had worked.
@@ -1000,6 +1013,8 @@ export function Chat({
   // view to the end from wherever it was being read.
   useEffect(() => {
     setShown(PAGE);
+    pendingAnchor.current = false;
+    anchorFor.current = null;
   }, [session.id]);
   // Added above without moving what is being read.
   useLayoutEffect(() => {
@@ -1245,8 +1260,39 @@ export function Chat({
     for (let i = items.length - 1; i >= 0 && !said; i--) if (items[i].kind === "user") said = items[i].id;
     const fresh = said !== lastSpoken.current;
     lastSpoken.current = said;
-    scroller.follow(fresh);
+    scroller.follow(fresh && !pendingAnchor.current);
   }, [items.length, events.length]);
+  // Anchor follow (see use-anchor-follow): while a new answer grows, keep its
+  // start at the top edge — the end is followed until the start can reach it,
+  // then the view holds and the text grows below it. The person's own scrolling
+  // releases it (the hook's anchored flag) for the rest of this answer; a hidden
+  // box (voice mode) waits until it is shown again.
+  //
+  // Released is released: whoever scrolled back down to the end is following
+  // again, and taking that as leave to anchor once more pulled them back up to
+  // the answer's start with the next word — at the end, over and over.
+  useLayoutEffect(() => {
+    const box = scroller.ref.current;
+    const rows = list.current;
+    if (!box || !rows || !box.clientHeight) return;
+    let placing = false;
+    if (pendingAnchor.current && anchorId && rows.querySelector(`[data-key="${CSS.escape(anchorId)}"]`)) {
+      pendingAnchor.current = false;
+      anchorFor.current = anchorId;
+      placing = true;
+    }
+    const id = anchorFor.current;
+    if (!id) return;
+    const el = rows.querySelector<HTMLElement>(`[data-key="${CSS.escape(id)}"]`);
+    if (!el) return;
+    // Placed the first time where the chat was following (or held at the last
+    // answer's start); after that, only while it is still held.
+    if (placing ? !scroller.isAnchored() && !scroller.isFollowing() : !scroller.isAnchored()) {
+      anchorFor.current = null;
+      return;
+    }
+    scroller.anchorTo(box, el.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop);
+  }, [items, anchorId]);
 
   useEffect(() => () => resizeCleanupRef.current?.(), []);
 
@@ -1326,6 +1372,7 @@ export function Chat({
           return;
         }
         setSendingIn((l) => [...l, sent]);
+        pendingAnchor.current = anchorFollow;
         try {
           // Mid-run, typed words steer the run — taken in after the step it is on
           // — rather than waiting for it to finish, which on a long run looked
