@@ -1570,6 +1570,27 @@ folder. If you use Azure, its provider is renamed from `azure-openai-responses`
 to `azure`: rename it in pi's `auth.json`, `models.json` and `settings.json`, or
 sign in again. A portal run from a checkout needs Node 22.19 or later.
 
+## Image endpoints are set up one by one
+
+Media's **Image model** settings hold several image endpoints, each with its own name, address, key and switches
+(**Make pictures**, **Change pictures**); the one **in use** is the one the [Media page](/guide/media) and the agent's
+tools ask. The settings saved before this — one endpoint for making pictures, with an editing address and key of its
+own — become one endpoint:
+
+- The address is the one pictures were made at, or the editing address for a setup that only edited.
+- **Make pictures** and **Change pictures** keep the switches they had, with their models, the picture size and the
+  maximum picture size; the models added by name stay.
+- Where the editing address was the same server as generation, or empty, edits keep going to that server, with the key
+  for making pictures where there is one and the editing key otherwise. Where the editing address was **another
+  server**, edits now go to the server that makes pictures: the editing key is not carried over, and **Several
+  pictures per edit** and **Stable Diffusion extra settings** are off, as they were said of the other server. Set that
+  server up as an endpoint of its own with **Add image endpoint** and switch to it with **Use this endpoint** to edit
+  there again.
+- The time limit stays.
+
+A model is picked from a menu of the models the endpoint lists; the one that was typed stays chosen until you pick
+another.
+
 ## Upgrading to 0.1.0 from an earlier build
 
 A portal at 0.1.0 has all of this already. What a build made before 0.1.0 meets

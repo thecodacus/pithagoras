@@ -97,9 +97,9 @@ browser and terminal do. A picture
 any other tool [gives](/guide/extension-ui#files-a-tool-gives) is there too. Tap the
 picture to see it at full size, use the arrows to go back through earlier ones,
 or open it in a new tab. Outside voice mode the picture appears in the chat. With
-[image generation](/guide/features#image-generation) switched on, the agent also
+[image generation](/guide/features#image-generation) switched on for the endpoint in use, the agent also
 has `generate_image`, which makes a new picture from a description and shows it
-the same way, and, with image editing switched on, `edit_image`, which changes a
+the same way, and, with changing pictures switched on there, `edit_image`, which changes a
 picture in the chat's folder into a new one; the voice instructions mention each
 only while it is there. Canvases can include pictures from the folder too (see
 [Canvases](/guide/canvases)). Videos have no window here: the video tools
