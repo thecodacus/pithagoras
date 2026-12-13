@@ -356,6 +356,7 @@ export const de: Record<string, string | Plural> = {
   "Off: no pictures are changed or used as references.": "Aus: Es werden keine Bilder geändert oder als Vorlagen verwendet.",
   "Applying…": "Wird angewendet…",
   "The image endpoint": "Der Bild-Endpunkt",
+  "Pictures are made by {maker} and changed by {editor}.": "Bilder werden von {maker} erstellt und von {editor} geändert.",
   "API address": "API-Adresse",
   "API key": "API-Schlüssel",
   "saved — type to replace": "gespeichert — tippen, um ihn zu ersetzen",

@@ -43,11 +43,11 @@ export interface ImageGenerationConfig {
   apiKey: string;
   /** Editing is opt-in apart from generation: an endpoint that makes pictures may not change them. */
   editEnabled: boolean;
-  /** Where edits go, with the same rules as `baseUrl`. Empty is the address above. */
+  /** Where edits go, with the same rules as `baseUrl`: the endpoint that changes pictures, which may be another one than the one in use. Empty when none does. */
   editBaseUrl: string;
   /** Sent as `model` on an edit when it is not empty; never the generation model, which may be one that only makes pictures. */
   editModel: string;
-  /** The key of the edit address; see imageEditingTarget for when the one above is used instead. */
+  /** The key of the endpoint edits go to: its own, and never the one above where that is another endpoint. */
   editApiKey: string;
   /**
    * The edit endpoint takes several pictures in one request, so edit_image may be given a list. Endpoints differ
@@ -63,20 +63,26 @@ export interface ImageGenerationConfig {
   /** How long a request for a picture, generated or edited, may take in all; see TIMEOUT_SECONDS. */
   timeoutSeconds: number;
   /**
-   * The endpoint is stable-diffusion.cpp's server, which reads settings the OpenAI format does not have out of the
-   * prompt (see image-settings.ts). Off until the person says it is: nothing of the sort is shown on the Media page
-   * or sent, to this endpoint or to any other, whatever was typed or kept. It is said of the endpoint, for generating
-   * and editing: either address moving to another server takes it off again.
+   * The endpoint in use is stable-diffusion.cpp's server, which reads settings the OpenAI format does not have out
+   * of the prompt (see image-settings.ts). Off until the person says it is: nothing of the sort is shown on the Media
+   * page or sent, to this endpoint or to any other, whatever was typed or kept. It is said of the endpoint, for
+   * making pictures and for editing where edits go to it: its address moving to another server takes it off again.
    */
   sdExtras: boolean;
+  /** What the endpoint edits go to says; see `sdExtras`. Where that is another endpoint than the one in use, this is its own. */
+  editSdExtras: boolean;
   /**
    * Models added by name in the settings, kept past what the endpoint lists: a list can be short, wrong, or not
-   * answerable at all, and a model the person knows by name is still a model to pick. Shared by both endpoints, and
-   * kept when either address moves — these are the person's names, not the endpoint's.
+   * answerable at all, and a model the person knows by name is still a model to pick. The endpoint's own names, kept
+   * when its address moves.
    */
   models: string[];
   /** Models the endpoint lists that the person keeps out of the model menus; see `models` for what they are kept as. */
   hiddenModels: string[];
+  /** The models added by name for the endpoint edits go to; see `models`. */
+  editModels: string[];
+  /** Models the endpoint edits go to lists that are kept out of the model menus; see `hiddenModels`. */
+  editHiddenModels: string[];
 }
 
 const text = (v: unknown): string => (typeof v === "string" ? v : "");
@@ -113,7 +119,8 @@ function savedSettings(): Record<string, unknown> {
 /**
  * One image endpoint the person has set up: an address, its key, and what it can do. A provider is a server — the
  * same address makes and changes pictures — so generation and editing are capabilities of it, not endpoints of their
- * own. Several can be set up; the one that is active is the one the Media page and the agent's tools ask.
+ * own. Several can be set up; the one that is active is the one the Media page and the agent's tools ask for making
+ * pictures, and edits go to it where it changes pictures, else to the first one set up that does.
  */
 export interface ImageProvider {
   id: string;
@@ -171,15 +178,17 @@ function parseProvider(raw: unknown): ImageProvider | null {
 }
 
 /**
- * The settings saved before there were providers — one endpoint, generation and editing apart — as the one provider
- * they were. Editing was asked of its own address then; a provider edits on its own address, so the edit's model and
- * options carry over. A setup that only edited is kept by its editing address becoming the provider's, with the key
- * given for it: the old form allowed that setup, and dropping it would silently break editing. Anything the old form
- * kept is worth keeping — a key, a model, a size, a list of models — with no address yet or none at all; a provider
- * with no address is not in use until one is given it. A key given for editing never crosses to another origin: it
- * was given for the address it stands beside, and sending it to a different endpoint would send it where it was
- * never meant to go. And the switches said of the editing endpoint — several pictures, stable-diffusion.cpp — are
- * not carried to a server they were never said of.
+ * The settings saved before there were providers — one endpoint for making pictures, and an editing address and key
+ * of its own — as the providers they were. Where both addresses were the same server, or the editing address was
+ * empty, that is one provider with both capabilities: the edit's model and options carry over. Where the editing
+ * address was another server, each address becomes a provider of its own, with its own key, and the model and
+ * switches said of it: the one in use is the one that made pictures, and it does not change them, so nothing is
+ * sent to a server it was not set up for and nothing is lost. A setup that only edited is kept by its editing
+ * address becoming the provider's, with the key given for it: the old form allowed that setup, and dropping it
+ * would silently break editing. Anything the old form kept is worth keeping — a key, a model, a size, a list of
+ * models — with no address yet or none at all; a provider with no address is not in use until one is given it. A
+ * key given for editing never crosses to another origin: it was given for the address it stands beside, and sending
+ * it to a different endpoint would send it where it was never meant to go.
  */
 function migrateFlat(raw: Record<string, unknown>): StoredImageState {
   const id = newProviderId();
@@ -203,27 +212,42 @@ function migrateFlat(raw: Record<string, unknown>): StoredImageState {
     hiddenModels.length > 0;
   const makingKey = text(raw.apiKey);
   const editKey = text(raw.editApiKey);
+  // The editing address on another server than the one making pictures: two endpoints, each with what was said of it.
+  const apart = baseUrl !== "" && editUrl !== "" && originOf(editUrl) !== originOf(baseUrl);
   // The key given for editing stands in for the making key only where the provider ends up asking of the address it
   // was given for — the same origin. An empty editing address was the making address all along (the old form read
   // an empty one as the generation server), so the key given for it stands in too.
   const editKeyFits = editUrl === "" ? address !== "" : originOf(editUrl) !== "" && originOf(editUrl) === originOf(address);
-  // "Takes several pictures" and "stable-diffusion.cpp" were said of the server edits went to. When that was a
-  // different origin than the one the provider now asks, the old form took them off when edits moved to another
-  // server, so the migration does too — they are not assumed of the new one.
-  const editMoved = baseUrl !== "" && editUrl !== "" && originOf(editUrl) !== originOf(baseUrl);
+  // "Takes several pictures" was said of the server edits went to, and stable-diffusion.cpp of the add-on as a
+  // whole: where the two addresses were one server, the provider keeps both; where they were two, each endpoint
+  // keeps what was said of it.
   const provider: ImageProvider = {
     id,
     name: "",
     baseUrl: address,
     apiKey: baseUrl ? makingKey || (editKeyFits ? editKey : "") : editKey || makingKey,
     generate: { enabled: raw.enabled === true, model: text(raw.model), size: validSize(raw.size) },
-    edit: { enabled: raw.editEnabled === true, model: text(raw.editModel), multiple: raw.editMultiple === true && !editMoved, maxSize: validMaxSize(raw.editMaxSize) },
-    sdExtras: raw.sdExtras === true && !editMoved,
+    edit: { enabled: raw.editEnabled === true && !apart, model: apart ? "" : text(raw.editModel), multiple: raw.editMultiple === true && !apart, maxSize: apart ? "" : validMaxSize(raw.editMaxSize) },
+    sdExtras: raw.sdExtras === true,
     models,
     hiddenModels,
   };
+  // The editing endpoint of its own: its address and its key, and what was said of it. It makes nothing, and the
+  // one in use changes nothing, so edits go to it (see editProvider) until the person says otherwise.
+  const editing: ImageProvider = {
+    id: newProviderId(),
+    name: "",
+    baseUrl: editUrl,
+    apiKey: editKey,
+    generate: { enabled: false, model: "", size: "" },
+    edit: { enabled: raw.editEnabled === true, model: text(raw.editModel), multiple: raw.editMultiple === true, maxSize: validMaxSize(raw.editMaxSize) },
+    sdExtras: raw.sdExtras === true,
+    models,
+    hiddenModels,
+  };
+  const providers = hasSomething ? (apart ? [provider, editing] : [provider]) : [];
   return {
-    providers: hasSomething ? [provider] : [],
+    providers,
     activeId: hasSomething && provider.baseUrl ? id : null,
     timeoutSeconds: validTimeout(raw.timeoutSeconds) ? raw.timeoutSeconds : TIMEOUT_SECONDS.default,
   };
@@ -258,41 +282,57 @@ function saveState(state: StoredImageState): void {
 }
 
 /**
- * The settings the Media page and the agent's tools work with: the active provider's, in the flat shape they have
- * always used. Editing is a capability of the provider, so the edit's address and key are the provider's own. With no
- * provider, or none active, this is an empty config and nothing is ready.
+ * The endpoint edits go to: the one in use where it changes pictures, else the first one set up that does. A provider
+ * changes pictures on its own address, and the one in use is the one asked for making pictures, so where it cannot
+ * change them another one set up for it is asked — as a setup saved before there were providers had an editing
+ * endpoint of its own.
+ */
+function editProvider(state: StoredImageState): ImageProvider | null {
+  const changes = (p: ImageProvider) => p.edit.enabled && p.baseUrl !== "";
+  const active = state.providers.find((p) => p.id === state.activeId);
+  return active && changes(active) ? active : (state.providers.find(changes) ?? null);
+}
+
+/**
+ * The settings the Media page and the agent's tools work with: the active provider's for making pictures, and the
+ * one edits go to for changing them, in the flat shape they have always used. With no provider, or none active, this
+ * is an empty config and nothing is ready.
  */
 export function imageGenerationConfig(): ImageGenerationConfig {
   const state = savedState();
   const active = state.providers.find((p) => p.id === state.activeId);
   if (!active) {
-    return { enabled: false, baseUrl: "", model: "", size: "", apiKey: "", editEnabled: false, editBaseUrl: "", editModel: "", editApiKey: "", editMultiple: false, editMaxSize: "", timeoutSeconds: state.timeoutSeconds, sdExtras: false, models: [], hiddenModels: [] };
+    return { enabled: false, baseUrl: "", model: "", size: "", apiKey: "", editEnabled: false, editBaseUrl: "", editModel: "", editApiKey: "", editMultiple: false, editMaxSize: "", timeoutSeconds: state.timeoutSeconds, sdExtras: false, editSdExtras: false, models: [], hiddenModels: [], editModels: [], editHiddenModels: [] };
   }
+  // Where nothing changes pictures, the one in use's editing settings are still told: switched off, and there to be switched on.
+  const editing = editProvider(state) ?? active;
   return {
     enabled: active.generate.enabled,
     baseUrl: active.baseUrl,
     model: active.generate.model,
     size: active.generate.size,
     apiKey: active.apiKey,
-    editEnabled: active.edit.enabled,
-    editBaseUrl: active.baseUrl,
-    editModel: active.edit.model,
-    editApiKey: active.apiKey,
-    editMultiple: active.edit.multiple,
-    editMaxSize: active.edit.maxSize,
+    editEnabled: editing.edit.enabled,
+    editBaseUrl: editing.baseUrl,
+    editModel: editing.edit.model,
+    editApiKey: editing.apiKey,
+    editMultiple: editing.edit.multiple,
+    editMaxSize: editing.edit.maxSize,
     timeoutSeconds: state.timeoutSeconds,
     sdExtras: active.sdExtras,
+    editSdExtras: editing.sdExtras,
     models: active.models,
     hiddenModels: active.hiddenModels,
+    editModels: editing.models,
+    editHiddenModels: editing.hiddenModels,
   };
 }
 
 /** On, and told where to ask: only then is there a tool, so there is no tool that always fails. */
 export const imageGenerationReady = (config: ImageGenerationConfig = imageGenerationConfig()): boolean => config.enabled && config.baseUrl !== "";
 
-/** Editing is on and has an address to ask, its own or the one of generation: only then is there an edit tool. */
-export const imageEditingReady = (config: ImageGenerationConfig = imageGenerationConfig()): boolean =>
-  config.editEnabled && (config.editBaseUrl || config.baseUrl) !== "";
+/** An endpoint that changes pictures, with an address to ask: only then is there an edit tool. */
+export const imageEditingReady = (config: ImageGenerationConfig = imageGenerationConfig()): boolean => config.editEnabled && config.editBaseUrl !== "";
 
 /**
  * Editing is ready and its endpoint takes several pictures: the shape of the
@@ -316,12 +356,11 @@ export interface ImageEditingTarget {
 }
 
 /**
- * Where an edit goes: the active provider's own address, with its key. A provider edits on the address that makes
- * pictures, so there is no second address to weigh a key against.
+ * Where an edit goes: the endpoint that changes pictures, with that endpoint's own key — which is the one in use
+ * where it changes pictures, and another one set up for it where it does not (see editProvider).
  */
 export function imageEditingTarget(config: ImageGenerationConfig = imageGenerationConfig()): ImageEditingTarget {
-  const baseUrl = config.editBaseUrl || config.baseUrl;
-  return { baseUrl, model: config.editModel, apiKey: config.editApiKey || config.apiKey, multiple: config.editMultiple, maxSize: config.editMaxSize, timeoutSeconds: config.timeoutSeconds, sdExtras: config.sdExtras };
+  return { baseUrl: config.editBaseUrl, model: config.editModel, apiKey: config.editApiKey, multiple: config.editMultiple, maxSize: config.editMaxSize, timeoutSeconds: config.timeoutSeconds, sdExtras: config.editSdExtras };
 }
 
 /** A provider as the page is told it: never a key itself, only whether one is set. */
@@ -340,8 +379,8 @@ export interface ImageProviderView {
 const providerView = (p: ImageProvider): ImageProviderView => ({ id: p.id, name: p.name, baseUrl: p.baseUrl, keySet: p.apiKey !== "", generate: { ...p.generate }, edit: { ...p.edit }, sdExtras: p.sdExtras, models: p.models, hiddenModels: p.hiddenModels });
 
 /**
- * What the page is told of the settings: the providers to manage, which one is active, and the active provider's
- * settings in the flat shape the Media page has always read. Never a key itself.
+ * What the page is told of the settings: the providers to manage, which one is active, which one edits go to, and
+ * the settings of both in the flat shape the Media page has always read. Never a key itself.
  */
 export function imageGenerationState() {
   const state = savedState();
@@ -350,11 +389,12 @@ export function imageGenerationState() {
   return {
     ...rest,
     keySet: apiKey !== "",
-    editKeySet: apiKey !== "",
+    editKeySet: editApiKey !== "",
     ready: imageGenerationReady(config),
     editReady: imageEditingReady(config),
     providers: state.providers.map(providerView),
     activeId: state.activeId,
+    editId: editProvider(state)?.id ?? null,
   };
 }
 
@@ -549,6 +589,12 @@ export function setImageTimeout(seconds: number | null): void {
 /** A provider's address and key, for asking its endpoint about its models; null when there is no such provider. */
 export function imageProviderTarget(id: string): { baseUrl: string; apiKey: string } | null {
   const provider = savedState().providers.find((p) => p.id === id);
+  return provider ? { baseUrl: provider.baseUrl, apiKey: provider.apiKey } : null;
+}
+
+/** The address and key of the endpoint edits go to, for asking it about its models; null when none changes pictures. */
+export function imageEditTarget(): { baseUrl: string; apiKey: string } | null {
+  const provider = editProvider(savedState());
   return provider ? { baseUrl: provider.baseUrl, apiKey: provider.apiKey } : null;
 }
 

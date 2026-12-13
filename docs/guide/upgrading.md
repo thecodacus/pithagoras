@@ -1573,20 +1573,20 @@ sign in again. A portal run from a checkout needs Node 22.19 or later.
 ## Image endpoints are set up one by one
 
 Media's **Image model** settings hold several image endpoints, each with its own name, address, key and switches
-(**Make pictures**, **Change pictures**); the one **in use** is the one the [Media page](/guide/media) and the agent's
-tools ask. The settings saved before this — one endpoint for making pictures, with an editing address and key of its
-own — become one endpoint:
+(**Make pictures**, **Change pictures**). The one **in use** is the one the [Media page](/guide/media) and the agent's
+tools ask for making pictures, and for changing pictures where it changes them; otherwise the first endpoint set up
+that changes pictures does. The settings saved before this — one endpoint for making pictures, with an editing
+address and key of its own — become the endpoints they were:
 
-- The address is the one pictures were made at, or the editing address for a setup that only edited.
-- **Make pictures** and **Change pictures** keep the switches they had, with their models, the picture size and the
-  maximum picture size; the models added by name stay.
-- Where the editing address was the same server as generation, or empty, edits keep going to that server, with the key
-  for making pictures where there is one and the editing key otherwise. Where the editing address was **another
-  server**, edits now go to the server that makes pictures: the editing key is not carried over, and **Several
-  pictures per edit** and **Stable Diffusion extra settings** are off, as they were said of the other server. Set that
-  server up as an endpoint of its own with **Add image endpoint** and switch to it with **Use this endpoint** to edit
-  there again.
-- The time limit stays.
+- The address pictures were made at becomes the endpoint in use, with its key, its switch, its model and the picture
+  size. A setup that only edited is kept by its editing address becoming that endpoint.
+- Where the editing address was the same server, or empty, that is one endpoint with both switches, the editing key
+  standing in where no key for making pictures was given.
+- Where the editing address was **another server**, it becomes an endpoint of its own, with its key, its switch and
+  its model, **Several pictures per edit** and **Stable Diffusion extra settings** as they were said of it. Pictures
+  are made by the one in use and changed by that one, as before; **Use this endpoint** on either changes which
+  endpoint makes them.
+- The models added by name stay, and the time limit stays.
 
 A model is picked from a menu of the models the endpoint lists; the one that was typed stays chosen until you pick
 another.

@@ -71,8 +71,12 @@ const svg = (id: string, w = 800, h = 600) => {
 const feature = (over: Record<string, unknown> = {}) => {
   const f = {
     enabled: true, baseUrl: 'https://images.example.com/v1', model: 'image-model', size: '1024x1024', keySet: true,
-    editEnabled: true, editBaseUrl: '', editModel: '', editMultiple: false, timeoutSeconds: 300, editKeySet: false, editReady: true, sdExtras: false, models: [], hiddenModels: [], ...over,
+    editEnabled: true, editBaseUrl: '', editModel: '', editMultiple: false, editMaxSize: '', timeoutSeconds: 300, editKeySet: false, editReady: true, sdExtras: false, editSdExtras: false, models: [], hiddenModels: [], editModels: [], editHiddenModels: [], editId: null, ...over,
   };
+  // One endpoint makes and changes the pictures here, as the portal tells of it: what it says of its Stable Diffusion settings and of its model lists is said of both.
+  if (!('editSdExtras' in over)) f.editSdExtras = f.sdExtras;
+  if (!('editModels' in over)) f.editModels = f.models;
+  if (!('editHiddenModels' in over)) f.editHiddenModels = f.hiddenModels;
   // The portal says whether pictures can be made, as it says whether they can be changed.
   return { ready: f.enabled && f.baseUrl !== '', ...f };
 };

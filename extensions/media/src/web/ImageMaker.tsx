@@ -166,11 +166,12 @@ export function ImageMaker({
   const generating = features.ready;
   const changing = features.editReady;
 
-  // The models the endpoint lists, for the model menu: asked of the endpoint the request goes to, the editing one
-  // when there are references (a new picture with them is made there). What it says is kept as it is; when it cannot
+  // The models the endpoint lists, for the model menu: asked of the endpoint the request goes to, the one that
+  // changes pictures for an edit and for a new picture with references. What it says is kept as it is; when it cannot
   // be asked, the menu falls back to the endpoint's own and the model kept.
   const [models, setModels] = useState<string[]>([]);
   const hasReferences = references.length > 0;
+  const toEdit = editing || hasReferences;
   useEffect(() => {
     if (!(editing ? changing : generating)) return;
     // The list belongs to the endpoint it was asked of: while the new endpoint's is on its way, the menu offers the
@@ -178,7 +179,7 @@ export function ImageMaker({
     setModels([]);
     let live = true;
     api
-      .imageModels(editing || hasReferences ? "edit" : "generate")
+      .imageModels(toEdit ? "edit" : "generate")
       .then(
         ({ models }) => {
           if (live) setModels(models);
@@ -190,10 +191,13 @@ export function ImageMaker({
     return () => {
       live = false;
     };
-  }, [editing, hasReferences, changing, generating, features.baseUrl, features.editBaseUrl]);
+  }, [editing, toEdit, changing, generating, features.baseUrl, features.editBaseUrl]);
   // What the menu offers: the endpoint's list without the hidden ones, and the models added by name in the settings,
-  // which are kept past the endpoint's list — so they are offered even when the endpoint cannot be asked.
-  const offered = [...models.filter((model) => !features.hiddenModels.includes(model)), ...features.models.filter((model) => !models.includes(model))];
+  // which are kept past the endpoint's list — so they are offered even when the endpoint cannot be asked. Both lists
+  // are the ones of the endpoint the request goes to.
+  const hidden = toEdit ? features.editHiddenModels : features.hiddenModels;
+  const added = toEdit ? features.editModels : features.models;
+  const offered = [...models.filter((model) => !hidden.includes(model)), ...added.filter((model) => !models.includes(model))];
   // The references are open in Generate: the row of pictures is theirs then, as it is the change's in Edit.
   const referring = !editing && generating && referencesOpen;
   const list = editing ? sources : references;
@@ -223,8 +227,8 @@ export function ImageMaker({
 
   // Another picture to change is another picture to paint on.
   const first = sources[0]?.id;
-  // What only stable-diffusion.cpp reads: where the add-on says the endpoint is one, and never otherwise, whatever the fields hold.
-  const sd = features.sdExtras;
+  // What only stable-diffusion.cpp reads: where the add-on says the endpoint the request goes to is one, and never otherwise, whatever the fields hold.
+  const sd = toEdit ? features.editSdExtras : features.sdExtras;
   const fromNoise = editing && sd && fields.fromNoise;
   // A mask belongs to the picture that is built on, and from noise there is none.
   useEffect(() => setMasking(false), [first, mode, fromNoise]);

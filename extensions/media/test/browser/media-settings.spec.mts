@@ -10,12 +10,15 @@ test.use({ installed: ['extensions/media'] });
  */
 async function portal(page: Page, { providers = [] as any[], activeId = null as string | null } = {}) {
   const active = providers.find((p: any) => p.id === activeId);
+  const changes = (p: any) => !!p?.edit.enabled && p.baseUrl !== '';
+  // The endpoint edits go to, as the server picks it: the one in use where it changes pictures, else the first that does.
+  const editing = changes(active) ? active : (providers.find(changes) ?? active);
   const images = {
     enabled: !!active?.generate.enabled, baseUrl: active?.baseUrl ?? '', model: active?.generate.model ?? '', size: active?.generate.size ?? '', keySet: active?.keySet ?? false,
-    editEnabled: !!active?.edit.enabled, editBaseUrl: active?.baseUrl ?? '', editModel: active?.edit.model ?? '', editMultiple: !!active?.edit.multiple, editMaxSize: active?.edit.maxSize ?? '', editKeySet: active?.keySet ?? false,
-    timeoutSeconds: 300, sdExtras: active?.sdExtras ?? false, models: active?.models ?? [], hiddenModels: active?.hiddenModels ?? [],
-    ready: !!active?.generate.enabled && active.baseUrl !== '', editReady: !!active?.edit.enabled && active.baseUrl !== '',
-    providers, activeId,
+    editEnabled: !!editing?.edit.enabled, editBaseUrl: editing?.baseUrl ?? '', editModel: editing?.edit.model ?? '', editMultiple: !!editing?.edit.multiple, editMaxSize: editing?.edit.maxSize ?? '', editKeySet: editing?.keySet ?? false,
+    timeoutSeconds: 300, sdExtras: active?.sdExtras ?? false, editSdExtras: editing?.sdExtras ?? false, models: active?.models ?? [], hiddenModels: active?.hiddenModels ?? [], editModels: editing?.models ?? [], editHiddenModels: editing?.hiddenModels ?? [],
+    ready: !!active?.generate.enabled && active.baseUrl !== '', editReady: changes(editing),
+    providers, activeId, editId: changes(editing) ? editing.id : null,
   };
   const videos = { enabled: false, backend: 'sdcpp', backends: [{ id: 'sdcpp', label: 'stable-diffusion.cpp' }], baseUrl: '', model: '', size: '', frames: null, fps: null, keySet: false, timeoutSeconds: 1800, storageLimitMb: 0, ready: false };
   await mockPortal(page, async ({ path: p, method }) => {

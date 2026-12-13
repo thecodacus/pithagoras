@@ -128,8 +128,8 @@ arrows, drag and **×**: the description names them by their place ("the first p
 in this order.
 
 The OpenAI image format has no route that takes pictures to make a new one, only `images/edits`, so a picture with
-references is asked of the endpoint in use, as an edit is: it needs [changing pictures](/guide/features#editing-a-picture) switched on
-there (the row says so, with a link to the setting, where it is not), and more than one reference needs **Several pictures
+references is asked of the endpoint that changes pictures, as an edit is: it needs [changing pictures](/guide/features#editing-a-picture) switched on
+for one of them (the row says so, with a link to the setting, where it is not), and more than one reference needs **Several pictures
 per edit**, like an edit (with it off, a reference you add takes the place of the one there is). It is still a **new
 picture**: in the gallery it is *Made from a description*, kept under a name of its own, never tied to a reference as
 an edit is to its original, and **Details** lists how many reference pictures it was made with. The request is the
@@ -193,7 +193,7 @@ It needs [editing](/guide/features#editing-a-picture) switched on. Where it is n
 **Edit it** are still there: they lead to the form, which says that image editing is switched
 off or has no address, and links to the setting. With editing on and generation off, **Run
 again** is there for a change only, since making a picture from a description needs generation.
-An edit goes to the endpoint in use, with the model set for changing pictures, and has the settings of
+An edit goes to the endpoint set up to change pictures, with the model set for it, and has the settings of
 [the form](#making-a-picture) too: the model, a size, how many (one change each), and the file format
 and compression. It needs the **Stable Diffusion** settings, under **Advanced**, for the strength and for starting from
 noise (below).
@@ -209,7 +209,7 @@ noise (below).
   shows, which stays open, so that you can look at one picture after the other and take in the ones you
   want. The picture in the form's row opens the viewer too. Pictures a job is still making cannot be
   chosen until they are in the gallery.
-- **Several pictures.** Where the endpoint in use is [said to take several](/guide/features#several-pictures)
+- **Several pictures.** Where the endpoint that changes pictures is [said to take several](/guide/features#several-pictures)
   (**Several pictures per edit**, off until you switch it on), the form takes up to eight
   pictures, in the order the request sends them. This also combines pictures into a new one, starting
   from the first; for a new picture of the same character, object or style, use

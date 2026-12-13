@@ -132,8 +132,10 @@ typed in it and not saved stays open, and the search of Settings opens the secti
 switch **Make pictures** (with the model and the picture size), the switch **Change pictures** (with the editing model,
 the maximum picture size of an edit and **Several pictures per edit**) and **Stable Diffusion extra settings**. The
 endpoint in use is marked **In use**; **Add image endpoint** sets another one up, **Use this endpoint** makes one the
-one in use, and the **Time limit** at the end is for all of them. See
-[Opt-in features](/guide/features#image-generation). The two switches decide, for the endpoint in use, what the
+one in use, and the **Time limit** at the end is for all of them. Where another endpoint than the one in use changes the
+pictures, the section says which makes and which changes. See
+[Opt-in features](/guide/features#image-generation). The switches of the endpoint in use decide whether pictures are
+made, and those of the endpoint that changes pictures whether they are changed: what the
 [Media page](/guide/media) can do and whether the tools exist. Whether a chat's agent gets the tools,
 `show_image`, `generate_image` and `edit_image`, is set only in the Tools list, where they are together in Media's group, `pithagoras-media`, with the video tools. **Stable Diffusion extra settings** (off by default) is
 for an endpoint that is a stable-diffusion.cpp server: it lets the Media page offer and send the settings only that server

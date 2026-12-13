@@ -1,6 +1,6 @@
 import type { Router } from "express";
 import { portal } from "../host";
-import { ImageGenerationError, addImageProvider, imageEditingMultiple, imageEditingReady, imageGenerationConfig, imageGenerationReady, imageGenerationState, imageProviderTarget, originOf, parseBase, parseProviderPatch, removeImageProvider, setActiveImageProvider, setImageTimeout, updateImageProvider } from "../image-generation";
+import { ImageGenerationError, addImageProvider, imageEditTarget, imageEditingMultiple, imageEditingReady, imageGenerationConfig, imageGenerationReady, imageGenerationState, imageProviderTarget, originOf, parseBase, parseProviderPatch, removeImageProvider, setActiveImageProvider, setImageTimeout, updateImageProvider } from "../image-generation";
 import { listModels } from "../image-models";
 import { VideoGenerationError, parseVideoGenerationPatch, saveVideoGeneration, videoGenerationReady, videoGenerationState } from "../video-generation";
 
@@ -48,15 +48,18 @@ export function settingsRoutes(router: Router): void {
   });
 
   /**
-   * The models an image provider lists, for the model menus: `providerId` the provider to ask, or the active one when
-   * it is left out, and `baseUrl` an address that is typed but not saved yet. The key goes only to the address it was
+   * The models an image provider lists, for the model menus: `providerId` the provider to ask, or the one the kind
+   * of request goes to when it is left out — the active one for `generate`, the one edits go to for `edit` — and
+   * `baseUrl` an address that is typed but not saved yet. The key goes only to the address it was
    * given for, as everywhere else: an address asked that is not the provider's own origin gets none.
    */
   router.get("/settings/images/models", async (req, res) => {
     const providerId = typeof req.query.providerId === "string" ? req.query.providerId : "";
     const asked = typeof req.query.baseUrl === "string" ? req.query.baseUrl.trim() : "";
-    const provider = providerId ? imageProviderTarget(providerId) : null;
+    const kind = req.query.kind === "edit" ? "edit" : "generate";
+    const provider = providerId ? imageProviderTarget(providerId) : kind === "edit" ? imageEditTarget() : null;
     if (providerId && !provider) return res.status(404).json({ error: "That image endpoint is not set up" });
+    if (!providerId && kind === "edit" && !provider) return res.status(400).json({ error: "No image endpoint is set up to change pictures" });
     const saved = provider ?? (() => { const c = imageGenerationConfig(); return { baseUrl: c.baseUrl, apiKey: c.apiKey }; })();
     let base = saved.baseUrl;
     let key = saved.apiKey;

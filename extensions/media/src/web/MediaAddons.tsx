@@ -68,14 +68,6 @@ const timeoutOk = (typed: string, limits: { min: number; max: number } = TIMEOUT
 /** What the server takes as a maximum size: empty is none. */
 const maxSizeOk = (typed: string) => typed.trim() === "" || MAX_SIZE.test(typed.trim());
 
-const originOf = (address: string): string => {
-  try {
-    return new URL(address).origin;
-  } catch {
-    return "";
-  }
-};
-
 /** The host of an address, for a summary: what a person knows a server by. */
 const hostOf = (address: string): string => {
   try {
@@ -195,6 +187,9 @@ export function ImagesAddon({ onError }: { onError: (e: string) => void }) {
   if (!images) return <ModelPending title={t("Image model")} failed={failed} onRetry={retry} />;
 
   const active = images.providers.find((p) => p.id === images.activeId);
+  // The endpoint edits go to when it is not the one in use: it changes the pictures, the one in use makes them.
+  const editsElsewhere = active && images.editId && images.editId !== images.activeId ? images.providers.find((p) => p.id === images.editId) : undefined;
+  const endpointName = (p: ImageProviderView | undefined) => (p ? p.name || hostOf(p.baseUrl) || t("The image endpoint") : "");
   // The copy of a provider's settings before they are saved: the one being edited, else the provider's own.
   const draftFor = (p: ImageProviderView): ProviderDraft =>
     draft && draft.id === p.id
@@ -339,6 +334,11 @@ export function ImagesAddon({ onError }: { onError: (e: string) => void }) {
     >
       {images.providers.length === 0 && (
         <p className="text-sm text-fg-subtle">{t("No image endpoint is set up. Add one to make and change pictures.")}</p>
+      )}
+      {editsElsewhere && (
+        <p className="mb-3 text-sm text-fg-subtle">
+          {tx("Pictures are made by {maker} and changed by {editor}.", { maker: endpointName(active), editor: endpointName(editsElsewhere) })}
+        </p>
       )}
       {images.providers.map((p) => {
         const form = draftFor(p);

@@ -32,25 +32,28 @@ async function portal(page: Page, { listed = [] as string[], waiting = 1 } = {})
   const ready = (p?: Provider) => !!p?.generate.enabled && p.baseUrl !== '';
   const editReady = (p?: Provider) => !!p?.edit.enabled && p.baseUrl !== '';
   const multiple = (p?: Provider) => editReady(p) && !!p?.edit.multiple;
+  /** The endpoint edits go to, as the server's editProvider picks it: the one in use where it changes pictures, else the first that does. */
+  const editing = () => (editReady(active()) ? active() : providers.find(editReady));
   /** The tools' availability, to say whether a change reloads the chats, as the server's withImageReload does. */
-  const tools = () => [ready(active()), editReady(active()), multiple(active())];
+  const tools = () => [ready(active()), editReady(editing()), multiple(editing())];
 
-  /** The flat copy of the active provider, as the page is told it: the active one's settings, and the list beside. */
+  /** The flat copy of the active provider and of the one edits go to, as the page is told it, and the list beside. */
   const feature = () => {
     const a = active();
+    const e = editing() ?? a;
     const base = {
       enabled: false, baseUrl: '', model: '', size: '', keySet: false,
       editEnabled: false, editBaseUrl: '', editModel: '', editMultiple: false, editMaxSize: '', editKeySet: false,
-      timeoutSeconds, sdExtras: false, models: [], hiddenModels: [], ready: false, editReady: false,
-      providers, activeId,
+      timeoutSeconds, sdExtras: false, editSdExtras: false, models: [], hiddenModels: [], editModels: [], editHiddenModels: [], ready: false, editReady: false,
+      providers, activeId, editId: editing()?.id ?? null,
     };
-    if (!a) return base;
+    if (!a || !e) return base;
     return {
       ...base,
       enabled: a.generate.enabled, baseUrl: a.baseUrl, model: a.generate.model, size: a.generate.size, keySet: a.keySet,
-      editEnabled: a.edit.enabled, editBaseUrl: a.baseUrl, editModel: a.edit.model, editMultiple: a.edit.multiple,
-      editMaxSize: a.edit.maxSize, editKeySet: a.keySet, sdExtras: a.sdExtras, models: a.models, hiddenModels: a.hiddenModels,
-      ready: ready(a), editReady: editReady(a),
+      editEnabled: e.edit.enabled, editBaseUrl: e.baseUrl, editModel: e.edit.model, editMultiple: e.edit.multiple,
+      editMaxSize: e.edit.maxSize, editKeySet: e.keySet, sdExtras: a.sdExtras, editSdExtras: e.sdExtras, models: a.models, hiddenModels: a.hiddenModels, editModels: e.models, editHiddenModels: e.hiddenModels,
+      ready: ready(a), editReady: editReady(editing()),
     };
   };
 
@@ -81,7 +84,7 @@ async function portal(page: Page, { listed = [] as string[], waiting = 1 } = {})
     // Settings lists the extension as the portal has it installed.
     if (p === '/api/extensions') return { settingsPath: '/a/settings.json', extensions: [{ spec: 'extensions/media', name: 'pithagoras-media', version: '0.1.0', settings: [] }] };
     // As the server half says it: pictures can be made or changed.
-    if (p === '/api/x/pithagoras-media/state') return { images: { enabled: ready(active()) || editReady(active()) }, videos: { enabled: false } };
+    if (p === '/api/x/pithagoras-media/state') return { images: { enabled: ready(active()) || editReady(editing()) }, videos: { enabled: false } };
     // The page has the video model beside the image model: here it is not set up.
     if (p === '/api/x/pithagoras-media/settings/videos' && method === 'GET') return { videos: { enabled: false, backend: 'sdcpp', backends: [{ id: 'sdcpp', label: 'stable-diffusion.cpp' }], baseUrl: '', model: '', size: '', frames: null, fps: null, keySet: false, timeoutSeconds: 1800, storageLimitMb: 0, ready: false } };
     if (p === '/api/x/pithagoras-media/settings/images' && method === 'GET') return { images: feature() };
@@ -213,6 +216,34 @@ test('a provider is added with its key sent once, the switch turns making on, an
   await group.getByRole('button', { name: 'Remove the saved key' }).click();
   await expect(group.getByLabel('API key')).toHaveAttribute('placeholder', 'none needed for a local server');
   expect(sent.at(-1)!.body).toEqual({ apiKey: '' });
+});
+
+test('where the endpoint in use only makes pictures, the section says which endpoint changes them', async ({ page }) => {
+  await portal(page);
+  await page.goto('/settings/x/pithagoras-media');
+  const panel = imagePanel(page);
+  await panel.getByRole('button', { name: 'Add image endpoint' }).click();
+  const maker = await openProvider(panel);
+  await maker.getByLabel('Name').fill('Maker');
+  await maker.getByLabel('API address').fill('https://make.example.com/v1');
+  await maker.getByRole('button', { name: 'Save', exact: true }).click();
+  await maker.getByRole('switch', { name: 'Make pictures', exact: true }).click();
+  await expect(panel.getByText('Pictures are made by')).toHaveCount(0);
+
+  await panel.getByRole('button', { name: 'Add image endpoint' }).click();
+  const editor = await openProvider(panel, 1);
+  await editor.getByLabel('Name').fill('Editor');
+  await editor.getByLabel('API address').fill('https://edit.example.com/v1');
+  await editor.getByRole('button', { name: 'Save', exact: true }).click();
+  // Saving an endpoint that is not the one in use closes its group, as it is not the one that opens by itself.
+  await expect(editor.getByRole('button', { name: 'Save', exact: true })).toBeHidden();
+  const saved = await openProvider(panel, 1);
+  await saved.getByRole('switch', { name: 'Change pictures', exact: true }).click();
+  await expect(panel.getByText('Pictures are made by Maker and changed by Editor.')).toBeVisible();
+
+  // The one in use changes pictures itself: edits go to it, and nothing is said.
+  await maker.getByRole('switch', { name: 'Change pictures', exact: true }).click();
+  await expect(panel.getByText('Pictures are made by')).toHaveCount(0);
 });
 
 test('the Media page is in the sidebar while image generation is on, and the switch moves it at once', async ({ page }) => {

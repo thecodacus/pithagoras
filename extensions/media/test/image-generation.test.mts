@@ -74,11 +74,11 @@ function parts(seen: Seen): Record<string, { filename?: string; type?: string; b
 const json = (res: ServerResponse, body: unknown, status = 200) => res.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(body));
 const b64 = (bytes: Buffer) => bytes.toString("base64");
 const config = (baseUrl: string, more: Partial<ReturnType<typeof gen.imageGenerationConfig>> = {}) => ({
-  enabled: true, baseUrl, model: "image-model", size: "", apiKey: KEY, editEnabled: false, editBaseUrl: "", editModel: "", editApiKey: "", editMultiple: false, editMaxSize: "", timeoutSeconds: 300, sdExtras: false, models: [], hiddenModels: [], ...more,
+  enabled: true, baseUrl, model: "image-model", size: "", apiKey: KEY, editEnabled: false, editBaseUrl: "", editModel: "", editApiKey: "", editMultiple: false, editMaxSize: "", timeoutSeconds: 300, sdExtras: false, editSdExtras: false, models: [], hiddenModels: [], editModels: [], editHiddenModels: [], ...more,
 });
 /** What the page is told of a fresh install, with `more` changed. */
 const fresh = (more: Record<string, unknown> = {}) => ({
-  enabled: false, baseUrl: "", model: "", size: "", keySet: false, editEnabled: false, editBaseUrl: "", editModel: "", editMultiple: false, editMaxSize: "", timeoutSeconds: 300, sdExtras: false, editKeySet: false, ready: false, editReady: false, models: [], hiddenModels: [], providers: [], activeId: null, ...more,
+  enabled: false, baseUrl: "", model: "", size: "", keySet: false, editEnabled: false, editBaseUrl: "", editModel: "", editMultiple: false, editMaxSize: "", timeoutSeconds: 300, sdExtras: false, editSdExtras: false, editKeySet: false, ready: false, editReady: false, models: [], hiddenModels: [], editModels: [], editHiddenModels: [], providers: [], activeId: null, editId: null, ...more,
 });
 
 /** What is stored, as the tests left it. */
@@ -193,24 +193,31 @@ test("a setup saved before there were providers keeps what it had, and a key giv
     assert.equal(state.activeId, null, "with no address to ask, nothing is in use");
     assert.equal(gen.imageGenerationState().activeId, null);
 
-    // Both addresses: the provider is the one that made pictures, and the trade the move says is that edits go there.
+    // Both addresses, on two servers: each becomes a provider of its own. The one in use is the one that made
+    // pictures, and it does not change them, so edits go to the other one with the key given for it.
     putSetting("image_generation", JSON.stringify({ baseUrl: "https://make.example.com/v1", apiKey: "make-key", enabled: true, editEnabled: true, editBaseUrl: "https://edit.example.com/v1", editApiKey: "edit-key" }));
     state = gen.imageGenerationState();
-    assert.equal(state.providers.length, 1);
+    assert.equal(state.providers.length, 2, "the editing server is kept as an endpoint of its own");
     assert.equal(state.baseUrl, "https://make.example.com/v1");
-    assert.equal(state.activeId, state.providers[0].id);
+    assert.equal(state.activeId, state.providers[0].id, "the one in use is the one that made pictures");
     assert.equal(state.ready, true);
-    assert.equal(state.editBaseUrl, "https://make.example.com/v1", "edits go to the provider's address");
+    assert.equal(state.providers[0].edit.enabled, false, "which does not change pictures");
+    assert.equal(state.editId, state.providers[1].id);
+    assert.equal(state.editBaseUrl, "https://edit.example.com/v1", "edits go to the server they went to before");
+    assert.equal(state.editReady, true);
+    assert.equal(state.keySet, true);
+    assert.equal(state.editKeySet, true, "each endpoint keeps its own key");
 
     // Both addresses, the making one without a key of its own: the key given for editing was given for the
     // editing endpoint, and it does not cross to the making one — making goes on without a key, as it was saved.
     putSetting("image_generation", JSON.stringify({ baseUrl: "https://make.example.com/v1", apiKey: "", enabled: true, editEnabled: true, editBaseUrl: "https://edit.example.com/v1", editApiKey: "edit-key" }));
     state = gen.imageGenerationState();
-    assert.equal(state.providers.length, 1);
+    assert.equal(state.providers.length, 2);
     assert.equal(state.baseUrl, "https://make.example.com/v1");
     assert.equal(state.activeId, state.providers[0].id);
     assert.equal(state.keySet, false, "the edit's key is not sent to the making endpoint");
     assert.equal(gen.imageGenerationConfig().apiKey, "", "what a picture is asked with holds no other endpoint's key");
+    assert.equal(gen.imageEditingTarget().apiKey, "edit-key", "and an edit is asked with the key given for its own endpoint");
 
     // The same origin, though: the key was given for this endpoint, so it stands in for the making key.
     putSetting("image_generation", JSON.stringify({ baseUrl: "https://shared.example.com/v1", apiKey: "", enabled: true, editBaseUrl: "https://shared.example.com/edits", editApiKey: "shared-key" }));
@@ -231,7 +238,7 @@ test("a setup saved before there were providers keeps what it had, and a key giv
   }
 });
 
-test("a setup saved before there were providers keeps the key and the switches said of the editing endpoint where edits stay on that server", () => {
+test("a setup saved before there were providers keeps the key and the switches said of the editing endpoint", () => {
   const was = getSetting("image_generation");
   try {
     // An empty editing address was the generation server all along, so the key given for editing was given for it,
@@ -243,13 +250,59 @@ test("a setup saved before there were providers keeps the key and the switches s
     assert.equal(state.editMultiple, true, "the switch was said of this server and stays");
     assert.equal(state.sdExtras, true, "the switch was said of this server and stays");
 
-    // The editing address on another origin: edits now go to the making server, which the switches were never said
-    // of — the old form took them off when edits moved to another server, so the migration does too.
+    // The editing address on another origin: it is an endpoint of its own, with the switches that were said of it,
+    // and the one in use does not change pictures and is not known to take several.
     putSetting("image_generation", JSON.stringify({ baseUrl: "https://make.example.com/v1", enabled: true, editEnabled: true, editBaseUrl: "https://edit.example.com/v1", editMultiple: true, sdExtras: true }));
     state = gen.imageGenerationState();
-    assert.equal(state.editMultiple, false, "the making server is not known to take several pictures");
-    assert.equal(state.sdExtras, false, "the making server is not known to be stable-diffusion.cpp's");
+    assert.equal(state.editMultiple, true, "the editing server is known to take several pictures");
+    assert.equal(state.editSdExtras, true, "and to be stable-diffusion.cpp's");
+    assert.equal(state.sdExtras, true, "which the one switch of the old form said of the add-on as a whole");
+    assert.equal(state.providers[0].edit.enabled, false);
+    assert.equal(state.providers[0].edit.multiple, false, "the making server is not known to take several pictures");
   } finally {
+    putSetting("image_generation", was ?? "{}");
+  }
+});
+
+test("edits go to the endpoint set up to change pictures where the one in use only makes them", async () => {
+  const was = getSetting("image_generation");
+  const maker = await fake((_req, res) => json(res, { data: [{ b64_json: b64(PNG) }] }));
+  const editor = await fake((_req, res) => json(res, { data: [{ b64_json: b64(PNG) }] }));
+  try {
+    putSetting("image_generation", "{}");
+    const making = gen.addImageProvider({ baseUrl: `${maker.origin}/v1`, apiKey: "make-key", generateEnabled: true, generateModel: "make-model" });
+    const changing = gen.addImageProvider({ baseUrl: `${editor.origin}/v1`, apiKey: "edit-key", editEnabled: true, editModel: "edit-model" });
+    let state = gen.imageGenerationState();
+    assert.equal(state.activeId, making.id, "the first endpoint added is the one in use");
+    assert.equal(state.editId, changing.id, "edits go to the one that changes pictures");
+    assert.equal(state.editBaseUrl, `${editor.origin}/v1`);
+    assert.equal(state.editModel, "edit-model");
+    assert.equal(state.keySet, true);
+    assert.equal(state.editKeySet, true);
+    const where = gen.imageEditingTarget();
+    assert.deepEqual(where, { baseUrl: `${editor.origin}/v1`, model: "edit-model", apiKey: "edit-key", multiple: false, maxSize: "", timeoutSeconds: 300, sdExtras: false });
+    await editing.editImage(where, { prompt: "make it red", image: PNG });
+    assert.equal(editor.seen.length, 1, "the editing endpoint is asked");
+    assert.equal(editor.seen[0].auth, "Bearer edit-key", "with its own key");
+    assert.equal(maker.seen.length, 0, "and the one in use is not asked to change a picture");
+
+    // The one in use changes pictures itself: edits go to it, with its own key.
+    gen.updateImageProvider(making.id, { editEnabled: true, editModel: "make-edit-model" });
+    state = gen.imageGenerationState();
+    assert.equal(state.editId, making.id);
+    assert.equal(gen.imageEditingTarget().apiKey, "make-key");
+
+    // The other one taken away, and the one in use switched off for editing: nothing changes pictures any more.
+    gen.updateImageProvider(making.id, { editEnabled: false });
+    gen.removeImageProvider(changing.id);
+    state = gen.imageGenerationState();
+    assert.equal(state.editId, null);
+    assert.equal(state.editReady, false);
+    assert.equal(gen.imageEditingReady(), false);
+    assert.equal(state.ready, true, "making pictures is untouched");
+  } finally {
+    maker.server.close();
+    editor.server.close();
     putSetting("image_generation", was ?? "{}");
   }
 });

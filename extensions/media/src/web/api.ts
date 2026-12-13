@@ -113,7 +113,7 @@ export interface ImagesFeature {
   keySet: boolean;
   /** Editing a picture has a switch of its own: not every endpoint that makes pictures changes them. */
   editEnabled: boolean;
-  /** Where edits go; empty is the address above. */
+  /** Where edits go: the endpoint that changes pictures, which may be another one than the one in use. */
   editBaseUrl: string;
   /** Empty sends no model: the model above is not taken for editing. */
   editModel: string;
@@ -130,14 +130,22 @@ export interface ImagesFeature {
   editReady: boolean;
   /** The endpoint is stable-diffusion.cpp's server: the page shows, and sends, the settings that only it reads. Off by default. */
   sdExtras: boolean;
+  /** What the endpoint edits go to says; see `sdExtras`. */
+  editSdExtras: boolean;
   /** Models added by name in the settings, kept past what the endpoint lists. */
   models: string[];
   /** Models the endpoint lists that are kept out of the model menus. */
   hiddenModels: string[];
+  /** The models added by name for the endpoint edits go to. */
+  editModels: string[];
+  /** Models the endpoint edits go to lists that are kept out of the model menus. */
+  editHiddenModels: string[];
   /** The image providers set up, as the page is told them: never a key, only whether one is set. */
   providers: ImageProviderView[];
   /** The provider the Media page and the agent ask, or null when there is none. */
   activeId: string | null;
+  /** The provider edits go to, or null when none changes pictures. */
+  editId: string | null;
 }
 
 /** One image provider as the page is told it: never a key, only whether one is set. */
