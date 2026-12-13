@@ -48,5 +48,11 @@ test("the video endpoint is found on Media's page, at its video model", () => {
     assert.ok(found.length && found.every((e) => e.ext === "pithagoras-media" && e.section === "Video model"), `${q} leads to the video model of Media`);
   }
   // The server both models can be are named by the same word: the video model, and the picture settings only that server reads.
-  assert.deepEqual(search("stable-diffusion.cpp").map((e) => `${e.section}: ${e.title}`).sort(), ["More options: Stable Diffusion extra settings", "Video model: Video generation"]);
+  assert.deepEqual(search("stable-diffusion.cpp").map((e) => `${e.section}: ${e.title}`).sort(), ["Image model: Stable Diffusion extra settings", "Video model: Video generation"]);
+});
+
+test("every picture setting is found at the image model, the one heading its endpoints are groups of", () => {
+  const picture = (page.search as { title: string; section?: string }[]).filter((found) => found.section !== "Video model");
+  assert.ok(picture.length >= 5, "the picture settings are there to be found");
+  for (const found of picture) assert.equal(found.section, "Image model", `"${found.title}" is found at the heading it is under`);
 });

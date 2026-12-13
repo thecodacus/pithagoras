@@ -2540,8 +2540,8 @@ test('a picture made from references says so under Details, and Run again makes 
   }
   await viewer(page).getByRole('button', { name: 'Run again' }).click();
   await expect.poll(() => p.state.generated.length).toBe(1);
-  // The model is the editing endpoint's, always: it is not sent.
-  expect(p.state.generated[0]).toEqual({ prompt: 'The fox, skiing', size: '1024x1024', references: [sheet.id, style.id] });
+  // The model it was made with goes again: a model picked for the editing endpoint is not swapped for that endpoint's editing model.
+  expect(p.state.generated[0]).toEqual({ prompt: 'The fox, skiing', model: 'edit-model', size: '1024x1024', references: [sheet.id, style.id] });
 
   await tile(page, 'The fox, sailing').click();
   await viewer(page).getByRole('button', { name: 'Run again' }).click();
