@@ -7,7 +7,7 @@ import path from "node:path";
 import { fakeModel, resultsIn } from "../../../core/server/test/fake-model.mjs";
 import { inProcessHome } from "../../../tests/helpers.mts";
 import { startMedia } from "./portal.mts";
-import { saveImageGeneration } from "../src/server/image-generation.ts";
+import { saveImages as saveImageGeneration } from "./image-providers.mts";
 
 /**
  * The edit_image tool, and generate_image with references, which go to the same endpoint, as pi runs them: a model that calls it, an endpoint that

@@ -122,17 +122,21 @@ agent's memory, are extensions with pages there too: see
 and [Memory: Understory](/guide/features#memory-understory).
 
 **Media**, under **Extension settings**, is the page of the [Media](/guide/media)
-extension. It has two sections, **Image model** and **Video model**. Each has its **switches** at the top, always in view,
-and under them a heading with a line under it, which opens and closes the section with a click; what opens is directly
+extension. It has two sections, **Image model** and **Video model**. Each is a heading with a line under it, which opens and closes the section with a click; what opens is directly
 under the heading. The line says what the section is for
-while it is open, and the address and model while it is closed. A model that is not set up starts open, to show its
+while it is open, and the address and model while it is closed — for the image model, the endpoint in use. The video model's switch is at the top of its section, always in view. A model that is not set up starts open, to show its
 address; one that is set up starts closed, and what you open or close is kept in this browser. A section with something
 typed in it and not saved stays open, and the search of Settings opens the section, or the group in it, that it finds.
 
-**Image model** holds the image endpoint behind generation and editing, including the maximum picture size of an edit, and the
-switches for **Image generation** and **Image editing** (always in view), and **Several pictures per edit** and **Stable Diffusion extra settings** (under **More options**). The image endpoint is in the section; **Editing endpoint**, a group of its own that opens and closes, holds the address, key, model and maximum size for editing, which are empty when editing uses the image endpoint. See
-[Opt-in features](/guide/features#image-generation). The first two switch the feature on or off as a whole: the
-[Media page](/guide/media) and the existence of the tools. Whether a chat's agent gets the tools,
+**Image model** holds the image endpoints, one group for each that opens and closes: its name, address and key, the
+switch **Make pictures** (with the model and the picture size), the switch **Change pictures** (with the editing model,
+the maximum picture size of an edit and **Several pictures per edit**) and **Stable Diffusion extra settings**. The
+endpoint in use is marked **In use**; **Add image endpoint** sets another one up, **Use this endpoint** makes one the
+one in use, and the **Time limit** at the end is for all of them. Where another endpoint than the one in use changes the
+pictures, the section says which makes and which changes. See
+[Opt-in features](/guide/features#image-generation). The switches of the endpoint in use decide whether pictures are
+made, and those of the endpoint that changes pictures whether they are changed: what the
+[Media page](/guide/media) can do and whether the tools exist. Whether a chat's agent gets the tools,
 `show_image`, `generate_image` and `edit_image`, is set only in the Tools list, where they are together in Media's group, `pithagoras-media`, with the video tools. **Stable Diffusion extra settings** (off by default) is
 for an endpoint that is a stable-diffusion.cpp server: it lets the Media page offer and send the settings only that server
 reads, see [Media](/guide/media#stable-diffusion-settings). The tools do not use it.

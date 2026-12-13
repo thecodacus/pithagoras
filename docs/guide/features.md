@@ -234,14 +234,20 @@ chat that has not yet taken the change never runs more than the settings say.
 
 ## Image generation
 
-**Settings → Extension settings → Media**, **Image model.** The image endpoint, and the switches for
-**Image generation**, **Image editing**, **Several pictures per edit** and **Stable Diffusion extra settings**. The section opens and
-closes, with the first two switches always in view; the editing endpoint and the last two switches are groups in it
-(**Editing endpoint**, **More options**). Before Media became an extension it was on other Settings pages, last
+**Settings → Extension settings → Media**, **Image model.** The image endpoints. Each one is a group of its own that
+opens and closes: its **Name**, **API address** and **API key**, and what it does — **Make pictures** (with **Model**
+and **Picture size**), **Change pictures** (with **Editing model**, **Maximum picture size** and **Several pictures per
+edit**) and **Stable Diffusion extra settings**. Several endpoints can be set up; one of them is **in use**. The
+[Media page](/guide/media) and the agent's tools ask it for making pictures, and for changing pictures where it changes
+them; otherwise the first endpoint set up that changes pictures does. **Add image endpoint** sets another one up, **Use
+this endpoint** makes one the one in use, **Remove this endpoint** takes one away with its key, and **Time limit** at
+the end is one limit for all of them. Before Media became an extension it was on other Settings pages, last
 **Settings → Agent → Media**; what was set there is carried over.
 
-The two switches, **Image generation** and **Image editing**, are the general switches of the
-feature: they decide whether it exists. Switched on, with an address, the [Media page](/guide/media)
+The two switches, **Make pictures** and **Change pictures**, are each endpoint's own: they decide whether
+that endpoint can make or change pictures. The endpoint in use decides whether pictures can be made, and the one that
+changes pictures — the same one, or another set up for it — whether they can be changed.
+Switched on, with an address, the [Media page](/guide/media)
 can make or change pictures, and a chat's agent can have the tool for it: a `generate_image` tool, in
 which the agent describes a picture, an image model you set up makes it, and it appears in the
 chat — and in voice mode's picture window — just like one the agent showed with `show_image`.
@@ -256,25 +262,29 @@ of a chat (see [Tools](/guide/interface#tools)). The switches here do not decide
 Media page does not look at those lists: a tool switched off there leaves the page as it is, as
 a feature switched off here removes the tool from the lists.
 
-The same endpoint also makes pictures **without the agent**: while it is on and has
+The same endpoints also make pictures **without the agent**: while one of them can make or change pictures and has
 an address the sidebar has a [Media](/guide/media) page, with a form to make and
 change pictures and a gallery of everything made, here and in chats. The page is there
-as well where only [editing](#editing-a-picture) is set up.
+as well where only [changing pictures](#editing-a-picture) is set up.
 
 ### The endpoint
 
 Any server with an OpenAI-style `images/generations` route: hosted providers,
 and local servers that offer it. Nothing about one provider or model is built
-in.
+in. Several can be set up; the first one added is the one in use, **Use this endpoint** on another one
+makes it the one in use, and removing the one in use leaves the first of the others in use. Pictures are changed by
+the one in use where it changes pictures, and otherwise by the first endpoint set up that does; where those are two,
+the section says which makes and which changes.
 
 | Field | Meaning |
 | --- | --- |
-| **API address** | The API's base, such as `https://images.example.com/v1`. The portal adds `/images/generations` unless the address already ends with it. No login, query or `#` in it: the key has its own field. |
+| **Name** | Shown in the menus, beside the address. Left empty, the address's host is shown. |
+| **API address** | The API's base, such as `https://images.example.com/v1`. The portal adds `/images/generations` unless the address already ends with it. No login, query or `#` in it: the key has its own field. An [edit](#editing-a-picture) goes to this same address, with this same key, where this endpoint changes pictures; otherwise it goes to the endpoint that does, with that endpoint's own key. The portal adds `/images/edits` unless the address already ends with it, and an address that ends with `/images/generations` is taken as the base, so the address saved for generation also does for editing. |
 | **API key** | Sent as `Authorization: Bearer …` to this address, and nowhere else. Left empty for a server that needs none. A saved key is never shown again — the page is only told that one is set — so leave the field empty to keep it, or choose **Remove the saved key**. Giving the address of another server without a key drops the saved one: a key belongs to the server it was given for. (A key saved before any address belongs to the first one.) |
-| **Model** | Sent as `model`. Empty sends none, for a server that has only one. |
+| **Model** | Sent as `model`. A menu, not a field to type in: the endpoint is asked for the models it lists (`{address}/models`) as soon as the section is open, and again when its address is saved; the button beside the menu asks again, of the address in the field. The first entry, **The endpoint's own**, sends none, for a server that has only one. **Add a model by name** keeps a model the endpoint does not list, or cannot be asked for; **Manage the models** gives an added model another name or removes it, and keeps a listed model out of the menus or brings it back. Removing or renaming a model that is the one saved for making or changing pictures does the same to that choice. A model the endpoint no longer lists stays chosen until you pick another, and an endpoint that cannot be asked says so under the menu — the models added by name are there to pick all the same. The key goes with that request to that address, as it does with a picture; an address typed and not saved yet is asked without the key, unless it is the server the key was given for. |
 | **Picture size** | Sent as `size`, such as `1024x1024`, each side a whole number from 64 to 8192 (or `auto`): the same sizes the [Media page](/guide/media) takes. Empty sends none. The agent can ask for another size in a call, within the same limits. A size saved before there were limits, outside them, counts as none. |
-| **Time limit** | How long the portal waits for one picture, in whole seconds: **300** (five minutes) unless you set another, from 30 to 3600. It is one limit for making and for [editing](#editing-a-picture), and counts the endpoint's answer and the picture's arrival together. A setup saved before there was a limit has the default. When it runs out, the error names the limit and this setting. A slow or local model, or an edit of several pictures, may need more. |
-| **Stable Diffusion extra settings** | A switch for the endpoint, for making and for editing, **off** by default. It says the endpoint is a **stable-diffusion.cpp** server, and lets the [Media page](/guide/media#stable-diffusion-settings) offer, under **Advanced**, and send, the settings only that server reads: a negative prompt, a seed, the sampler's steps and, for an edit, a strength and starting from noise. They go inside the prompt, in a `<sd_cpp_extra_args>` block, since the OpenAI image format has no fields for them. **Only stable-diffusion.cpp servers understand it:** any other endpoint takes the block as part of the description, so leave it off for those. Off, nothing of this kind is ever sent, however it came to be set. It also decides how a new picture made with [reference pictures](#reference-pictures) starts, by the agent or on the Media page: on, from noise (`"init_image": null`), with the references as references; off, nothing is added, and a stable-diffusion.cpp server starts from the first reference. It is said of the endpoint, so it goes **off again when the generation address or the editing address moves to another server** (unless the same save switches it on), as **Several pictures per edit** does: the new server is not assumed to be stable-diffusion.cpp. The agent's tools send none of the other settings, on or off. Read at each request, so a change needs no reload. A setup saved without it has it off. While an address is typed and not saved, the switch waits for the save, as the other switches of the endpoint do. |
+| **Time limit** | How long the portal waits for one picture, in whole seconds: **300** (five minutes) unless you set another, from 30 to 3600. It is one limit for making and for [editing](#editing-a-picture), for every endpoint, and counts the endpoint's answer and the picture's arrival together. A setup saved before there was a limit has the default. When it runs out, the error names the limit and this setting. A slow or local model, or an edit of several pictures, may need more. |
+| **Stable Diffusion extra settings** | A switch for the endpoint, for the pictures made and changed there, **off** by default. It says the endpoint is a **stable-diffusion.cpp** server, and lets the [Media page](/guide/media#stable-diffusion-settings) offer, under **Advanced**, and send, the settings only that server reads: a negative prompt, a seed, the sampler's steps and, for an edit, a strength and starting from noise. They go inside the prompt, in a `<sd_cpp_extra_args>` block, since the OpenAI image format has no fields for them. **Only stable-diffusion.cpp servers understand it:** any other endpoint takes the block as part of the description, so leave it off for those. Off, nothing of this kind is ever sent, however it came to be set. It also decides how a new picture made with [reference pictures](#reference-pictures) starts where this endpoint is the one that changes pictures, by the agent or on the Media page: on, from noise (`"init_image": null`), with the references as references; off, nothing is added, and a stable-diffusion.cpp server starts from the first reference. It is said of the endpoint, so it goes **off again when the endpoint's address moves to another server** (unless the same save switches it on), as **Several pictures per edit** does: the new server is not assumed to be stable-diffusion.cpp. The agent's tools send none of the other settings, on or off. Read at each request, so a change needs no reload. A setup saved without it has it off. While an address is typed and not saved, the switch waits for the save, as the other switches of the endpoint do. |
 
 The request is `{ model?, prompt, n: 1, size?, output_format?, output_compression? }`, the fields
 the OpenAI image format has, and a field the page was not given is left out. The answer's first picture is
@@ -354,16 +364,14 @@ available. While it is off, or has no address, the agent has no `edit_image`
 at all, and the voice instructions say nothing of it. Generation and editing
 do not need each other; one may be on without the other.
 
-On the same page, under the generation settings:
+In the group of the endpoint that changes pictures — the one in use, where it does — under its generation settings:
 
 | Field | Meaning |
 | --- | --- |
-| **Editing address** | Where edits go, with the same rules as the API address. The portal adds `/images/edits` unless the address already ends with it, and an address that ends with `/images/generations` is taken as the base, so the address saved for generation also does for editing. **Empty uses the API address above:** one server that does both needs no second address. |
-| **Editing key** | Sent as `Authorization: Bearer …` to the editing address, and nowhere else. **Empty:** the key above goes along when edits go to the same server as generation (an empty address, or the same scheme, name and port), and no key goes to another server: a key belongs to the server it was given for. A saved key is never shown again, and a new address of another server without a key drops it, as for the key above. |
-| **Editing model** | Sent as `model`. Empty sends none. It is never the model above, which may be one that only makes pictures. |
+| **Editing model** | Sent as `model`. A menu like **Model** above, with the same lists of the endpoint. **The endpoint's own** sends none. It is never the model above, which may be one that only makes pictures. |
 | **Maximum picture size** | The most pixels a picture sent to be edited may have, as `WIDTHxHEIGHT` such as `2048x2048`: the box it must fit, whichever way up it is (a `1024x2048` picture fits a `2048x1024` limit). Empty is no limit, as an empty size sends none. It applies to the picture, to each of [several pictures](#several-pictures) and to a mask, and is what an endpoint with a limit on its input needs; an edit comes out about as large as the picture it is made from. A picture beyond it is scaled down to fit: see below. Read at each call, so a change needs no restart. A setup saved before there was one has none. |
-| **Image editing** | The switch of the feature, as **Image generation** is for making pictures: on the Media page, and for the `edit_image` tool being there at all (which chats get it is set in the tool lists), and for [reference pictures](#reference-pictures) in `generate_image` and on the Media page. It needs an address, its own or generation's; like generation's it is decided when a chat loads, so a change reloads the idle open chats. |
-| **Several pictures per edit** | Off by default. Switch it on only if the editing endpoint takes more than one picture in a request. Then `edit_image` is given a list of pictures instead of one, `generate_image` takes up to eight [references](#reference-pictures), and the [Media page](/guide/media#changing-a-picture) takes up to eight (see [several pictures](#several-pictures)). **While it is off, an edit uses exactly one picture** — if the agent or the Media page seems to use only one of several, this switch is the first thing to check — and both say so (below). It is said of this endpoint: when edits move to another server (a new editing address, or a new generation address while editing has none of its own), it goes off again until you say the new one takes them. The tool's shape is decided when a chat loads, so a change reloads the idle open chats. |
+| **Change pictures** | The switch of the feature, as **Make pictures** is for making pictures: on the Media page, and for the `edit_image` tool being there at all (which chats get it is set in the tool lists), and for [reference pictures](#reference-pictures) in `generate_image` and on the Media page. It needs an address; like making pictures it is decided when a chat loads, so a change reloads the idle open chats. |
+| **Several pictures per edit** | Off by default. Switch it on only if the endpoint takes more than one picture in a request. Then `edit_image` is given a list of pictures instead of one, `generate_image` takes up to eight [references](#reference-pictures), and the [Media page](/guide/media#changing-a-picture) takes up to eight (see [several pictures](#several-pictures)). **While it is off, an edit uses exactly one picture** — if the agent or the Media page seems to use only one of several, this switch is the first thing to check — and both say so (below). It is said of this endpoint: when its address moves to another server, it goes off again until you say the new one takes them. The tool's shape is decided when a chat loads, so a change reloads the idle open chats. |
 
 The request is the OpenAI-style `images/edits` one: a `multipart/form-data` form
 with `image`, `prompt`, `n` (always 1), `model` when there is one, and `mask`
@@ -470,7 +478,7 @@ under the editing settings (**Several pictures per edit**), and while it is off 
 tool is exactly what it was: `edit_image(path, prompt, title?)` with one picture.
 
 **While it is off** the agent is not left to guess: the tool's description says that the
-editing endpoint is set up to take one picture per edit, and tells it, when you want several
+endpoint is set up to take one picture per edit, and tells it, when you want several
 pictures combined or used as references, to say so and to point you to this switch rather than
 make the edit with one of them as if it were all. A call that gives a list anyway (a chat that
 was loaded with several taken, a model that sends one) is refused before anything is sent, with
@@ -493,14 +501,13 @@ too), which starts from noise; `edit_image`'s description says so.
 
 What was decided for it:
 
-- **Per endpoint.** The setting belongs to the editing endpoint, like its key: it
-  is turned off again when edits move to another server, and a request that moves
-  them and says it again in the same save keeps what it says. The endpoint is the
-  editing address, or the generation address while editing has none of its own.
+- **Per endpoint.** The setting belongs to the endpoint, like its key: it
+  is turned off again when the endpoint's address moves to another server, and a request that moves
+  it and says it again in the same save keeps what it says.
 - **The same safety rules, for every picture.** Each is a PNG, JPEG, GIF or WebP
   by its first bytes, from inside the chat's folder only (not through a link out of
   it), at most 25 MB, sent under a neutral name, and never changed. The key stays
-  in the portal and goes to the editing address only; the result is read, limited
+  in the portal and goes to the endpoint's address only; the result is read, limited
   and written as for one picture.
 - **On the Media page, too.** The page's form sends the same request for the same pictures: up
   to eight, in the order of the row, `image[]` once for each, with the same count, weight and
@@ -552,7 +559,7 @@ edit of the sheet comes out as a reworked copy of the sheet. So `generate_image`
 chat's folder that the new picture takes a character, an object or a style from.
 
 `generate_image(prompt, title?, size?, references?)` has `references`, a list of one to eight paths in the chat's
-folder, **only while editing is on as well**, since the picture is then asked of the editing endpoint — the one route
+folder, **only while an endpoint is set up to change pictures**, since the picture is then asked of that endpoint — the one route
 of the OpenAI image format that takes pictures (`images/edits`, with `image` or `image[]`). Without editing the tool is
 exactly what it was, in its parameters and its description. Its description tells the agent to give references "for the
 same character, object or style in a new picture" and to use `edit_image` to change a picture, and `edit_image`'s sends
@@ -560,7 +567,7 @@ it back here for a new picture.
 
 - **Without references nothing changes.** The request is the `images/generations` one it always was, byte for byte,
   whatever the switches say.
-- **With references** the picture is asked of the editing address, with the editing key and always the editing model, and with the
+- **With references** the picture is asked of the endpoint that changes pictures, with its key and the editing model (the agent's tool names no other), and with the
   references read and checked as `edit_image`'s pictures are: only from the chat's folder (as the agent, so not a
   picture the sandbox closed to it), only PNG, JPEG, GIF or WebP by their bytes, at most 25 MB each and 50 MB
   together, scaled down to the [maximum picture size](#editing-a-picture) where they are over it (the answer says so, of
@@ -578,7 +585,7 @@ it back here for a new picture.
   reworked copy of it, tell the person to switch them on under Media in Settings."), and the parameter's description
   says it in a few words, so that the agent can pass it on rather than present a copy as a new picture.
 - **Refused, with what to switch on.** References while editing is off or has no address (switched off since the chat
-  loaded, or given to a tool loaded without them) are refused with that, and that **Image editing** is switched on under
+  loaded, or given to a tool loaded without them) are refused with that, and that **Change pictures** is switched on for an endpoint that is to change them under
   Media in Settings; more than one while **Several pictures per edit** is off is refused with the count and that switch,
   as for `edit_image`. So, with the switch on, is a prompt that has an `<sd_cpp_extra_args>` block of its own: the server
   would read that one and not the one that starts from noise. Nothing is sent and nothing is kept.
@@ -629,7 +636,7 @@ server is started with the video model you choose.
 | **Frames** and **Frame rate** | How many frames a video has and how fast they play, used where a request does not say: whole numbers from 1 to 1000 and from 1 to 120. Empty is the server's own. A length in seconds, which the agent's tool takes, is worked out from the frame rate here, else the server's own, else 16. A server may round a count to one its model takes, and the video's details say how many it made. |
 | **Time limit** | How long the portal waits for one video, in whole seconds, from the request to the file, the wait in the server's queue included: **1800** (half an hour) unless you set another, from 30 to 14400. When it runs out, the error names the limit and this setting; a video the server has begun goes on there. A setup saved without one has the default. |
 | **Disk limit** | How many megabytes the videos made **on the Media page** may take together; empty is no limit. At the limit no new video is made on the page until some are deleted or the limit is raised. Nothing is ever deleted for it. The agent's videos are files in its chats' folders and are not counted. |
-| **Video generation** | The switch of the feature, as **Image generation** is for pictures: on the Media page, and for the tools being there at all. Needs an address. |
+| **Video generation** | The switch of the feature, as **Make pictures** is for pictures: on the Media page, and for the tools being there at all. Needs an address. |
 
 A video is asked for as a job (`POST /sdcpp/v1/vid_gen` with `output_format: "webm"`), asked about until it is done
 (`GET /sdcpp/v1/jobs/{id}`), and taken out of the answer as base64; see [Media](/guide/media#what-it-takes-from-the-endpoint)

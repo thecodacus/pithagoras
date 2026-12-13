@@ -85,11 +85,12 @@ export default function media(given: Portal) {
     title: msg("Media"),
     icon: LuImages,
     search: [
-      { section: msg("Image model"), title: msg("Image generation"), words: "generate make draw picture image model endpoint address api key size openai add-on media bild bilder erzeugen generieren bildgenerierung" },
-      { section: msg("Image model"), title: msg("Image editing"), words: "edit change picture image mask several pictures endpoint model add-on media bild bilder bearbeiten bildbearbeitung" },
-      { section: msg("Editing endpoint"), title: msg("Editing endpoint"), words: "edit editing endpoint address key model maximum picture size bearbeiten adresse schlüssel" },
-      { section: msg("More options"), title: msg("Several pictures per edit"), words: "several multiple pictures references combine subjects style edit mehrere bilder" },
-      { section: msg("More options"), title: msg("Stable Diffusion extra settings"), words: "stable diffusion stable-diffusion.cpp sdcpp seed steps negative prompt strength extra advanced" },
+      // All of them are under the one heading that is there: the image endpoints are groups of it now, each named by its own endpoint, so there is no other heading a search could go to.
+      { section: msg("Image model"), title: msg("Make pictures"), words: "image generation generate make draw picture image model endpoint address api key size openai add-on media bild bilder erzeugen generieren bildgenerierung" },
+      { section: msg("Image model"), title: msg("Change pictures"), words: "image editing edit change picture image mask several pictures endpoint model add-on media bild bilder bearbeiten bildbearbeitung" },
+      { section: msg("Image model"), title: msg("Editing model"), words: "edit editing endpoint address key model maximum picture size bearbeiten adresse schlüssel modell" },
+      { section: msg("Image model"), title: msg("Several pictures per edit"), words: "several multiple pictures references combine subjects style edit mehrere bilder" },
+      { section: msg("Image model"), title: msg("Stable Diffusion extra settings"), words: "stable diffusion stable-diffusion.cpp sdcpp seed steps negative prompt strength extra advanced" },
       {
         section: msg("Video model"),
         title: msg("Video generation"),

@@ -237,10 +237,10 @@ function referencesOf(config: ImageGenerationConfig, ids: string[]): { target: I
  * the one before it, so that a seed does not make the same picture several times.
  *
  * With references the pictures are read now, and each picture is asked of the
- * editing endpoint with them, from noise (see pi/generate-image-tool.ts), always
- * with the editing model, whatever model the request names, and with a size where
- * there is one: the add-on's where the request has none, as without one
- * stable-diffusion.cpp makes the picture in the first reference's size.
+ * editing endpoint with them, from noise (see pi/generate-image-tool.ts), with
+ * the model the request names, or the editing model where it names none, and with
+ * a size where there is one: the add-on's where the request has none, as without
+ * one stable-diffusion.cpp makes the picture in the first reference's size.
  */
 export function startGenerations(request: GenerateJob): PictureJob[] {
   const config = imageGenerationConfig();
@@ -256,8 +256,9 @@ export function startGenerations(request: GenerateJob): PictureJob[] {
     const settings = forPicture(request, i);
     if (refs) {
       const size = settings.size || config.size;
-      // Always the editing model: a model typed for making pictures need not be one the editing endpoint has. From noise is recorded only where it was sent: the block goes only while the switch is on.
-      const withRefs = { ...settings, model: refs.target.model, size };
+      // The model the request names, or the editing endpoint's own where it names none. From noise is recorded only
+      // where it was sent: the block goes only while the switch is on.
+      const withRefs = { ...settings, model: settings.model || refs.target.model, size };
       const params: PictureParams = { ...paramsOf({ ...withRefs, ...(refs.target.sdExtras ? { fromNoise: true } : {}) }), references: request.references };
       const { images } = refs;
       return start({ kind: "generate", prompt: request.prompt, ...(size ? { size } : {}) }, async (signal) => {
