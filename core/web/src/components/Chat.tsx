@@ -940,8 +940,11 @@ export function Chat({
     return new Set([...drawing].filter(([, shows]) => shows).map(([tool]) => tool));
   }, [toolViews]);
   // The conversation's rows: each run of reasoning and tool calls one group. Grouped from the first entry, not the
-  // first drawn, so that a group is called the same whatever is drawn of it.
-  const rows = useMemo(() => groupSteps(items, views, hiddenHere), [items, views, hiddenHere]);
+  // first drawn, so that a group is called the same whatever is drawn of it, and with the order this chat saw its
+  // steps in, so that it is called the same when the start of its run is loaded after the rest (see groupSteps).
+  const seenSteps = useRef({ session: session.id, order: new Map<string, number>() });
+  if (seenSteps.current.session !== session.id) seenSteps.current = { session: session.id, order: new Map() };
+  const rows = useMemo(() => groupSteps(items, views, hiddenHere, seenSteps.current.order), [items, views, hiddenHere]);
   // How each entry drawn comes in, by where it is among them all (see arriving): what is new slides in. Among them
   // all, not only those drawn: a group is drawn whole, and can start before them.
   const placeOfItem = useMemo(() => new Map(items.map((item, index) => [item, index])), [items]);

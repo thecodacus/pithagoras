@@ -32,23 +32,35 @@ export type Row = { kind: "item"; item: Item } | { kind: "steps"; id: string; st
  * words: they neither end a run nor make a row. The message that only called
  * tools has neither, and is no row at all.
  *
- * A group is called by its first step, which stays its first while the run goes
- * on: what the group keeps of itself, open or shut, stays with it as steps are
- * added. `from` is the first entry drawn (the chat draws the end of a long
- * conversation): what is before it is left out, but a group with a step at or
- * after it is drawn whole, so that it says how many steps it has and does not
- * grow inside itself as more of the conversation is drawn.
+ * A group is called by the step of it that was seen first, by `seen`, which
+ * keeps the order steps were seen in from one call to the next: what the group
+ * keeps of itself, open or shut, stays with it as steps are added after it, and
+ * as earlier ones are, when the start of a run is loaded after the rest. Seen all
+ * at once, as a conversation opened again is, a group is called by its first
+ * step, the one it was called by as it streamed. `from` is the first entry drawn
+ * (the chat draws the end of a long conversation): what is before it is left
+ * out, but a group with a step at or after it is drawn whole, so that it says how
+ * many steps it has and does not grow inside itself as more of it is drawn.
  */
-export function groupSteps(items: readonly Item[], views: ReadonlySet<string> = new Set(), from = 0): Row[] {
+export function groupSteps(
+  items: readonly Item[],
+  views: ReadonlySet<string> = new Set(),
+  from = 0,
+  seen: Map<string, number> = new Map(),
+): Row[] {
   const rows: Row[] = [];
-  let run: { id: string; steps: Step[]; drawn: boolean } | undefined;
+  let run: { steps: Step[]; drawn: boolean } | undefined;
   const step = (item: Step, drawn: boolean) => {
-    run ??= { id: `steps:${item.id}`, steps: [], drawn };
+    if (!seen.has(item.id)) seen.set(item.id, seen.size);
+    run ??= { steps: [], drawn };
     run.steps.push(item);
     run.drawn ||= drawn;
   };
   const end = () => {
-    if (run?.drawn) rows.push({ kind: "steps", id: run.id, steps: run.steps });
+    if (run?.drawn) {
+      const named = run.steps.reduce((a, b) => (seen.get(b.id)! < seen.get(a.id)! ? b : a));
+      rows.push({ kind: "steps", id: `steps:${named.id}`, steps: run.steps });
+    }
     run = undefined;
   };
   items.forEach((item, at) => {

@@ -145,15 +145,17 @@ test('a group is called by its first step while the run goes on, and the same on
     event('message_update', { streamId: 'a', assistantMessageEvent: { type: 'thinking_delta', delta: 'Run ' } }),
     event('message_update', { streamId: 'a', assistantMessageEvent: { type: 'thinking_delta', delta: 'it first.' } }),
   ];
-  const first = groupSteps(buildTranscript(live), stands);
+  // One order of steps seen for the whole stream, as the chat keeps.
+  const seen = new Map<string, number>();
+  const first = groupSteps(buildTranscript(live), stands, 0, seen);
   live.push(answer('a', [thought('Run it first.'), call('c1')]), event('tool_execution_start', { toolCallId: 'c1', toolName: 'bash', args: { command: 'npm test' } }));
-  const second = groupSteps(buildTranscript(live), stands);
+  const second = groupSteps(buildTranscript(live), stands, 0, seen);
   live.push(
     event('tool_execution_update', { toolCallId: 'c1', partialResult: { content: [{ type: 'text', text: 'running…' }] } }),
     event('tool_execution_end', { toolCallId: 'c1', toolName: 'bash', result: { content: [{ type: 'text', text: 'ok' }] } }),
     event('message_update', { streamId: 'b', assistantMessageEvent: { type: 'thinking_delta', delta: 'It passes.' } }),
   );
-  const third = groupSteps(buildTranscript(live), stands);
+  const third = groupSteps(buildTranscript(live), stands, 0, seen);
   const id = (rows: Row[]) => rows.flatMap((row) => (row.kind === 'steps' ? [row.id] : []));
   assert.deepEqual(id(first), ['steps:aa']);
   assert.deepEqual(id(second), ['steps:aa']);
@@ -187,6 +189,28 @@ test('drawn from part way, a group with a step in what is drawn is drawn whole, 
   assert.equal(rows[0].kind === 'steps' && rows[0].id, 'steps:t2');
   // Nothing of it drawn: no group at all, and nothing before it.
   assert.deepEqual(shape(groupSteps(items, stands, items.length - 1)), ['aa']);
+});
+
+test('a run whose start is loaded after the rest keeps the name it was drawn with, and so stays as it was left', () => {
+  seq = 0;
+  const all = [
+    event('portal_prompt', { message: 'Go' }),
+    ...ran('c1'),
+    ...ran('c2'),
+    ...ran('c3'),
+    answer('a', [said('Done.')]),
+  ];
+  // The chat opened on the last events of a long conversation, from inside the run, and loaded the ones before after.
+  const seen = new Map<string, number>();
+  const end = groupSteps(buildTranscript(all.slice(3)), stands, 0, seen);
+  assert.deepEqual(shape(end), [['t4', 't6'], 'aa']);
+  const whole = groupSteps(buildTranscript(all), stands, 0, seen);
+  assert.deepEqual(shape(whole), ['u1', ['t2', 't4', 't6'], 'aa']);
+  assert.equal(end[0].kind === 'steps' && end[0].id, 'steps:t4');
+  assert.equal(whole[1].kind === 'steps' && whole[1].id, 'steps:t4');
+  // Opened again, it is seen all at once: called by its first step, as it was while it streamed.
+  const again = groupSteps(buildTranscript(all), stands);
+  assert.equal(again[1].kind === 'steps' && again[1].id, 'steps:t2');
 });
 
 test('the failed calls of a group are counted, and not one a stop cut off', () => {
