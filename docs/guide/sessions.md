@@ -37,6 +37,18 @@ the message comes back as not sent, rather than being answered seconds later. In
 the task by default, and its settings have a switch to add it to the running task
 instead.
 
+### The agent's steps
+
+What the agent does between the things it says, its reasoning and its tool
+calls, is folded into one group for each stretch of work. A group shows its
+newest step, which changes as the agent works, under a line that says how many
+steps there are and how many calls failed. Click that line to see every step in
+the order they came, and again to fold them. A group stays open or folded as you
+left it while the agent adds to it. What the agent says is not folded, and
+neither is a call that shows you something: a picture it made, a card an
+extension draws for you, or a result the guard flagged and asks you about. Each
+of those ends the group before it.
+
 ## The message box
 
 What you have typed and not sent stays with its chat. Switching to another chat

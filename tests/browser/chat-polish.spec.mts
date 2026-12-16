@@ -1,9 +1,10 @@
 import { type Page } from '@playwright/test';
-import { test, expect, mockPortal, reply } from './portal-mock';
+import { test, expect, mockPortal, openSteps, reply } from './portal-mock';
 import { DEFAULT_ORB } from '../../core/server/src/orb-style';
 
 test('a tool call reads as its parameters, closed and opened, not as JSON', async ({ page }) => {
   await page.goto('/tests/chat.html?phase=args');
+  await openSteps(page);
   const search = page.locator('.chat-tool', { hasText: 'web_search' });
   // Closed: "Queries: …", where it said {"queries":[…]}.
   await expect(search.locator('.chat-tool-detail')).toHaveText('Queries: pgvector vs qdrant 2026, homelab vector database · Num results: 5 · Include content: false');
@@ -65,6 +66,7 @@ test('the answer to an earlier question keeps its Copy when another is asked, on
 
 test('the way back to the end steps aside for a menu opened from the composer', async ({ page }) => {
   await page.goto('/tests/chat.html?phase=args');
+  await openSteps(page);
   for (const name of ['web_search', 'mcp__github__list_issues']) await page.locator('.chat-tool-head', { hasText: name }).click();
   await page.mouse.move(500, 400);
   await page.mouse.wheel(0, -4000);
@@ -153,6 +155,7 @@ test('a working chat in the sidebar has the π mark and a shimmering title', asy
 
 test('parameters keep their numbers and their spaces, and an id too long for a number is not rewritten', async ({ page }) => {
   await page.goto('/tests/chat.html?phase=args');
+  await openSteps(page);
   const call = page.locator('.chat-tool', { hasText: 'configure' });
   await call.locator('.chat-tool-head').click();
   const value = (label: string) => call.locator('.chat-tool-args > div', { has: page.locator('dt', { hasText: label }) }).locator('dd');

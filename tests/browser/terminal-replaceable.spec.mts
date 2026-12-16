@@ -1,5 +1,5 @@
 import { type Page } from '@playwright/test';
-import { test, expect } from './portal-mock';
+import { test, expect, openSteps } from './portal-mock';
 
 /**
  * The terminal is an extension like any other: a fresh portal installs it, and
@@ -18,6 +18,8 @@ async function chat(page: Page, extensions: unknown[], module?: string) {
   await page.goto('/tests/chat.html?phase=agents');
   await listed;
   await expect(page.getByText('Let me run the build first.')).toBeVisible();
+  // The build is not the newest step of its run.
+  await openSteps(page);
 }
 
 const tray = (page: Page) => page.getByLabel('Running beside the conversation');

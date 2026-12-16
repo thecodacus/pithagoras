@@ -1,5 +1,7 @@
 import { StatusIndicator } from "./ChatActivity";
 import { TranscriptRow, type RowActions } from "./TranscriptRow";
+import { StepGroup } from "./StepGroup";
+import { groupSteps } from "../step-groups";
 import { useStableActions } from "../use-stable-actions";
 import { useStable } from "../use-stable";
 import { splitContext } from "../context-blocks";
@@ -929,6 +931,27 @@ export function Chat({
   }
   const visible = shown >= items.length ? items : items.slice(items.length - shown);
   const hiddenHere = items.length - visible.length;
+  // The tools an extension draws the person a view of: each of their calls stands on its own (see groupSteps). By
+  // the entry that draws the tool's calls, the first for it, as ToolView takes it.
+  const toolViews = useSlot("chat.tool");
+  const views = useMemo(() => {
+    const drawing = new Map<string, boolean | undefined>();
+    for (const entry of toolViews) if (!drawing.has(entry.tool)) drawing.set(entry.tool, entry.shows);
+    return new Set([...drawing].filter(([, shows]) => shows).map(([tool]) => tool));
+  }, [toolViews]);
+  // The conversation's rows: each run of reasoning and tool calls one group. Grouped from the first entry, not the
+  // first drawn, so that a group is called the same whatever is drawn of it.
+  const rows = useMemo(() => groupSteps(items, views, hiddenHere), [items, views, hiddenHere]);
+  // How each entry drawn comes in, by where it is among them all (see arriving): what is new slides in. Among them
+  // all, not only those drawn: a group is drawn whole, and can start before them.
+  const placeOfItem = useMemo(() => new Map(items.map((item, index) => [item, index])), [items]);
+  const comes = (item: Item) => {
+    const entering = arriving(item.id, placeOfItem.get(item)!);
+    // A row that came in while the chat was open is not one of those that are
+    // played in when it has loaded, whenever that second is still on (motion.css).
+    const live = (entered.current.at.get(item.id) ?? 0) > 0 ? " is-live" : "";
+    return { entering, live, enter: (entering ? " chat-enter" : "") + live };
+  };
   const topEdge = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLDivElement>(null);
   /**
@@ -1927,12 +1950,24 @@ export function Chat({
           </div>
         )}
 
-        {(loading ? [] : visible).map((item, index) => {
-          const entering = arriving(item.id, hiddenHere + index);
-          // A row that came in while the chat was open is not one of those that are
-          // played in when it has loaded, whenever that second is still on (motion.css).
-          const live = (entered.current.at.get(item.id) ?? 0) > 0 ? " is-live" : "";
-          const enter = (entering ? " chat-enter" : "") + live;
+        {(loading ? [] : rows).map((row) => {
+          if (row.kind === "steps") {
+            return (
+              <StepGroup
+                key={row.id}
+                id={row.id}
+                steps={row.steps}
+                enters={row.steps.map((step) => comes(step).enter)}
+                live={comes(row.steps[0]).live}
+                running={running}
+                sessionId={session.id}
+                chat={chat}
+                act={rowActions}
+              />
+            );
+          }
+          const { item } = row;
+          const { entering, enter } = comes(item);
           // What you said comes in from the corner the send button is in; what went wrong shakes (motion.css).
           const mine = entering && item.kind === "user" ? " is-mine" : "";
           const seq = item.kind === "user" ? item.seq : undefined;

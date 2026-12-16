@@ -1,4 +1,4 @@
-import { test, expect } from './portal-mock';
+import { test, expect, openSteps } from './portal-mock';
 
 /**
  * What an extension draws beside the conversation besides a panel: chips in the running tray (`chat.tray`, with
@@ -53,6 +53,8 @@ test("an extension's row in the model menu is drawn under the models, told the c
 test("an extension's link beside a call card's head is there with the card folded, on the calls it is for", async ({ page }) => {
   await page.setViewportSize({ width: 1300, height: 800 });
   await page.goto('/tests/chat.html?phase=tools');
+  // The build is not the newest step of its run.
+  await openSteps(page);
   const cards = page.locator('.chat-tool');
   const shell = cards.filter({ hasText: 'npm run build -w web' });
   await expect(shell.getByRole('button', { name: 'Follow' })).toBeVisible();

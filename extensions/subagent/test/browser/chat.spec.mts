@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { type Page } from '@playwright/test';
-import { test, expect, extensionOnDisk } from '../../../../tests/browser/portal-mock';
+import { test, expect, extensionOnDisk, openSteps } from '../../../../tests/browser/portal-mock';
 
 /**
  * What the subagent extension draws beside a chat (src/client.tsx, src/Panel.tsx, src/ModelRow.tsx), on the portal's
@@ -17,6 +17,8 @@ const card = (page: Page, text: string) => page.locator('.chat-tool').filter({ h
 test('every subagent of the protocol is in the panel beside the chat, a running one in the tray, and Watch is on the call that started each', async ({ page }) => {
   await page.setViewportSize({ width: 1300, height: 800 });
   await page.goto('/tests/chat.html?phase=agents');
+  // The calls are one run of steps, which shows its newest until it is opened.
+  await openSteps(page);
   // The header's button, while the chat has any; the tray, only the one at work.
   await expect(page.locator('.chat-header').getByRole('button', { name: 'Subagents', exact: true })).toBeVisible();
   await expect(tray(page).getByRole('button', { name: /Deploy audit/ })).toBeVisible();
@@ -53,6 +55,7 @@ test('a message for a running subagent goes to it, and Stop stops it, through th
     await route.fulfill({ json: { ok: true } });
   });
   await page.goto('/tests/chat.html?phase=agents');
+  await openSteps(page);
   await card(page, 'subagent').getByRole('button', { name: 'Watch' }).click();
   const box = panel(page).getByRole('textbox', { name: 'Message for Deploy audit' });
   await box.fill('Check the restart step too.');
@@ -272,6 +275,7 @@ test.describe('without the extension', () => {
   test('a chat with subagents of the protocol has no button for them, no chip in the tray and no Watch', async ({ page }) => {
     await page.setViewportSize({ width: 1300, height: 800 });
     await page.goto('/tests/chat.html?phase=agents');
+    await openSteps(page);
     await expect(card(page, 'subagent')).toBeVisible();
     // What the tray has besides, the chat's jobs and statuses, is there all the same.
     await expect(tray(page).getByText('npm run dev -- --port 5173')).toBeVisible();

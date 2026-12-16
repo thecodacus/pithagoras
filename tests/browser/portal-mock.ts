@@ -41,6 +41,17 @@ export const test = base.extend<{ unmocked: string[]; installed: string[] }>({
 });
 export { expect };
 
+/**
+ * Opens every group of the agent's steps in the conversation (core/web/src/components/StepGroup.tsx), for a test of
+ * a call or of reasoning that is not the newest of its run: folded, a group shows only its newest step. It waits
+ * for a group to be drawn, as one is only once a run has a second step.
+ */
+export async function openSteps(page: Page) {
+  const heads = page.locator('.chat-steps-head[aria-expanded="false"]');
+  await page.locator('.chat-steps-head').first().waitFor();
+  while (await heads.count()) await heads.first().click();
+}
+
 /** What `answer` is asked: the request, and the route for a reply that is more than a body. */
 export interface Ask {
   path: string;

@@ -592,7 +592,8 @@ test('a row that comes in while a chat opens is not played in again when the ope
       await wait(750);
       tool(901, 'live-two');
       await wait(120);
-      const row = [...document.querySelectorAll('main .chat-list > [data-key]')].find((r) => r.textContent?.includes('live-one'))!;
+      // The two calls are one group, the one that came in with the first.
+      const row = document.querySelector('main .chat-list > [data-key="steps:t900"]')!;
       const style = getComputedStyle(row);
       done([style.animationName, style.opacity, !!document.querySelector('main .chat-list.is-opening')]);
     }, 5);

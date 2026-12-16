@@ -1,5 +1,5 @@
 import { type Locator, type Page } from '@playwright/test';
-import { test, expect, mockPortal } from '../../../../tests/browser/portal-mock';
+import { test, expect, mockPortal, openSteps } from '../../../../tests/browser/portal-mock';
 import { kanbanServer, realisticBoard } from './kanban-server';
 
 test.use({ installed: ['extensions/kanban'] });
@@ -66,6 +66,8 @@ test('a kanban call in the chat says what it did and on which board, and opens t
     (window as any).emit('tool_execution_start', { toolCallId: 'bad', toolName: 'kanban_board', args: { board: 'Nope' } });
     (window as any).emit('tool_execution_end', { toolCallId: 'bad', toolName: 'kanban_board', isError: true, result: { content: [{ type: 'text', text: 'There is no board "Nope".' }] } });
   });
+  // The two calls are one run of steps, which shows its newest until it is opened.
+  await openSteps(page);
   await expect(page.locator('.kb-call')).toHaveCount(1);
   await expect(page.locator('.chat-tool.is-error')).toHaveCount(1);
 });
