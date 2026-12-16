@@ -1,10 +1,19 @@
-import { type Page } from '@playwright/test';
+import { type Locator, type Page } from '@playwright/test';
 import { test, expect } from './portal-mock';
 
 /** Sends the chat an event, as the server would stream it (see `window.emit` in core/web/tests/chat.tsx). */
 const emit = (page: Page, type: string, payload: unknown) => page.evaluate(([type, payload]) => (window as any).emit(type, payload), [type, payload] as const);
 
-test('a run of steps shows only its newest, says how many there are and how many failed, and opens to all of them in order', async ({ page }) => {
+/** That the head of `step` is on the line of the head of `run`, after it: their middles at one height, give or take a few pixels. */
+async function onItsLine(run: Locator, step: string) {
+  // Once it has come in: a step slides in from below, and what spins or shimmers goes on for good.
+  await run.evaluate((el) => Promise.all(el.getAnimations({ subtree: true }).filter((a) => a.effect?.getComputedTiming().iterations !== Infinity).map((a) => a.finished)));
+  const [a, b] = [(await run.locator('.chat-steps-head').boundingBox())!, (await run.locator(step).boundingBox())!];
+  expect(Math.abs(a.y + a.height / 2 - (b.y + b.height / 2))).toBeLessThan(5);
+  expect(b.x).toBeGreaterThanOrEqual(a.x + a.width);
+}
+
+test('a run that is over is one line that says how many steps it had and how many failed, and opens to all of them in order', async ({ page }) => {
   await page.goto('/tests/chat.html?phase=tools');
   // A read, the build and the test that failed, between the words before them and the compaction after.
   const run = page.locator('.chat-steps', { has: page.locator('.chat-steps-head') }).first();
@@ -12,8 +21,8 @@ test('a run of steps shows only its newest, says how many there are and how many
   await expect(head).toContainText('3 steps');
   await expect(head.locator('.chat-tool-badge')).toHaveText('1 failed');
   await expect(head).toHaveAttribute('aria-expanded', 'false');
-  await expect(run.locator('.chat-tool')).toHaveCount(1);
-  await expect(run.locator('.chat-tool-detail')).toHaveText('npm test -- --grep "shell outcome"');
+  // The compaction came after it: the agent is done with it, and only its line is left.
+  await expect(run.locator('.chat-tool')).toHaveCount(0);
 
   await head.click();
   await expect(head).toHaveAttribute('aria-expanded', 'true');
@@ -21,7 +30,7 @@ test('a run of steps shows only its newest, says how many there are and how many
   await expect(run.locator('.chat-tool-detail').nth(1)).toHaveText('npm run build -w web');
 
   await head.click();
-  await expect(run.locator('.chat-tool')).toHaveCount(1);
+  await expect(run.locator('.chat-tool')).toHaveCount(0);
 
   // What the agent said is not in a group: it is the end of the one before it, its reasoning.
   const words = page.locator('.md', { hasText: 'Let me run the build first.' });
@@ -30,7 +39,7 @@ test('a run of steps shows only its newest, says how many there are and how many
   await expect(page.locator('.chat-steps', { has: page.locator('.chat-thinking') }).first()).toContainText('Thought process');
 });
 
-test('while the agent works its newest step is in front, an opened group stays open as steps come, and its words start the next', async ({ page }) => {
+test('while the agent works its newest step is on the line of its run, an opened group stays open as steps come, and its words start the next', async ({ page }) => {
   await page.goto('/tests/chat.html?phase=tools');
   const last = page.locator('.chat-steps').last();
   // The command running after the compaction: a group of one, with no head.
@@ -43,6 +52,7 @@ test('while the agent works its newest step is in front, an opened group stays o
   await expect(last.locator('.chat-steps-head')).toContainText('2 steps');
   await expect(last.locator('.chat-thinking.is-streaming')).toBeVisible();
   await expect(last.locator('.chat-tool')).toHaveCount(0);
+  await onItsLine(last, '.chat-thinking-head');
 
   // And the call it makes after it.
   await emit(page, 'message_end', { streamId: 'x1', message: { role: 'assistant', content: [{ type: 'thinking', thinking: 'The loop finished. Now the test file.' }, { type: 'toolCall', id: 'r9', name: 'read', arguments: {} }] } });
@@ -50,6 +60,7 @@ test('while the agent works its newest step is in front, an opened group stays o
   await expect(last.locator('.chat-steps-head')).toContainText('3 steps');
   await expect(last.locator('.chat-thinking')).toHaveCount(0);
   await expect(last.locator('.chat-tool-detail')).toHaveText('tests/shell-outcome.test.mts');
+  await onItsLine(last, '.chat-tool-head');
 
   // Opened, it stays open while more come.
   await last.locator('.chat-steps-head').click();
@@ -71,6 +82,21 @@ test('while the agent works its newest step is in front, an opened group stays o
   await expect(page.locator('.chat-steps').last().locator('.chat-tool-name')).toHaveText(['edit']);
   await expect(page.locator('.chat-steps').nth(-2).locator('.chat-steps-head')).toContainText('4 steps');
   await expect(page.locator('.chat-steps').nth(-2).locator('.chat-steps-head')).toHaveAttribute('aria-expanded', 'true');
+});
+
+test('a run the agent has said something after folds to its line', async ({ page }) => {
+  await page.goto('/tests/chat.html?phase=tools');
+  const run = page.locator('.chat-steps').last();
+  await emit(page, 'tool_execution_end', { toolCallId: 'b3', toolName: 'bash', result: { content: [{ type: 'text', text: 'step 40' }] } });
+  await emit(page, 'tool_execution_start', { toolCallId: 'r9', toolName: 'read', args: { path: 'tests/shell-outcome.test.mts' } });
+  await expect(run.locator('.chat-steps-head')).toContainText('2 steps');
+  await expect(run.locator('.chat-tool-detail')).toHaveText('tests/shell-outcome.test.mts');
+
+  await emit(page, 'tool_execution_end', { toolCallId: 'r9', toolName: 'read', result: { content: [{ type: 'text', text: 'test(…)' }] } });
+  await emit(page, 'message_update', { streamId: 'x2', assistantMessageEvent: { type: 'text_delta', delta: 'The regex expects the status at the very end.' } });
+  await expect(page.locator('.md', { hasText: 'The regex expects the status at the very end.' })).toBeVisible();
+  await expect(run.locator('.chat-steps-head')).toContainText('2 steps');
+  await expect(run.locator('.chat-tool')).toHaveCount(0);
 });
 
 test('a result the guard flagged is not folded away: it stands on its own with what it asks', async ({ page }) => {
@@ -104,5 +130,22 @@ test.describe('with Media installed', () => {
     await expect(after.locator('.chat-tool-detail')).toHaveText('ls');
     await expect(after.locator('.chat-steps-head')).toHaveCount(0);
     expect(await making.evaluate((el, next) => Boolean(el.compareDocumentPosition(next!) & Node.DOCUMENT_POSITION_FOLLOWING), await after.elementHandle())).toBe(true);
+  });
+
+  test('a call of a run still going beside one that came after it keeps the run on its newest step until it ends', async ({ page }) => {
+    await page.goto('/tests/chat.html?phase=tools');
+    const run = page.locator('.chat-steps').last();
+    // The command still runs; pi starts the message's other calls beside it, a listing and a picture.
+    await emit(page, 'tool_execution_start', { toolCallId: 'b4', toolName: 'bash', args: { command: 'ls' } });
+    await emit(page, 'tool_execution_start', { toolCallId: 'p1', toolName: 'generate_image', args: { prompt: 'A lighthouse at dusk' } });
+    await expect(page.locator('.chat-list > .tool-row', { has: page.locator('.picture-call') })).toBeVisible();
+    await expect(run.locator('.chat-steps-head')).toContainText('2 steps');
+    await expect(run.locator('.chat-tool-detail')).toHaveText('ls');
+    await emit(page, 'tool_execution_end', { toolCallId: 'b4', toolName: 'bash', result: { content: [{ type: 'text', text: 'a b' }] } });
+    await expect(run.locator('.chat-tool-detail')).toHaveText('ls');
+    // The last of its calls done, with the picture after it: only its line is left.
+    await emit(page, 'tool_execution_end', { toolCallId: 'b3', toolName: 'bash', result: { content: [{ type: 'text', text: 'step 40' }] } });
+    await expect(run.locator('.chat-tool')).toHaveCount(0);
+    await expect(run.locator('.chat-steps-head')).toContainText('2 steps');
   });
 });

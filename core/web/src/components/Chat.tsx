@@ -1953,7 +1953,7 @@ export function Chat({
           </div>
         )}
 
-        {(loading ? [] : rows).map((row) => {
+        {(loading ? [] : rows).map((row, at) => {
           if (row.kind === "steps") {
             return (
               <StepGroup
@@ -1962,6 +1962,9 @@ export function Chat({
                 steps={row.steps}
                 enters={row.steps.map((step) => comes(step).enter)}
                 live={comes(row.steps[0]).live}
+                // The agent is at it: nothing has come after it yet, or a call of it still runs beside one
+                // that came after (pi runs a message's calls at once).
+                going={running && (at === rows.length - 1 || row.steps.some((step) => step.kind === "tool" && step.status === "running"))}
                 running={running}
                 sessionId={session.id}
                 chat={chat}

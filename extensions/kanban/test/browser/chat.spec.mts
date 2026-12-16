@@ -173,7 +173,8 @@ test('the panel follows the agent: its calls show at once, and it goes to the bo
   await agent(page, 'kanban_add_card', { board: made.details.board.id, title: 'Plan 0.3' });
   await page.waitForTimeout(500);
   await expect(switcher(page)).toHaveText(/Release 0\.2/);
-  // The card of the call opens the panel on the call's board all the same.
+  // The card of the call opens the panel on the call's board all the same. The agent is not at work: its calls are folded.
+  await openSteps(page);
   await page.locator('.kb-call').last().getByRole('button', { name: 'Open the board' }).click();
   await expect(switcher(page)).toHaveText(/Release 0\.3/);
   await expect(cardsOf(page, 'To do')).toHaveText(['Plan 0.3']);

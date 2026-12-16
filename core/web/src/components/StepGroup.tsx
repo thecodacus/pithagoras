@@ -13,6 +13,8 @@ type Props = {
   enters: string[];
   /** Whether the group came in while the chat was open, for the moment it is played in when it has loaded (motion.css). */
   live: string;
+  /** Whether the agent is still at its run: shut, it shows the step it is at only then. */
+  going: boolean;
   running: boolean;
   sessionId: string;
   chat?: Chat;
@@ -20,21 +22,22 @@ type Props = {
 };
 
 /**
- * A run of the agent's steps, its reasoning and its tool calls, folded to the
- * newest of them: the one that says what it is doing now. Its head says how
- * many there are, and how many calls failed, and opens it to all of them in
+ * A run of the agent's steps, its reasoning and its tool calls, folded to one
+ * line: its head, which says how many steps there are and how many calls
+ * failed, and while the agent is still at it, beside the head, the newest step,
+ * the one that says what it is doing now. The head opens it to all of them in
  * the order they came.
  *
  * Open or shut stays as it was set while steps are added: the group is the same
  * element for as long as its run goes on (see groupSteps). A step comes in as
  * any row does, and shut, it takes the place of the one before it.
  */
-export const StepGroup = memo(function StepGroup({ id, steps, enters, live, running, sessionId, chat, act }: Props) {
+export const StepGroup = memo(function StepGroup({ id, steps, enters, live, going, running, sessionId, chat, act }: Props) {
   useLanguage();
   const [open, setOpen] = useState(false);
   const many = steps.length > 1;
   // Keyed by the step: opened, what was the front one stays the element it was, and whatever it has open stays open.
-  const first = open || !many ? 0 : steps.length - 1;
+  const first = open || !many ? 0 : going ? steps.length - 1 : steps.length;
   const failed = failedSteps(steps);
   return (
     <div data-key={id} className={`chat-steps${open ? " is-open" : ""}${live}`}>

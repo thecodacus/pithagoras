@@ -498,7 +498,8 @@ picture"). Media's cards say "Making a picture" and what it is of. A card with
 nothing of its own to draw but those words can return `card` as it is.
 
 The conversation folds each run of the agent's reasoning and tool calls into
-one group, which shows only the newest of them until it is opened. `shows: true`
+one group, a line that shows the newest of them while the agent is at it and
+only its count once the run is over, until it is opened. `shows: true`
 says what you draw of a call is there for the person to see, like the picture
 above, not a step of the agent's work: each call of the tool stands on its own
 from when it starts, as a reply does, and the steps around it fold into a group
