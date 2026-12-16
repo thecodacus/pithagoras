@@ -240,12 +240,21 @@ export interface SlotMap {
    * place of the mark that says how it stands: a picture being made, say.
    * `describe` is what that card says of the call, in place of the portal's
    * words for a tool it does not know ("Using make picture").
+   *
+   * The conversation folds each run of the agent's reasoning and tool calls
+   * into one group that shows only the newest of them until it is opened.
+   * `shows`, set true, says what is drawn of a call is for the person to see
+   * (a picture being made, a card), not a step of the work: each call of the
+   * tool is drawn on its own, from when it starts, as a reply is, and ends
+   * the group before it. Left out, a call is folded with the others: as for
+   * an entry that only gives the call its words, its card being the portal's.
    */
   "chat.tool": {
     entry: {
       tool: string;
       tile?: ComponentType<{ call: ToolCallView; chat: Chat }>;
       describe?: (call: ToolCallView, chat: Chat) => { label: string; detail?: string } | undefined;
+      shows?: boolean;
     };
     props: ChatProps & { call: ToolCallView; card: ReactNode };
   };
