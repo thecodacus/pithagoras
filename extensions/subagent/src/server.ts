@@ -4,7 +4,7 @@ import type { ServerPortal } from "@pithagoras/extension-api/server";
 import subagentTool from "./pi";
 import type { Hear } from "./runner";
 import { chatModel, forgetChat, openChats, pruneChats, setChatModel, takeChats } from "./per-chat";
-import { checkChange, isModelChoice, MAX_PARALLEL, openStore, saveSettings, settings, settingsOf, takeSettings, type Settings } from "./settings";
+import { checkChange, isModelChoice, MAX_AGENT_MODELS, MAX_PARALLEL, openStore, saveSettings, settings, settingsOf, takeSettings, type Settings } from "./settings";
 
 /**
  * The subagent extension's server half: the `subagent` tool in every chat's pi but a child chat's and a heartbeat's
@@ -136,11 +136,12 @@ function forgetGoneChats(portal: Pick<ServerPortal, "chats" | "log">): void {
 /**
  * The page in Settings, and the row in a chat's model menu, behind the portal's login:
  *
- *   GET /settings   {mode, maxParallel, maxParallelLimit, model, keep, inheritMode}
- *   PUT /settings   {mode?, maxParallel?, model?, keep?, inheritMode?}: each it names; the open chats are loaded again
- *                   where the mode, the limit or whether chats are kept changed, as they are in what the tool tells the
- *                   model (the model and the mode a subagent works in are read as one starts), and the answer says how
- *                   many were (`reloaded`) and how many have it from their next step (`waiting`)
+ *   GET /settings   {mode, maxParallel, maxParallelLimit, model, keep, inheritMode, agentModels, agentModelsLimit, agentModeChoice}
+ *   PUT /settings   {mode?, maxParallel?, model?, keep?, inheritMode?, agentModels?, agentModeChoice?}: each it names;
+ *                   the open chats are loaded again where the mode, the limit, whether chats are kept or what the agent
+ *                   may name per assignment changed, as they are in what the tool tells the model (the model and the
+ *                   mode a subagent works in are read as one starts), and the answer says how many were (`reloaded`) and
+ *                   how many have it from their next step (`waiting`)
  *
  * The portal's old address for them, /api/features/subagent, sends here. `enabled` there was the switch, which is
  * Settings → Extensions' now: `true` asks for nothing this does not have already, as it answers; `false` is refused.
@@ -148,7 +149,7 @@ function forgetGoneChats(portal: Pick<ServerPortal, "chats" | "log">): void {
 function routes(portal: ServerPortal): void {
   const json = portal.http.json();
   // The most there may be, for the page to count up to: said here, not repeated there.
-  const shown = () => ({ ...settings(), maxParallelLimit: MAX_PARALLEL });
+  const shown = () => ({ ...settings(), maxParallelLimit: MAX_PARALLEL, agentModelsLimit: MAX_AGENT_MODELS });
   portal.router.get("/settings", (_req, res) => res.json(shown()));
   // What a chat's subagents run on: its own choice (null follows `default`, the settings' model).
   const chosen = (chatId: string) => ({ model: chatModel(chatId) ?? null, default: settings().model });
@@ -182,8 +183,14 @@ function routes(portal: ServerPortal): void {
       const before = settings();
       saveSettings({ ...before, ...change });
       const now = settings();
-      // The mode, the limit and keeping are in the tool's description, which a chat reads as its pi is loaded.
-      const told = before.mode !== now.mode || before.maxParallel !== now.maxParallel || before.keep !== now.keep;
+      // The mode, the limit, keeping and what the agent may name per assignment are in the tool's description and
+      // parameters, which a chat reads as its pi is loaded.
+      const told =
+        before.mode !== now.mode ||
+        before.maxParallel !== now.maxParallel ||
+        before.keep !== now.keep ||
+        before.agentModels.join() !== now.agentModels.join() ||
+        before.agentModeChoice !== now.agentModeChoice;
       const { reloaded, waiting } = told ? await portal.chats.reload() : { reloaded: 0, waiting: 0 };
       res.json({ ...shown(), reloaded, waiting });
     } catch (e) {

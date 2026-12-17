@@ -526,6 +526,17 @@ export interface VoiceProvider {
   use?(inUse: boolean): Promise<void>;
 }
 
+/** A mode a chat may be put in, as `chats.modes` lists it. */
+export interface ChatModeOption {
+  /** What a chat in it stores: "standard", "code", "custom/<id>" or "<package>/<id>". */
+  id: string;
+  /**
+   * Asked, with a yes or no, before a chat is put in it (an extension's mode's). A child chat made with `create` may be
+   * put in it only where its parent is in it already, whatever `confirm` says.
+   */
+  confirm?: string;
+}
+
 /** A mode a chat can be started in, which an extension offers: see `modes.provide`. */
 export interface ChatMode {
   /**
@@ -869,6 +880,13 @@ export interface ServerPortal {
      * folder is.
      */
     folder(id: string): string;
+    /**
+     * The modes a chat may be put in, as the picker above its message box offers them: the portal's own first, then the
+     * ones the person made, then the extensions' in the order they were offered. Nothing for a chat that may not choose
+     * one (a container's pi, a channel conversation, one nobody can answer for), and for no such chat. What a mode does
+     * past its id is the mode's own; a child chat made with `create` is held to these, and to `confirm`'s rule on top.
+     */
+    modes(id: string): readonly ChatModeOption[];
     /**
      * Whose a chat is, for any chat (a person's, a child, a routine run, a channel conversation): the agent whose home
      * it works in (`kind: "agent"`), by the same rule the sandbox picks the user a chat runs as by (the workspace

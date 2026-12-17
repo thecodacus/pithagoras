@@ -51,6 +51,16 @@
  * settings name one ("provider/model"; "auto" is the parent's). The model
  * already loaded is the one to use: a second one is a second model in memory.
  *
+ * What the agent may name per assignment the settings say: the models — the
+ * tool takes no model then — with "auto" beside them and the settings' list
+ * and no others, so what it tells the model stays small, and, where the
+ * setting says so, the mode: one of the modes the chat may be put in, a mode
+ * that asks the person first only where the chat is in it already. A named
+ * model is checked against the settings as the call comes; a mode the portal
+ * will not put a child in is refused as the portal says it, with no fall back
+ * to Standard. Both are read as the tool is loaded, and a continued subagent
+ * keeps what it was made with.
+ *
  * The limit (default 1) is how many children run at once, across every
  * conversation in the process — the portal runs them all in one. One asked
  * for beyond it waits for a free slot: in interrupt mode its tool call waits,
@@ -148,19 +158,28 @@ const busy: Set<string> = ((globalThis as any)[Symbol.for("pithagoras-subagent:b
 
 /**
  * What the tool tells the model: the mode it runs in and how many run at
- * once, so it does not ask for more than will start, and, where the chats are
- * kept, that one can be given more.
+ * once, so it does not ask for more than will start, where the chats are kept
+ * that one can be given more, and what it may name per assignment, where the
+ * settings say it may.
  */
-export function describe(mode: Mode, limit: number, keep = false): string {
+export function describe(mode: Mode, limit: number, keep = false, picks: { model?: readonly string[]; mode?: readonly string[] } = {}): string {
   const room = limit === 1 ? "One runs at a time: further calls wait for it to finish." : `At most ${limit} run at once; further calls wait for a free one.`;
   const again = keep
     ? ` Pass id to continue a finished one, with its context${mode === "background" ? ", or to message a running one" : ""}.`
     : mode === "background"
       ? " Pass id to message a running one."
       : "";
+  const choice =
+    picks.model?.length && picks.mode?.length
+      ? " Name model for the model it runs on and mode for the mode it works in; leave them out for the usual ones."
+      : picks.model?.length
+        ? ` Name model for the model it runs on; "auto" is the usual one.`
+        : picks.mode?.length
+          ? " Name mode for the mode it works in; leave it out for the usual one."
+          : "";
   return mode === "background"
-    ? `Hand a self-contained task to a separate agent with its own context. It runs in the background: this call returns at once and its final answer arrives later as a message. For research that would fill this chat. The person can watch and steer it. ${room}${again}`
-    : `Hand a self-contained task to a separate agent with its own context and get its final answer back. For research that would fill this chat. The person can watch and steer it. ${room}${again}`;
+    ? `Hand a self-contained task to a separate agent with its own context. It runs in the background: this call returns at once and its final answer arrives later as a message. For research that would fill this chat. The person can watch and steer it. ${room}${again}${choice}`
+    : `Hand a self-contained task to a separate agent with its own context and get its final answer back. For research that would fill this chat. The person can watch and steer it. ${room}${again}${choice}`;
 }
 
 /** A wait as a person says it: "under a second", "12 s", "3 min 5 s". */
@@ -236,9 +255,17 @@ export default function subagentTool(pi: any, given: Given) {
   // Read once, as it is loaded: what the tool tells the model and what it
   // does must agree. A change reaches a chat when it is reloaded. The limit
   // is also read live where it is enforced, so a change never lets more run
-  // than the settings say.
-  const { mode, maxParallel: limit, keep } = settings();
+  // than the settings say, and so is the model list a named model is checked
+  // against.
+  const { mode, maxParallel: limit, keep, agentModels, agentModeChoice } = settings();
   const liveLimit = () => settings().maxParallel;
+  // What the agent may name per assignment, as above: the settings' models with "auto" beside them, and the modes this
+  // chat may be put in — minus one that asks the person first where the chat is not in it already, which the portal
+  // refuses a child of.
+  const namedModels = agentModels.length ? ["auto", ...agentModels] : undefined;
+  const namedModes = agentModeChoice
+    ? chats.modes(chat.id).filter((one) => !one.confirm || chats.get(chat.id)?.mode === one.id).map((one) => one.id)
+    : [];
   /** Says something on the chat's bus, as the protocol has it. */
   const say = <C extends keyof SubagentProtocol>(channel: C, data: SubagentProtocol[C]) => pi.events.emit(channel, data);
   // The tasks this chat's pi gave its subagents, by the child chat's id, in the order they were given: what
@@ -346,7 +373,7 @@ export default function subagentTool(pi: any, given: Given) {
   pi.registerTool({
     name: "subagent",
     label: "Subagent",
-    description: describe(mode, limit, keep),
+    description: describe(mode, limit, keep, { model: namedModels, mode: namedModes }),
     // As JSON schema: a server half is plain Node, with no typebox of pi's to write it with.
     parameters: {
       type: "object",
@@ -354,15 +381,17 @@ export default function subagentTool(pi: any, given: Given) {
       properties: {
         task: { type: "string", description: "The whole task with all it needs: it sees nothing of this chat" },
         label: { type: "string", description: "Short name, e.g. Research: vector DBs" },
-        // Said in the description: a description of its own would cost as much again.
+        // Said in the description: a description of its own would cost as much again. The enums say what may be named.
         ...(talks ? { id: { type: "string" } } : {}),
+        ...(namedModels ? { model: { type: "string", enum: namedModels } } : {}),
+        ...(namedModes.length ? { mode: { type: "string", enum: namedModes } } : {}),
       },
     },
     // What it hands on goes to a chat that has not read what this one read: after a suspected prompt injection, a call
     // waits for the person, as the guard's rule for a tool of this name says too. A message to one at work as well.
     guard: { acts: ["delegate"] },
 
-    async execute(toolCallId: string, params: { task: string; label?: string; id?: string }, signal: AbortSignal | undefined, onUpdate: any, ctx: any) {
+    async execute(toolCallId: string, params: { task: string; label?: string; id?: string; model?: string; mode?: string }, signal: AbortSignal | undefined, onUpdate: any, ctx: any) {
       const asked = typeof params.id === "string" ? params.id.trim() : "";
       // One of this chat's at work, or waiting to be: the task is a message for it.
       const atWork = asked ? tasks.get(asked) : undefined;
@@ -370,11 +399,19 @@ export default function subagentTool(pi: any, given: Given) {
       // One to continue is looked at before anything is made or a slot is taken: one that cannot be is refused at once.
       const again = asked ? toContinue(asked) : undefined;
       const label = params.label?.trim() || again?.title || "Subagent";
-      const model = again ? undefined : childModel(chatModel(), ctx?.model, settings().model);
+      // A model named for this one: from the list the settings say, checked here, before a chat is made or a slot taken.
+      const askedModel = typeof params.model === "string" ? params.model.trim() : "";
+      if (askedModel && askedModel !== "auto" && !again && !settings().agentModels.includes(askedModel)) {
+        throw new Error(`A subagent cannot run on "${askedModel}": name one of ${settings().agentModels.join(", ")}, or "auto".`);
+      }
+      const model = again ? undefined : askedModel && askedModel !== "auto" ? parseModel(askedModel) : childModel(chatModel(), ctx?.model, settings().model);
       // Made in the chat's mode, as the settings say; in Standard where it is not there for a child (its extension is
-      // off, the person's mode is gone), which the result says. A kept child keeps the mode it was made in.
+      // off, the person's mode is gone), which the result says. A kept child keeps the mode it was made in. A mode named
+      // for this one is asked for as it is: one the portal will not put a child in is refused as the portal says it,
+      // and the fall back to Standard is for the chat's own mode being gone, not for a name the agent chose.
       const parentMode = chats.get(chat.id)?.mode;
-      const wantMode = again || !parentMode ? undefined : settings().inheritMode ? parentMode : STANDARD;
+      const chosenMode = again || typeof params.mode !== "string" ? "" : params.mode.trim();
+      const wantMode = again ? undefined : chosenMode || (!parentMode ? undefined : settings().inheritMode ? parentMode : STANDARD);
       let fell: string | undefined;
       const make = (into: string | undefined) => chats.create({ parent: chat.id, title: label, listed: keep, ...(model ? { model } : {}), ...(into ? { mode: into } : {}) });
       const child =
@@ -384,8 +421,8 @@ export default function subagentTool(pi: any, given: Given) {
             return make(wantMode);
           } catch (e) {
             // Only a refusal of the mode (core's say "mode"): any other reason is not the mode's, and is not hidden by a
-            // second try that happens to work.
-            if (!wantMode || wantMode === STANDARD || !(e instanceof TypeError) || !/\bmode\b/.test(e.message)) throw e;
+            // second try that happens to work. Nor one the agent named for this subagent: that is its to hear about.
+            if (chosenMode || !wantMode || wantMode === STANDARD || !(e instanceof TypeError) || !/\bmode\b/.test(e.message)) throw e;
             fell = wantMode;
             return make(STANDARD);
           }

@@ -18,6 +18,8 @@ const sleep=(ms:number)=>new Promise(r=>setTimeout(r,ms));
 /** The portal's child chats, as far as the tool can tell: each made one is a child of `parent`, run as `play` says. */
 function fakeChats(){
  const chats=new Map<string,any>();
+ // The modes each chat may be put in, as `chats.modes` gives them: none unless a test says.
+ const modesFor=new Map<string,{id:string,confirm?:string}[]>();
  const created:any[]=[],tried:any[]=[],prompts:{id:string,message:string,options:any}[]=[],aborted:string[]=[],removed:string[]=[];
  const hearing=new Map<string,Set<(e:any)=>void>>();
  const tell=(id:string,e:any)=>hearing.get(id)?.forEach(h=>h(e));
@@ -26,6 +28,7 @@ function fakeChats(){
  const api={
   get:(id:string)=>chats.get(id)&&{...chats.get(id)},
   children:(parent:string)=>[...chats.values()].filter(c=>c.parent===parent).map(c=>({...c})),
+  modes:(id:string)=>modesFor.get(id)??[],
   create:(o:any)=>{
    tried.push(o);
    if(o.parent==='gone')throw new TypeError('There is no chat gone');
@@ -57,7 +60,7 @@ function fakeChats(){
   remove:async(id:string)=>{removed.push(id);chats.delete(id);},
  };
  const hear=(id:string,h:(e:any)=>void)=>{const set=hearing.get(id)??new Set();hearing.set(id,set);set.add(h);return()=>{set.delete(h);};};
- return {api,hear,chats,created,tried,prompts,aborted,removed};
+ return {api,hear,chats,modesFor,created,tried,prompts,aborted,removed};
 }
 // The extension's settings, as its store hands them over: interrupt unless they say otherwise.
 let current:Settings=settingsOf({});
@@ -594,6 +597,81 @@ test('a kept subagent continued keeps the mode it was made in: the setting is no
  mode(undefined,{keep:true,inheritMode:false});
  await tool.execute('b',{task:'y',id:'child-1'},undefined,undefined,{});
  assert.deepEqual(f.tried.map(o=>o.mode),['code'],'no second child chat, so no second mode asked');
+ mode();
+});
+test('the agent names a model per assignment, from the list the settings say and with auto beside it; none is named without the list',async()=>{
+ play='retry';mode(undefined,{agentModels:['p/x','q/y']});
+ const {tool,created,starts}=load();
+ assert.deepEqual(tool.parameters.properties.model.enum,['auto','p/x','q/y']);
+ assert.match(tool.description,/Name model for the model it runs on; "auto" is the usual one\.$/);
+ const parent={model:{provider:'llama-swap',id:'model-b'}};
+ await tool.execute('a',{task:'x',model:'q/y'},undefined,undefined,parent);
+ assert.deepEqual(created[0].model,{provider:'q',id:'y'});
+ assert.equal(starts[0].detail,'Starting on q/y');
+ // "auto" and left out take the usual chain: here the parent's model.
+ await tool.execute('b',{task:'x',model:'auto'},undefined,undefined,parent);
+ assert.deepEqual(created[1].model,{provider:'llama-swap',id:'model-b'});
+ await tool.execute('c',{task:'x'},undefined,undefined,parent);
+ assert.deepEqual(created[2].model,{provider:'llama-swap',id:'model-b'});
+ mode();
+ const plain=load();
+ assert.equal(plain.tool.parameters.properties.model,undefined);
+ assert.doesNotMatch(plain.tool.description,/Name model/);
+});
+test('a model that is not in the list is refused before a chat is made or a slot is taken',async()=>{
+ play='retry';mode(undefined,{agentModels:['p/x']});
+ const f=fakeChats();
+ const {tool}=load(f);
+ const taken=slots().running;
+ await assert.rejects(tool.execute('a',{task:'x',model:'r/z'},undefined,undefined,{}),/A subagent cannot run on "r\/z": name one of p\/x, or "auto"\./);
+ assert.equal(f.created.length,0);
+ assert.equal(slots().running,taken);
+ mode();
+});
+test('the agent names the mode per assignment, from the modes the chat may be put in, and one that asks the person first only where the chat is in it',async()=>{
+ play='retry';mode(undefined,{agentModeChoice:true});
+ const f=fakeChats();f.chats.set('parent',{id:'parent',title:'P',status:'idle',mode:'pkg/focus'});
+ f.modesFor.set('parent',[{id:'standard'},{id:'code'},{id:'pkg/focus',confirm:'Asks first.'}]);
+ const {tool}=load(f,'parent');
+ assert.deepEqual(tool.parameters.properties.mode.enum,['standard','code','pkg/focus'],'the chat is in the mode that asks first, so it is named');
+ assert.match(tool.description,/Name mode for the mode it works in; leave it out for the usual one\.$/);
+ await tool.execute('a',{task:'x',mode:'standard'},undefined,undefined,{});
+ assert.equal(f.created[0].mode,'standard');
+ // Left out, the setting says: the chat's mode.
+ await tool.execute('b',{task:'x'},undefined,undefined,{});
+ assert.equal(f.created[1].mode,'pkg/focus');
+ // The chat not in the mode that asks first: it is not named, and a name the portal will not take is refused as it says it.
+ mode();mode(undefined,{agentModeChoice:true});
+ const f2=fakeChats();f2.chats.set('plain',{id:'plain',title:'P',status:'idle'});
+ f2.modesFor.set('plain',[{id:'standard'},{id:'code'},{id:'pkg/focus',confirm:'Asks first.'},{id:'custom/gone'}]);
+ const t2=load(f2,'plain').tool;
+ assert.deepEqual(t2.parameters.properties.mode.enum,['standard','code','custom/gone'],'the mode that asks first is not named where the chat is not in it');
+ await assert.rejects(t2.execute('c',{task:'x',mode:'custom/gone'},undefined,undefined,{}),/There is no mode "custom\/gone" for this child chat/);
+ assert.deepEqual(f2.tried.map(o=>o.mode),['custom/gone'],'no fall back to Standard for a mode the agent named');
+ assert.equal(f2.created.length,0);
+ // Neither chat may choose one (no modes): no mode is named.
+ mode();mode(undefined,{agentModeChoice:true});
+ const f3=fakeChats();
+ assert.equal(load(f3,'plain').tool.parameters.properties.mode,undefined);
+});
+test('a continued subagent keeps what it was made with: a model or mode named for it is not asked again',async()=>{
+ play='retry';mode(undefined,{keep:true,agentModels:['p/x'],agentModeChoice:true});
+ const f=fakeChats();f.chats.set('parent',{id:'parent',title:'P',status:'idle',mode:'code'});
+ f.modesFor.set('parent',[{id:'standard'},{id:'code'}]);
+ const {tool,created}=load(f,'parent');
+ await tool.execute('a',{task:'x',label:'K',model:'p/x',mode:'standard'},undefined,undefined,{model:{provider:'llama-swap',id:'model-b'}});
+ assert.deepEqual(created[0].model,{provider:'p',id:'x'});
+ assert.equal(created[0].mode,'standard','the named mode, as it stands');
+ await tool.execute('b',{task:'y',id:'child-1',model:'q/y',mode:'code'},undefined,undefined,{});
+ assert.equal(created.length,1,'no second child chat');
+ assert.deepEqual(f.tried.map(o=>[o.model,o.mode]),[[{provider:'p',id:'x'},'standard']],'the second ask nothing again');
+ mode();
+});
+test('what the agent may name per assignment is said in one clause when it may name both',()=>{
+ mode(undefined,{agentModels:['p/x'],agentModeChoice:true});
+ const f=fakeChats();f.modesFor.set('parent',[{id:'standard'}]);
+ const {tool}=load(f,'parent');
+ assert.match(tool.description,/Name model for the model it runs on and mode for the mode it works in; leave them out for the usual ones\.$/);
  mode();
 });
 test('subagents is there where the agent can talk to its subagents: in the background or with kept chats, not in interrupt mode alone',()=>{

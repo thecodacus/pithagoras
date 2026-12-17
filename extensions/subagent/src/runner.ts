@@ -1,9 +1,10 @@
-import type { Chat, ChildChatOptions, ChildRun } from "@pithagoras/extension-api/server";
+import type { Chat, ChatModeOption, ChildChatOptions, ChildRun } from "@pithagoras/extension-api/server";
 
 /** What the tool needs of the portal's child chats (`portal.chats`): stood in for by the tests. */
 export interface ChildChats {
   get(id: string): Chat | undefined;
   children(parent: string): Chat[];
+  modes(id: string): readonly ChatModeOption[];
   create(options: ChildChatOptions): Chat;
   prompt(id: string, message: string, options?: { steer?: boolean }): Promise<ChildRun>;
   abort(id: string): Promise<void>;

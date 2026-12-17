@@ -9,7 +9,7 @@ import semver from "semver";
 import express, { type NextFunction, type Request, type RequestHandler, type Response, type Router } from "express";
 import { agentOf, defaultAgent, listAgents } from "./agents.js";
 import { dataDirOf } from "./extension-data.js";
-import { childSessions, getSession, getSetting, listSessions, putSetting, recordAudit, sessionsByWorkspace, setServerHalfOffers, setServerHalvesAsked, markMcpServerDirect, mcpApprove, unmarkMcpServer, setTrustedMcpServers, toolExceptions, trustedMcpServers, untrustMcpServer, type SessionRow } from "./db.js";
+import { childSessions, getSession, getSetting, listSessions, modesFor, putSetting, recordAudit, sessionsByWorkspace, setServerHalfOffers, setServerHalvesAsked, markMcpServerDirect, mcpApprove, unmarkMcpServer, setTrustedMcpServers, toolExceptions, trustedMcpServers, untrustMcpServer, type SessionRow } from "./db.js";
 import { EXECUTOR_KIND } from "./executor-kind.js";
 import { takes, type ServerHalf } from "./extension-ui.js";
 import { moduleAt } from "./half-modules.js";
@@ -797,6 +797,12 @@ function portalFor(ext: Running): ServerPortal {
         return [...found.values()];
       },
       folder,
+      // The modes the picker offers this chat, as it may be put in them: nothing where it may not choose one, or no such
+      // chat. What a mode does past its id (and `confirm`'s rule for a child) is the caller's and the mode's own.
+      modes: (id) => {
+        const row = getSession(id);
+        return row ? modesFor(row).map(({ id: mode, confirm }) => (confirm ? { id: mode, confirm } : { id: mode })) : [];
+      },
       owner: (id) => {
         const row = getSession(id);
         return row ? chatOwner(row.workspace) : undefined;

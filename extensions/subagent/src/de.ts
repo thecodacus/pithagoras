@@ -30,10 +30,13 @@ export const de: Record<string, string | Plural> = {
   "Its chat is gone: it was deleted, or the subagent was stopped before it started.":
     "Sein Chat ist nicht mehr da: Er wurde gelöscht, oder der Subagent wurde gestoppt, bevor er anfing.",
   "Keep subagent chats": "Chats der Subagents behalten",
+  "Let the agent choose the subagent's mode": "Der Agent darf den Modus der Subagents wählen",
   "Loading…": "Wird geladen…",
   "Message for {name}": "Nachricht an {name}",
   "Model": "Modell",
+  "Models the agent can pick per assignment": "Modelle, die der Agent pro Auftrag wählen darf",
   "More at once": "Mehr gleichzeitig",
+  "No models are set up.": "Es sind keine Modelle eingerichtet.",
   "No subagents in this chat yet. An extension's agent shows up here while it works, if the extension speaks the subagent protocol.":
     "In diesem Chat gibt es noch keine Subagents. Der Agent einer Erweiterung erscheint hier, während er arbeitet, wenn die Erweiterung das Subagent-Protokoll spricht.",
   "Open": "Öffnen",
@@ -60,6 +63,10 @@ export const de: Record<string, string | Plural> = {
   "The agents working beside this one": "Die Agenten, die neben diesem arbeiten",
   "The model the chat is on when it starts one": "Das Modell, das der Chat hat, wenn er einen startet",
   "The one it is on when it starts one": "Das Modell, das er hat, wenn er einen startet",
+  "The subagent tool may be asked to run a subagent on one of these, and on the usual one. Only these are named to the model — every name costs tokens on every request, so keep the list short.":
+    "Das Subagent-Tool kann dann gefragt werden, einen Subagenten auf einem dieser Modelle laufen zu lassen, und auf dem üblichen. Nur diese werden dem Modell genannt — jeder Name kostet Tokens bei jeder Anfrage, also halte die Liste kurz.",
+  "The tool may then be asked for the mode a subagent works in: one its chat may be put in, Standard included. Off, it works as \"Subagents work in the chat's mode\" says.":
+    "Das Tool kann dann nach dem Modus gefragt werden, in dem ein Subagent arbeitet: einem, in den sein Chat gelegt werden kann, Standard mitgerechnet. Aus, arbeitet er, wie „Subagents arbeiten im Modus des Chats“ es sagt.",
   "This chat's model": "Das Modell dieses Chats",
   "this chat's model": "das Modell dieses Chats",
   "This subagent does not take messages.": "Dieser Subagent nimmt keine Nachrichten an.",
