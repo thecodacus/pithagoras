@@ -55,11 +55,6 @@ const isMarkdown = (p: string) => /\.(md|markdown|mdx)$/i.test(p);
 
 /** By its name only: whether it is one is the server's to say, from its bytes, and a refusal falls back to the note. */
 const looksLikePicture = (p: string) => /\.(png|jpe?g|gif|webp)$/i.test(p);
-/**
- * The largest code file shown in colour. Colouring takes about a tenth of a millisecond a line, and is done again each
- * time typing pauses: past this a larger one would hold the page up, so it is plain text, as any other file is.
- */
-const COLOURED_BYTES = 128 * 1024;
 
 /** A picture, shown instead of the "not text" note; a file that turns out not to be one gets the note after all. */
 function FilePicture({ src, name }: { src: string; name: string }) {
@@ -669,7 +664,7 @@ export const FilesPanel = memo(function FilesPanel({
   const crumbs = dir ? dir.split("/") : [];
   const shown = showHidden ? entries : entries.filter((e) => !e.name.startsWith("."));
   // A code file's text is shown in colour (see CodeText), in the same box.
-  const language = file && file.size <= COLOURED_BYTES ? languageOf(file.path) : null;
+  const language = file ? languageOf(file.path) : null;
   const textBox = (path: string) => ({
     value: draft,
     readOnly: !writable,

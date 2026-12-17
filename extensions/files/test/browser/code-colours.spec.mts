@@ -1,4 +1,4 @@
-import { type Page } from '@playwright/test';
+import { type Locator, type Page } from '@playwright/test';
 import { test, expect } from '../../../../tests/browser/portal-mock';
 
 // Files, as a portal that ships it has it.
@@ -15,9 +15,17 @@ const code = [
   '',
 ].join('\n');
 
-/** The Files panel over a folder with a code file and a plain one, opened on `name`. */
+/** Code longer than is coloured (128 K characters), in long lines: a browser takes its time over each line put in. */
+const tooLong = `${code}${`// ${'one more line of the file, '.repeat(4)}and a long one\n`.repeat(1100)}`;
+
+/** The Files panel over a folder with code files and a plain one, opened on `name`. */
 async function open(page: Page, name: string) {
-  const disk: Record<string, string> = { 'app.ts': code, 'long.ts': Array.from({ length: 200 }, (_, i) => `const line${i} = ${i};\n`).join(''), 'notes.txt': 'just words\n' };
+  const disk: Record<string, string> = {
+    'app.ts': code,
+    'long.ts': Array.from({ length: 200 }, (_, i) => `const line${i} = ${i};\n`).join(''),
+    'big.ts': tooLong,
+    'notes.txt': 'just words\n',
+  };
   await page.route('**/api/x/pithagoras-files/chats/*/file*', (route) => {
     const url = new URL(route.request().url());
     if (url.pathname.endsWith('/files')) {
@@ -89,4 +97,59 @@ test('a file that is not code is the plain box it was', async ({ page }) => {
   const box = await open(page, 'notes.txt');
   await expect(box).toHaveValue('just words\n');
   await expect(page.locator('.files-code')).toHaveCount(0);
+});
+
+/** Marks the box, to tell later whether it is still the same one. */
+const mark = (box: Locator) => box.evaluate((el) => ((el as HTMLTextAreaElement & { marked?: true }).marked = true));
+const marked = (box: Locator) => box.evaluate((el) => (el as HTMLTextAreaElement & { marked?: true }).marked === true);
+
+test('text typed past the length that is coloured is plain, in the same box, and coloured again once short enough', async ({ page }) => {
+  const box = await open(page, 'app.ts');
+  await expect(drawn(page).locator('.hljs-keyword').first()).toBeVisible();
+  await mark(box);
+  await box.fill(tooLong);
+  await expect(drawn(page)).toHaveCount(0);
+  expect(await box.evaluate((el) => getComputedStyle(el).color)).not.toBe('rgba(0, 0, 0, 0)');
+  // Typed into where it was, and still typed into.
+  await expect(box).toBeFocused();
+  expect(await marked(box)).toBe(true);
+  expect(await box.evaluate((el: HTMLTextAreaElement) => el.selectionStart === el.value.length)).toBe(true);
+  // Scrolled by the box itself now, from where it was.
+  expect(await box.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
+  await box.fill(code);
+  await expect(drawn(page).locator('.hljs-title', { hasText: 'greet' })).toBeVisible();
+  await expect(box).toBeFocused();
+  expect(await marked(box)).toBe(true);
+  expect(await alike(page)).toEqual({ width: 0, height: 0 });
+});
+
+test('a code file too long to colour is plain, and saving it short enough to colour keeps the box', async ({ page }) => {
+  const box = await open(page, 'big.ts');
+  await expect(box).toHaveValue(tooLong);
+  await expect(drawn(page)).toHaveCount(0);
+  await mark(box);
+  await box.fill(code);
+  await page.keyboard.press('ControlOrMeta+s');
+  await expect(drawn(page).locator('.hljs-keyword').first()).toBeVisible();
+  await expect(box).toBeFocused();
+  expect(await marked(box)).toBe(true);
+});
+
+test('where it is typed stays in view as the text grows too long to colour, and as it shrinks back', async ({ page }) => {
+  const box = await open(page, 'long.ts');
+  await expect(drawn(page).locator('.hljs-keyword').first()).toBeVisible();
+  const short = await box.inputValue();
+  await box.click();
+  await box.evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(el.value.length, el.value.length));
+  await page.keyboard.insertText(tooLong);
+  await expect(drawn(page)).toHaveCount(0);
+  // Plain: the box scrolls itself, to where the text was put in.
+  expect(await box.evaluate((el) => el.scrollHeight > el.clientHeight * 2 && el.scrollTop + el.clientHeight >= el.scrollHeight - 40)).toBe(true);
+  await box.evaluate((el: HTMLTextAreaElement, from) => el.setSelectionRange(from, el.value.length), short.length);
+  await page.keyboard.press('Backspace');
+  await expect(box).toHaveValue(short);
+  await expect(drawn(page).locator('.hljs-keyword').first()).toBeVisible();
+  // In colour again: the frame scrolls, to where the text was taken out.
+  const frame = page.locator('.files-code');
+  expect(await frame.evaluate((el) => el.scrollHeight > el.clientHeight * 2 && el.scrollTop + el.clientHeight >= el.scrollHeight - 40)).toBe(true);
 });

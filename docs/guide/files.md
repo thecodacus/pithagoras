@@ -39,8 +39,9 @@ box and its conversation use as well.
   Kotlin, Swift, Ruby, PHP, Perl, Lua, R, SQL, GraphQL, HTML and XML, CSS, SCSS
   and Less, JSON, YAML, TOML and INI, Markdown's source, diffs, a `Dockerfile` and
   a `Makefile`. It is edited as any text file is. What you type is coloured once
-  you pause, and the lines you did not change keep their colours meanwhile. A file
-  over 128 KB is plain text, as colouring one that long would hold the page up.
+  you pause, and the lines you did not change keep their colours meanwhile. Text
+  over about 128 KB is plain, as colouring that much would hold the page up; it
+  stays the box you are typing in as it grows past that and back.
 - **Read markdown as a page.** A `.md`, `.markdown` or `.mdx` file opens as the
   rendered page, with headings, lists, code and tables drawn. A button in its
   header swaps to the source, to edit it, and back. The page follows what you type, even
