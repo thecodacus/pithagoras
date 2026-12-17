@@ -1,5 +1,6 @@
 import { knownTools, lazySetLabels, resolvedLazy, sizedTools, toolGroupNames, toolMarks, unseenMcpServers } from "./db.js";
 import { headLazy, ruleTag, type LazyHead } from "./tool-lazy.js";
+import { mcpNamespace } from "./pi/mcp-origin.js";
 import { TOOL_SEARCH } from "./pi/tool-search-names.js";
 
 /** How many groups the hint names, and how many of a group's tools: it is in the system prompt of every request of the chat. */
@@ -53,6 +54,14 @@ export function buildLazyHead(pinned: readonly string[] = [], off: ReadonlySet<s
   const lazyTools = inHead.map((tool) => said.get(tool.name));
   const voice = [...new Set(lazyTools.flatMap((tool) => tool?.voice ?? []))];
   const given = toolGroupNames();
-  const groups = [...lazySetLabels(names), ...unseen.map((server) => ({ label: given[server] ?? server, tools: [] as string[] }))];
+  // The hint names a server's tools without pi's `mcp__<server>__` prefix: the prefix repeats the group's own name, and the
+  // names there are to find the tools by, which search does with words. A name shown so is the tool's tail after a `__`,
+  // and tool_search reads it back to the tool (the tail of find's near match), so the hint teaches no name that answers to nothing.
+  const short = (name: string): string => {
+    const server = said.get(name)?.mcp;
+    const prefix = server ? `${mcpNamespace(server)}__` : "";
+    return prefix && name.startsWith(prefix) ? name.slice(prefix.length) : name;
+  };
+  const groups = [...lazySetLabels(names).map(({ label, tools }) => ({ label, tools: tools.map(short) })), ...unseen.map((server) => ({ label: given[server] ?? server, tools: [] as string[] }))];
   return { v: 1, ...head, hint: lazyHintOf(groups), outside: lazyTools.some((tool) => tool?.outside === true), voice, tag: ruleTag() };
 }

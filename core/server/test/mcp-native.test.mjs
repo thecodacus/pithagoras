@@ -168,6 +168,11 @@ test("what a chat's head makes of servers: one nothing has been seen of is lazy 
   // Once a chat has seen a server's tools, the threshold decides: a small server is in the list.
   db.rememberTools([db.remembered({ name: "mcp__alpha__ping", source: "alpha", mcp: "alpha", tokens: 50 }), db.remembered({ name: "mcp__alpha__echo", source: "alpha", mcp: "alpha", tokens: 50 })]);
   assert.deepEqual(buildLazyHead().lazy, ["gamma"]);
+  // Marked lazy with tools seen: the hint names them without pi's `mcp__<server>__` prefix, which repeats the group's label.
+  db.setToolMarks({ alpha: "lazy" });
+  const marked = buildLazyHead().hint;
+  assert.match(marked, /alpha \(echo, ping\)/);
+  assert.doesNotMatch(marked, /mcp__/);
   db.setToolMarks({});
 });
 
