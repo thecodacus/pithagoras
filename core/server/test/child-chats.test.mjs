@@ -374,6 +374,18 @@ test("a mode that asks the person first is for a child only where its parent is 
   assert.deepEqual([given.provider, given.model, given.thinking_level], ["other", "big", "high"], "a model it is given, over its mode's");
 });
 
+test("chats.modes names the modes a chat may be put in — the portal's own, then the person's, then the extensions' in the order offered — with confirm as it is, and none for a chat not there or that may not choose", () => {
+  const parent = chat();
+  const mine = createCustomMode({ label: "Careful listing", description: "Thinks a lot" });
+  const listed = helper.chats.modes(parent);
+  assert.deepEqual(listed[0], { id: "standard" }, "the portal's own first");
+  assert.deepEqual(listed[1], { id: "code" });
+  assert.ok(listed.some((one) => one.id === `custom/${mine.id}`), "the person's, between them and the extensions'");
+  assert.deepEqual(listed.at(-1), { id: "moded/focus", confirm: "Focus mode works with fewer checks." }, "an extension's last, with what it asks");
+  assert.deepEqual(helper.chats.modes("no-such-chat"), [], "no such chat");
+  assert.deepEqual(helper.chats.modes(chat({ kind: "agent", channel_slug: "tg" })), [], "an agent chat reached through a channel has nobody to put it in a mode");
+});
+
 test("a child put in Standard or another mode keeps the tools its parent's mode took away; one asked into its parent's mode takes the parent's model and effort", async () => {
   const mine = createCustomMode({ label: "Review only", description: "Cannot change the folder" });
   updateCustomMode(mine.id, { provider: "fake", model: "mode-model", thinking_level: "high" });

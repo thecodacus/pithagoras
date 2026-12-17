@@ -14,7 +14,7 @@ const BASE = '/api/x/pithagoras-subagent';
 async function portal(page: Page, { down = false } = {}) {
   const sent: unknown[] = [];
   const failing = { down };
-  const state = { mode: 'interrupt', maxParallel: 1, maxParallelLimit: 16, model: 'auto', keep: false, inheritMode: true };
+  const state = { mode: 'interrupt', maxParallel: 1, maxParallelLimit: 16, model: 'auto', keep: false, inheritMode: true, agentModels: [], agentModelsLimit: 8, agentModeChoice: false };
   await mockPortal(page, ({ path, method, json }) => {
     // Settings lists the extension as the portal has it installed.
     if (path === '/api/extensions' && method === 'GET') return { settingsPath: '/a/settings.json', extensions: [{ spec: 'extensions/subagent', name: 'pithagoras-subagent', version: '0.2.0', settings: [] }] };
@@ -132,4 +132,29 @@ test("subagents work in the chat's mode unless switched off here", async ({ page
   await inherit.click();
   await expect(inherit).toBeChecked();
   expect(sent).toEqual([{ inheritMode: false }, { inheritMode: true }]);
+});
+
+test('the agent may name a subagent to run on the models listed here, and no others', async ({ page }) => {
+  const { sent } = await portal(page);
+  await page.goto('/settings/x/pithagoras-subagent');
+  const list = settings(page).locator('[data-setting="Models the agent can pick per assignment"]');
+  await expect(list.getByRole('checkbox', { name: 'p/m', exact: true })).not.toBeChecked();
+  await list.getByRole('checkbox', { name: 'p/m', exact: true }).check();
+  await expect(list.getByRole('checkbox', { name: 'p/m', exact: true })).toBeChecked();
+  expect(sent).toEqual([{ agentModels: ['p/m'] }]);
+  await list.getByRole('checkbox', { name: 'llama-swap/model-b' }).check();
+  expect(sent).toEqual([{ agentModels: ['p/m'] }, { agentModels: ['p/m', 'llama-swap/model-b'] }]);
+  await list.getByRole('checkbox', { name: 'p/m', exact: true }).uncheck();
+  expect(sent).toEqual([{ agentModels: ['p/m'] }, { agentModels: ['p/m', 'llama-swap/model-b'] }, { agentModels: ['llama-swap/model-b'] }]);
+});
+
+test("the agent names the subagent's mode only when the switch is on", async ({ page }) => {
+  const { sent } = await portal(page);
+  await page.goto('/settings/x/pithagoras-subagent');
+  const choice = settings(page).getByRole('switch', { name: "Let the agent choose the subagent's mode" });
+  await expect(choice).not.toBeChecked();
+  await expect(settings(page).getByText(/The tool may then be asked for the mode a subagent works in/)).toBeVisible();
+  await choice.click();
+  await expect(choice).toBeChecked();
+  expect(sent).toEqual([{ agentModeChoice: true }]);
 });

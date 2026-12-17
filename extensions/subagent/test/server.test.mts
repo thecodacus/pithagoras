@@ -20,22 +20,22 @@ const put = (url: string, body: unknown) => fetch(url, { method: "PUT", headers:
 const shown = async () => (await fetch(`${at}/settings`)).json();
 
 test("the settings start as the tool does without being told, are saved for their owner alone, and reload the chats", async () => {
-  assert.deepEqual(await shown(), { mode: "interrupt", maxParallel: 1, model: "auto", keep: false, inheritMode: true, maxParallelLimit: 16 });
-  const saved = await put(`${at}/settings`, { mode: "background", maxParallel: 3, model: "llama-swap/model-b", keep: true, inheritMode: false });
+  assert.deepEqual(await shown(), { mode: "interrupt", maxParallel: 1, model: "auto", keep: false, inheritMode: true, agentModels: [], maxParallelLimit: 16, agentModelsLimit: 8, agentModeChoice: false });
+  const saved = await put(`${at}/settings`, { mode: "background", maxParallel: 3, model: "llama-swap/model-b", keep: true, inheritMode: false, agentModels: ["vllm/model-a", "llama-swap/model-b"], agentModeChoice: true });
   assert.equal(saved.status, 200);
-  assert.deepEqual(await saved.json(), { mode: "background", maxParallel: 3, model: "llama-swap/model-b", keep: true, inheritMode: false, maxParallelLimit: 16, reloaded: 0, waiting: 0 });
-  assert.deepEqual(await shown(), { mode: "background", maxParallel: 3, model: "llama-swap/model-b", keep: true, inheritMode: false, maxParallelLimit: 16 });
+  assert.deepEqual(await saved.json(), { mode: "background", maxParallel: 3, model: "llama-swap/model-b", keep: true, inheritMode: false, agentModels: ["vllm/model-a", "llama-swap/model-b"], agentModeChoice: true, maxParallelLimit: 16, agentModelsLimit: 8, reloaded: 0, waiting: 0 });
+  assert.deepEqual(await shown(), { mode: "background", maxParallel: 3, model: "llama-swap/model-b", keep: true, inheritMode: false, agentModels: ["vllm/model-a", "llama-swap/model-b"], maxParallelLimit: 16, agentModelsLimit: 8, agentModeChoice: true });
   const file = path.join(portal.data, "settings.json");
-  assert.deepEqual(JSON.parse(readFileSync(file, "utf8")), { mode: "background", maxParallel: 3, model: "llama-swap/model-b", keep: true, inheritMode: false });
+  assert.deepEqual(JSON.parse(readFileSync(file, "utf8")), { mode: "background", maxParallel: 3, model: "llama-swap/model-b", keep: true, inheritMode: false, agentModels: ["vllm/model-a", "llama-swap/model-b"], agentModeChoice: true });
   assert.equal(statSync(file).mode & 0o777, 0o600);
   // One change at a time keeps the rest; a default is left out of the file.
   await put(`${at}/settings`, { mode: "interrupt" });
-  assert.deepEqual(JSON.parse(readFileSync(file, "utf8")), { maxParallel: 3, model: "llama-swap/model-b", keep: true, inheritMode: false });
-  await put(`${at}/settings`, { maxParallel: 1, model: "auto", keep: false, inheritMode: true });
+  assert.deepEqual(JSON.parse(readFileSync(file, "utf8")), { maxParallel: 3, model: "llama-swap/model-b", keep: true, inheritMode: false, agentModels: ["vllm/model-a", "llama-swap/model-b"], agentModeChoice: true });
+  await put(`${at}/settings`, { maxParallel: 1, model: "auto", keep: false, inheritMode: true, agentModels: [], agentModeChoice: false });
   assert.deepEqual(JSON.parse(readFileSync(file, "utf8")), {});
 });
 
-test("what is not a mode, a limit from 1 to 16, a model or a yes or no for keeping or the chat's mode is refused, and nothing is saved", async () => {
+test("what is not a mode, a limit from 1 to 16, a model, a yes or no for keeping or the chat's mode, or a list of at most 8 provider/model and a yes or no for the mode the agent may name, is refused, and nothing is saved", async () => {
   const before = await shown();
   for (const [body, error] of [
     [{ mode: "sideways" }, "mode must be interrupt or background"],
@@ -49,6 +49,11 @@ test("what is not a mode, a limit from 1 to 16, a model or a yes or no for keepi
     [{ inheritMode: "yes" }, "inheritMode must be true or false"],
     // The switch is Settings → Extensions': off is not this address's to do.
     [{ enabled: false, mode: "background" }, "The subagent tool is switched off in Settings → Extensions (PUT /api/extensions/enabled)"],
+    [{ agentModels: "p/x" }, "agentModels must be a list of at most 8 provider/model, \"auto\" not among them"],
+    [{ agentModels: ["auto"] }, "agentModels must be a list of at most 8 provider/model, \"auto\" not among them"],
+    [{ agentModels: ["no-slash"] }, "agentModels must be a list of at most 8 provider/model, \"auto\" not among them"],
+    [{ agentModels: Array.from({ length: 9 }, (_, i) => `p/m${i}`) }, "agentModels must be a list of at most 8 provider/model, \"auto\" not among them"],
+    [{ agentModeChoice: "yes" }, "agentModeChoice must be true or false"],
   ] as const) {
     const answer = await put(`${at}/settings`, body);
     assert.deepEqual([answer.status, (await answer.json()).error], [400, error], JSON.stringify(body));
@@ -182,7 +187,7 @@ test("a mode the portal will not put a child in is worked in as Standard", async
   assert.deepEqual(asked.map((o) => o.mode), ["custom/gone", "standard"]);
 });
 
-test("the chats are loaded again where the mode, the limit or keeping changed, not for what is read as a subagent starts", async () => {
+test("the chats are loaded again where the mode, the limit, keeping or what the agent may name per assignment changed, not for what is read as a subagent starts", async () => {
   let reloads = 0;
   portal.host.setChatBridge(bridge({ reload: async () => (reloads++, { reloaded: 2, waiting: 1 }) }) as any);
   const change = async (body: unknown) => (await put(`${at}/settings`, body)).json();
@@ -194,7 +199,14 @@ test("the chats are loaded again where the mode, the limit or keeping changed, n
   await change({ maxParallel: 2 });
   await change({ mode: "background" });
   assert.equal(reloads, 3);
-  await change({ mode: "interrupt", maxParallel: 1, keep: false, model: "auto", inheritMode: true });
+  // What the agent may name per assignment is in the tool's description and parameters: each reloads them.
+  await change({ agentModels: ["llama-swap/model-b"] });
+  assert.equal(reloads, 4);
+  await change({ agentModels: ["llama-swap/model-b"] });
+  assert.equal(reloads, 4, "the same list, so the tool tells it the same");
+  await change({ agentModeChoice: true });
+  assert.equal(reloads, 5);
+  await change({ mode: "interrupt", maxParallel: 1, keep: false, model: "auto", inheritMode: true, agentModels: [], agentModeChoice: false });
 });
 
 /** The portal's side of the chat bridge, over stand-ins that make no chats: `over` replaces what it says. */

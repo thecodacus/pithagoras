@@ -189,6 +189,32 @@ while the extension was off; `/api/x/pithagoras-subagent/chats/:id/model`, see
 the [API](/reference/api)). The portal no longer keeps a chat's choice, and answers
 the protocol's `subagent:v1:config` with nothing.
 
+### What the agent can name per assignment
+
+By default the agent names neither, and the tool has no parameter for it. The
+Subagents page has two switches for it, checked as a call comes and before a
+subagent is made or a slot is taken:
+
+- **Models the agent can pick per assignment**: models you choose, at most 8,
+  each "provider/model". The tool then takes a `model`, and names these and
+  "auto" to the model — and no others, so the list stays what it says. Every
+  name is tokens on every request, which is why the list is yours and short: a
+  model you did not name is refused, with the list said back. "auto" and left
+  out take the chain above.
+- **Let the agent choose the subagent's mode**: the tool then takes a `mode`,
+  one of the modes the chat may be put in — Standard and the chat's own mode
+  included (as [`chats.modes`](/guide/extension-ui) gives them). A mode that
+  asks you first is named only where the chat is in it already, as the portal
+  gives one to a child only there. A named mode is asked for as it is: one the
+  portal will not put a child in is refused as the portal says it, and the fall
+  back to Standard is for the chat's own mode being gone, not for a name the
+  agent chose.
+
+What is named is for that one subagent's new chat: a kept one that is continued
+keeps the model and mode it was made with. Both are in what the tool tells the
+model, so changing either setting reloads the open chats, as the mode and the
+limit do.
+
 ### Subagents at once
 
 **Subagents at once** (default 1) is how many run at the same time, across

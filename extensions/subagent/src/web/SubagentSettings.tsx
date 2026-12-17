@@ -4,8 +4,9 @@ import { Select, msg, portal, t, tp, tx } from "../portal";
 
 /**
  * The subagent extension's page in Settings: how a subagent runs against the agent, what it runs on unless its chat
- * says otherwise, how many run at once, whether their chats are kept, and whether they work in their chat's mode. It
- * is switched on and off in Settings → Extensions, like any extension.
+ * says otherwise, how many run at once, whether their chats are kept, whether they work in their chat's mode, and what
+ * the agent may name per assignment: the models and the mode. It is switched on and off in Settings → Extensions, like
+ * any extension.
  */
 
 type Mode = "interrupt" | "background";
@@ -22,6 +23,12 @@ interface Shown {
   keep: boolean;
   /** Whether a subagent's chat is made in the mode of the chat it works for, rather than in Standard. */
   inheritMode: boolean;
+  /** The models the agent may name a subagent to run on, per assignment: "provider/model" each. */
+  agentModels: string[];
+  /** The most models may be named: each one is tokens on every request. */
+  agentModelsLimit: number;
+  /** Whether the agent may name the mode a subagent works in, per assignment. */
+  agentModeChoice: boolean;
 }
 
 /** A model pi can use now, as the portal lists them (GET /api/models). */
@@ -33,7 +40,8 @@ interface Model {
 
 const settingsUrl = () => portal.api.url("/settings");
 const readSettings = () => portal.api.json<Shown>(settingsUrl());
-const saveSettings = async (change: Partial<Pick<Shown, "mode" | "maxParallel" | "model" | "keep" | "inheritMode">>) => {
+type Change = Partial<Pick<Shown, "mode" | "maxParallel" | "model" | "keep" | "inheritMode" | "agentModels" | "agentModeChoice">>;
+const saveSettings = async (change: Change) => {
   const saved = await portal.api.json<Shown & { reloaded: number; waiting: number }>(settingsUrl(), { method: "PUT", body: JSON.stringify(change) });
   // Each chat's model menu says what its default is: asked again when next shown.
   if (change.model !== undefined) forgetChoices();
@@ -89,7 +97,7 @@ export function SubagentSettings() {
   if (!shown) return failed ? <ui.LoadFailed error={failed} onRetry={read} /> : <p className="text-sm text-fg-subtle">{t("Loading…")}</p>;
   const s = shown;
 
-  const change = async (patch: Partial<Pick<Shown, "mode" | "maxParallel" | "model" | "keep" | "inheritMode">>) => {
+  const change = async (patch: Change) => {
     setBusy(true);
     setNote(null);
     setError(null);
@@ -155,6 +163,38 @@ export function SubagentSettings() {
             ]}
           />
         </div>
+        <div data-setting={t("Models the agent can pick per assignment")} className="rounded-xl border border-line bg-raised/40 p-3">
+          <p className="text-sm text-fg">{t("Models the agent can pick per assignment")}</p>
+          <span className="mt-0.5 block text-xs text-fg-faint">
+            {t("The subagent tool may be asked to run a subagent on one of these, and on the usual one. Only these are named to the model — every name costs tokens on every request, so keep the list short.")}
+          </span>
+          {models.length === 0 && !s.agentModels.length ? (
+            <p className="mt-2 text-xs text-fg-subtle">{t("No models are set up.")}</p>
+          ) : (
+            <div className="mt-2 max-h-44 space-y-1 overflow-y-auto pr-1">
+              {[...new Set([...s.agentModels, ...models.map((m) => `${m.provider}/${m.id}`)])].map((value) => {
+                const on = s.agentModels.includes(value);
+                const m = models.find((one) => `${one.provider}/${one.id}` === value);
+                return (
+                  <label key={value} className="flex cursor-pointer items-center gap-2 rounded-lg p-1 hover:bg-fg/5">
+                    <input
+                      type="checkbox"
+                      aria-label={value}
+                      checked={on}
+                      disabled={busy || (!on && s.agentModels.length >= s.agentModelsLimit)}
+                      onChange={() => void change({ agentModels: on ? s.agentModels.filter((x) => x !== value) : [...s.agentModels, value] })}
+                      className="accent-current"
+                    />
+                    <span className="min-w-0 text-sm text-fg">
+                      {m?.name || value}
+                      {m && <span className="text-fg-faint"> · {value}</span>}
+                    </span>
+                  </label>
+                );
+              })}
+            </div>
+          )}
+        </div>
         <div data-setting={t("Subagents at once")} className="flex items-start gap-3 rounded-xl border border-line bg-raised/40 p-3">
           <div className="min-w-0 flex-1 text-sm text-fg">
             {t("Subagents at once")}
@@ -200,6 +240,15 @@ export function SubagentSettings() {
             on={s.inheritMode}
             disabled={busy}
             onChange={(inheritMode) => void change({ inheritMode })}
+          />
+        </div>
+        <div data-setting={t("Let the agent choose the subagent's mode")} className="rounded-xl border border-line bg-raised/40 p-3">
+          <ui.SwitchRow
+            title={t("Let the agent choose the subagent's mode")}
+            detail={t("The tool may then be asked for the mode a subagent works in: one its chat may be put in, Standard included. Off, it works as \"Subagents work in the chat's mode\" says.")}
+            on={s.agentModeChoice}
+            disabled={busy}
+            onChange={(agentModeChoice) => void change({ agentModeChoice })}
           />
         </div>
         {busy && <p className="text-xs text-fg-subtle">{t("Applying…")}</p>}
