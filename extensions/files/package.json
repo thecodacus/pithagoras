@@ -8,6 +8,7 @@
   "pithagoras": { "client": "./web/client.js", "style": "./web/client.css", "server": "./server.js" },
   "scripts": { "build": "node build.mjs && tsc --noEmit -p ." },
   "devDependencies": {
+    "highlight.js": "11.13.0",
     "react-icons": "5.7.0"
   },
   "license": "Apache-2.0"
