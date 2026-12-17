@@ -539,9 +539,11 @@ A tool that its extension keeps inactive (one that waits for its moment) is not 
 either, and marking it lazy does not switch it on.
 
 The model is shown one short line in the system prompt instead of the tools, naming the lazy groups and a few of
-their tools, for example "These tools are not in your list: Browser (browser_click, browser_navigate,
-browser_snapshot and 8 more). Search them with the tool_search tool before you say you cannot do something.", and
-one sentence that what a search or a describe of `tool_search` returns carries the tools' usage rules on lines that
+their tools — a server's tools under the tail of pi's name for them, with the `mcp__<server>__` prefix taken off,
+as the group's name is already there, unless another tool has that tail too, and then under the full name — for
+example "These tools are not in your list: Browser (browser_click,
+browser_navigate, browser_snapshot and 8 more). Search them with the tool_search tool before you say you cannot do
+something.", and one sentence that what a search or a describe of `tool_search` returns carries the tools' usage rules on lines that
 start with `Rule` and the chat's own tag, a random word made with the chat (`Rule 3f9a07c2:`). Only those lines count:
 a page, a file or an MCP server's description that writes a line starting with `Rule:` has no tag, and the tag is
 taken out of every text of a tool's that the search quotes and of the text of every result of every other tool (a picture is not read for it), however it is
@@ -571,7 +573,8 @@ An MCP server's tool gives no rule lines.
 A call is the same call as a direct one: `tool_search` runs it through pi's own `executeTool`, which checks and
 converts the arguments, puts it through the extensions' hooks, the guard's among them, and queues the calls of tools that run one at
 a time. The page shows it as a call of the tool it called. Names are met halfway for `search` and `describe`: a name with
-other case, hyphens or dots for underscores finds the tool. A `call` takes the tool's own name, and one by another
+other case, hyphens or dots for underscores finds the tool, and a server's tool by the tail of its name after a `__`,
+which is how the line above names it. A `call` takes the tool's own name, and one by another
 spelling is refused with that name, which the model then calls it by: the call's name is what the page, the browser's
 view and the canvas follow. A lazy tool is also active, so a model that calls it by its own name after finding it runs it, through the
 guard. `tool_search` is offered only to a chat that has a lazy tool, so with nothing lazy there is no extra tool, and

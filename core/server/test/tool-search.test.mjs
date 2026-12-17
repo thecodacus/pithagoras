@@ -449,6 +449,23 @@ test("a name that is a lazy tool's with another case, a hyphen or a dot is the t
   assert.equal(starts[2].args.name, "docs_export");
 });
 
+test("a server's tool by the tail the hint shows it under is the tool to describe, and a call is told the tool's own name", async () => {
+  const { results } = await run(
+    [via("describe", { name: "page" }), via("call", { name: "page", args: { url: "x" } }), via("describe", { name: "open" }), via("describe", { name: "pages_page" })],
+    { lazy: headOf("mcp__pages__page") },
+  );
+  assert.equal(results[0].isError, false);
+  assert.match(textOf(results[0]), /Read a web page/);
+  assert.equal(results[1].isError, true);
+  assert.match(textOf(results[1]), /\\"page\\" is called \\"mcp__pages__page\\": call it by that name/);
+  // A tail is what follows a `__`: neither `open`, which has no underscore at all, nor `pages_page`, whose one
+  // underscore is not the double one that starts the tail, is the tail of any tool's name.
+  assert.equal(results[2].isError, true);
+  assert.match(textOf(results[2]), /There is no lazy tool called \\"open\\"/);
+  assert.equal(results[3].isError, true);
+  assert.match(textOf(results[3]), /There is no lazy tool called \\"pages_page\\"/);
+});
+
 test("a call without what the tool requires says what is missing, and does not run it", async () => {
   const { results } = await run([via("call", { name: "docs_export", args: {} })], lazy);
   assert.equal(results[0].isError, true);
