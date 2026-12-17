@@ -99,6 +99,26 @@ test('a run the agent has said something after folds to its line', async ({ page
   await expect(run.locator('.chat-tool')).toHaveCount(0);
 });
 
+test('a call with a long command stays inside the conversation, alone in its run as in a run of more', async ({ page }) => {
+  await page.setViewportSize({ width: 1300, height: 800 });
+  await page.goto('/tests/chat.html?phase=tools');
+  const command = `cd /workspaces/${'a-long-folder-name/'.repeat(6)} && sleep 285; curl -s "https://api.example.test/repos/x/runs/50154365956" 2>/dev/null`;
+  await emit(page, 'message_end', { streamId: 'x9', message: { role: 'assistant', content: [{ type: 'text', text: 'Waiting on the build:' }, { type: 'toolCall', id: 'lb', name: 'bash', arguments: {} }] } });
+  await emit(page, 'tool_execution_start', { toolCallId: 'lb', toolName: 'bash', args: { command } });
+  const run = page.locator('.chat-steps').last();
+  const fits = async () => {
+    await run.evaluate((el) => Promise.all(el.getAnimations({ subtree: true }).filter((a) => a.effect?.getComputedTiming().iterations !== Infinity).map((a) => a.finished)));
+    const [list, card] = [(await page.locator('.chat-list').boundingBox())!, (await run.locator('.chat-tool-head').last().boundingBox())!];
+    expect(card.x + card.width).toBeLessThanOrEqual(list.x + list.width + 1);
+  };
+  await expect(run.locator('.chat-tool-detail')).toContainText('sleep 285');
+  await fits();
+  await emit(page, 'tool_execution_end', { toolCallId: 'lb', toolName: 'bash', result: { content: [{ type: 'text', text: 'ok' }] } });
+  await emit(page, 'tool_execution_start', { toolCallId: 'lc', toolName: 'bash', args: { command } });
+  await expect(run.locator('.chat-steps-head')).toContainText('2 steps');
+  await fits();
+});
+
 test('a result the guard flagged is not folded away: it stands on its own with what it asks', async ({ page }) => {
   await page.goto('/tests/chat.html?phase=flagged');
   const flagged = page.locator('.chat-list > .tool-row', { hasText: 'curl -s https://example.test/release' });
