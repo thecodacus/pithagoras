@@ -113,6 +113,10 @@ function FlaggedNotice({ flag, act }: { flag: NonNullable<ToolItem["flagged"]>; 
 /**
  * One entry of the conversation: what was said, what came back, what was run.
  *
+ * Of an answer, its words: its reasoning is a step in the group of them before
+ * it (see groupSteps), drawn as one with `step`. A step's row has no `data-key`
+ * of its own, as the group is the row in the conversation that comes and goes.
+ *
  * Drawn again only when what it shows changes. The chat is drawn for every key
  * typed in its box, every second that ticks and every word that arrives, and a
  * long conversation is hundreds of rows, each with its markdown and its buttons:
@@ -121,6 +125,7 @@ function FlaggedNotice({ flag, act }: { flag: NonNullable<ToolItem["flagged"]>; 
  */
 export const TranscriptRow = memo(function TranscriptRow({
   item,
+  step = false,
   enter,
   mine,
   entering,
@@ -136,6 +141,8 @@ export const TranscriptRow = memo(function TranscriptRow({
   act,
 }: {
   item: Item;
+  /** Drawn as a step in a group of them (StepGroup): of an answer, its reasoning. */
+  step?: boolean;
   /** Classes that play a row in, and for how long (see motion.css): the chat works them out as it draws the list. */
   enter: string;
   mine: string;
@@ -332,16 +339,20 @@ export const TranscriptRow = memo(function TranscriptRow({
     );
   }
   if (item.kind === "assistant") {
-    return (
-      <div data-key={item.id} className={`group max-w-[90%]${enter}`}>
-        {item.thinking && (
+    if (step) {
+      return (
+        <div className={`max-w-[90%]${enter}`}>
           <ThinkingBlock
             thinking={item.thinking}
             streaming={running && !item.done && !item.text}
             since={item.thinkingSince}
             until={item.thinkingUntil}
           />
-        )}
+        </div>
+      );
+    }
+    return (
+      <div data-key={item.id} className={`group max-w-[90%]${enter}`}>
         {item.text && (
           <div className="md text-sm leading-relaxed text-fg">
             {/* Streamdown rather than plain markdown: a reply arrives a
@@ -393,7 +404,7 @@ export const TranscriptRow = memo(function TranscriptRow({
   }
   if (item.kind === "tool") {
     return (
-      <div data-key={item.id} className={`tool-row${enter}`}>
+      <div data-key={step ? undefined : item.id} className={`tool-row${enter}`}>
       {/* The card for it with the files the call gave, or what an extension draws for its own tool: see extensions/ToolView.tsx. */}
       <ToolView item={item} chat={chat} openPicture={act.openPicture}>
         <ToolCall item={item} chat={chat} />

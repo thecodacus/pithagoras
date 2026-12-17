@@ -495,6 +495,11 @@ const de: Locale = {
     "Replaces this message and everything after it.": "Ersetzt diese Nachricht und alles danach.",
     "Sending…": "Wird gesendet…",
     "Send": "Senden",
+    // components/StepGroup.tsx
+    "Show only the latest step": "Nur den neuesten Schritt zeigen",
+    "Show every step": "Alle Schritte zeigen",
+    "{n} steps": { one: "{n} Schritt", other: "{n} Schritte" },
+    "{n} failed": { one: "{n} fehlgeschlagen", other: "{n} fehlgeschlagen" },
     // components/ChatActivity.tsx
     "Thinking": "Denkt nach",
     "Thought for {time}": "Hat {time} nachgedacht",

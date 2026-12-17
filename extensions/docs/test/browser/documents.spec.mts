@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { type Page } from '@playwright/test';
-import { test, expect, mockPortal, reply, DONE } from '../../../../tests/browser/portal-mock';
+import { test, expect, mockPortal, openSteps, reply, DONE } from '../../../../tests/browser/portal-mock';
 
 /**
  * The Documents extension's page: its own browser half (extensions/docs/web),
@@ -196,6 +196,7 @@ test('a call of one of the agent\'s document tools is drawn as what became of th
   await expect(edited).toContainText('documents/plan.md · Revision 2 to 3 · 2 edits');
 
   await calls('e2', 'doc_edit', { id: PLAN_AT.id }, 'No change', { ...PLAN_AT, action: 'edit', revision: 3, from: 3, edits: 1, changed: false });
+  await openSteps(page);
   await expect(page.locator('.pd-call').nth(1)).toContainText('documents/plan.md · No change · 1 edit');
   await calls('c1', 'doc_create', { title: 'The plan' }, 'Created', { ...PLAN_AT, action: 'create', revision: 1 });
   await expect(page.locator('.pd-call').nth(2)).toContainText('Created a document');
@@ -353,6 +354,7 @@ test('a comment, a reply, a changed or deleted comment, a resolved thread and an
   await calls('k4', 'doc_edit', { id: PLAN_AT.id, thread }, 'Edited', { ...PLAN_AT, action: 'edit', revision: 4, from: 3, edits: 1, changed: true, thread, replied: true });
   await calls('k5', 'doc_edit_comment', { id: PLAN_AT.id, thread, comment_id: 'c1', comment: 'Fixed.' }, 'Changed', { ...PLAN_AT, action: 'edit_comment', revision: 4, thread, comment: 'c1' });
   await calls('k6', 'doc_delete_comment', { id: PLAN_AT.id, thread, comment_id: 'c1' }, 'Deleted', { ...PLAN_AT, action: 'delete_comment', revision: 4, thread, comment: 'c1', removed: 'comment' });
+  await openSteps(page);
   const cards = page.locator('.tool-row .pd-call');
   await expect(cards).toHaveCount(6);
   await expect(cards.nth(0)).toContainText('Commented on a document');
@@ -380,6 +382,7 @@ test('the cards of the agent\'s comments are in German in a German portal', asyn
   await calls('k4', 'doc_edit', { id: PLAN_AT.id }, 'Edited', { ...PLAN_AT, action: 'edit', revision: 4, from: 3, edits: 1, changed: true, thread });
   await calls('k5', 'doc_edit_comment', { id: PLAN_AT.id }, 'Changed', { ...PLAN_AT, action: 'edit_comment', revision: 4, thread, comment: 'c1' });
   await calls('k6', 'doc_delete_comment', { id: PLAN_AT.id }, 'Deleted', { ...PLAN_AT, action: 'delete_comment', revision: 4, thread, comment: 'c1', removed: 'comment' });
+  await openSteps(page);
   const cards = page.locator('.tool-row .pd-call');
   await expect(cards.nth(4)).toContainText('Kommentar geändert');
   await expect(cards.nth(5)).toContainText('Kommentar gelöscht');

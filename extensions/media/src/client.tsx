@@ -64,9 +64,11 @@ export default function media(given: Portal) {
   const Page = portal.ui.lazy(() => import("./web/MediaPage"), "MediaPage");
   const Settings = portal.ui.lazy(() => import("./web/MediaPanel"), "MediaPanel");
 
-  for (const tool of ["generate_image", "edit_image"]) portal.slots.register("chat.tool", { id: tool, tool, component: PictureCall, tile: PictureCallTile, describe });
-  portal.slots.register("chat.tool", { id: "generate_video", tool: "generate_video", component: VideoCall, describe });
-  for (const tool of ["show_image", "show_video"]) portal.slots.register("chat.tool", { id: tool, tool, component: PortalCard, describe });
+  // Each call is the picture or the clip shown to the person, not a step of the agent's work: it stands on its own in
+  // the conversation, the one being made from when it is asked for.
+  for (const tool of ["generate_image", "edit_image"]) portal.slots.register("chat.tool", { id: tool, tool, component: PictureCall, tile: PictureCallTile, describe, shows: true });
+  portal.slots.register("chat.tool", { id: "generate_video", tool: "generate_video", component: VideoCall, describe, shows: true });
+  for (const tool of ["show_image", "show_video"]) portal.slots.register("chat.tool", { id: tool, tool, component: PortalCard, describe, shows: true });
 
   portal.slots.register("nav.page", {
     id: "media",

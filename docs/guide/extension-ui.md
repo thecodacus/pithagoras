@@ -362,7 +362,7 @@ puts it before entries with a higher one, or none.
 | --- | --- | --- | --- |
 | `chat.panel` | Beside the conversation, docked, floated and sized like Files and Git | `title`, `icon?`, `header?`, `actions?`, `useButton?`, `name?`, `bleed?` | `chat`, `channel`, `panels`, `close()`, `panel` |
 | `chat.header.action` | The chat's header, before the panels' buttons | | `chat`, `channel`, `panels` |
-| `chat.tool` | A call of one tool in the conversation, in place of the portal's card | `tool` (its name), `tile?` (drawn small on its card in voice mode), `describe?` (what that card says of it) | `chat`, `channel`, `panels`, `call`, `card` |
+| `chat.tool` | A call of one tool in the conversation, in place of the portal's card | `tool` (its name), `tile?` (drawn small on its card in voice mode), `describe?` (what that card says of it), `shows?` (each call stands on its own, not folded with the agent's other steps) | `chat`, `channel`, `panels`, `call`, `card` |
 | `chat.tool.action` | On the portal's card of a call, under what it returned, when the card is opened; with `head`, beside the card's head, folded or not | `tool?` (a name or a pattern; every call without it), `head?` | `call`, `cut`, `panels` |
 | `chat.composer.above` | Above the message box | | `chat`, `channel`, `panels` |
 | `chat.tray` | The running tray above the message box, before the chat's jobs and statuses: chips for what you have going in the chat | | `chat`, `channel`, `panels` |
@@ -486,6 +486,7 @@ portal.slots.register("chat.tool", {
   component: PictureCall,
   tile: (props) => h(PictureCall, { ...props, compact: true }),
   describe: (call) => ({ label: portal.t("Making a picture"), detail: String(call.input.prompt ?? "") }),
+  shows: true,
 });
 ```
 
@@ -495,6 +496,16 @@ that says how it stands (`ui.ImagePreview` takes `compact` for that size), and
 in place of the portal's words for a tool it does not know ("Using make
 picture"). Media's cards say "Making a picture" and what it is of. A card with
 nothing of its own to draw but those words can return `card` as it is.
+
+The conversation folds each run of the agent's reasoning and tool calls into
+one group, a line that shows the newest of them while the agent is at it and
+only its count once the run is over, until it is opened. `shows: true`
+says what you draw of a call is there for the person to see, like the picture
+above, not a step of the agent's work: each call of the tool stands on its own
+from when it starts, as a reply does, and the steps around it fold into a group
+before it and another after. Leave it out for a card that only words a call or
+sums up what it did: that call is folded with the others. A call that gave the
+person files, and one whose result the guard flagged, always stand on their own.
 
 ### An action on a call's card
 

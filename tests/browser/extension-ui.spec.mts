@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { type Page } from '@playwright/test';
-import { test, expect, extensionOnDisk, mockPortal, DONE, HANG } from './portal-mock';
+import { test, expect, extensionOnDisk, mockPortal, openSteps, DONE, HANG } from './portal-mock';
 
 /**
  * An extension that draws in the portal: the Notes test extension's own
@@ -425,6 +425,9 @@ test("a call of an extension's tool is drawn by the extension, and any other cal
   await call.getByRole('button', { name: 'Open Notes' }).click();
   await expect(panel(page)).toBeVisible();
   await says('a', 'tool_execution_start', { toolCallId: 'b1', toolName: 'bash', args: { command: 'ls' } });
+  // The two calls are one run of steps, which shows its newest until it is opened.
+  await expect(page.locator('.chat-steps-head')).toContainText('2 steps');
+  await openSteps(page);
   await expect(page.locator('.tool-row')).toHaveCount(2);
   await expect(page.locator('.pn-call')).toHaveCount(1);
 });
