@@ -12,7 +12,7 @@ import { StatusDot, workingText } from "./StatusDot";
 import { TitleInput } from "./TitleInput";
 import { ChatsHeading, FolderTree } from "./FolderTree";
 import { RowsSkeleton } from "./Skeleton";
-import { folderFrom, folderKeys, hasMoreThanHome, folderName, folderNameOf, groupByFolder, sortFolders, type Places } from "../session-folders";
+import { folderFrom, folderKeys, hasMoreThanHome, folderName, folderNameOf, groupByFolder, ownerKeyOf, sortFolders, type Places } from "../session-folders";
 import { useFolderPrefs, useOpenFolders } from "../use-session-folders";
 import { keep, useFlip } from "../motion";
 import { useNow } from "../use-now";
@@ -42,6 +42,7 @@ export const SessionsPage = memo(function SessionsPage({
   onDeleteMany,
   onPin,
   onRename,
+  onMoveFolder,
 }: {
   sessions: Session[];
   /** Where Home and the projects are, to list the chats by folder: undefined until known, null if they could not be. */
@@ -54,6 +55,8 @@ export const SessionsPage = memo(function SessionsPage({
   onDeleteMany: (ids: string[]) => Promise<{ id: string; error: string }[]>;
   onPin: (id: string, pinned: boolean) => Promise<void>;
   onRename: (id: string, title: string) => Promise<void>;
+  /** Asks which folder to gather a chat in; only where its home or project has any (see MoveFolderDialog). */
+  onMoveFolder?: (s: Session) => void;
 }) {
   useLanguage();
   // How long ago each chat changed is told in minutes, from the clock when it is drawn: and a list that has not changed is not drawn again.
@@ -88,6 +91,11 @@ export const SessionsPage = memo(function SessionsPage({
 
   // The chats listed on their own, and the sub-chats under each (see sub-chats.ts): only the first are counted.
   const all = useMemo(() => splitSubChats(sessions), [sessions]);
+  // Which chats have a home or a project to be gathered in: not one in Elsewhere (see ownerKeyOf).
+  const movable = useMemo(
+    () => (places ? new Set(sessions.filter((s) => ownerKeyOf(s, places)).map((s) => s.id)) : new Set<string>()),
+    [sessions, places],
+  );
   // A chat runs also while one of its sub-chats works.
   const running = all.top.filter((s) => familyRunning(s, all.under.get(s.id))).length;
   const pinnedCount = all.top.filter((s) => s.pinned).length;
@@ -139,7 +147,7 @@ export const SessionsPage = memo(function SessionsPage({
   const shown = only ? onlyFound : asked !== null ? [] : matches;
   // Rows slide to their new places (see motion.ts); a new one comes in with the list's own stagger. A chat's
   // sub-chats are rows of their own once shown, after it.
-  const rowsOrder = [byFolder ? "folders" : "list", ...(byFolder ? folders.flatMap((f) => f.sessions) : shown).flatMap((s) => [s.id, ...subsShown(s.id).map((c) => c.id)])].join();
+  const rowsOrder = [byFolder ? "folders" : "list", ...(byFolder ? folders.flatMap((f) => [...(f.children ?? []).flatMap((c) => c.sessions), ...f.sessions]) : shown).flatMap((s) => [s.id, ...subsShown(s.id).map((c) => c.id)])].join();
   const list = useFlip<HTMLDivElement>(rowsOrder, searching, false);
   const [startError, setStartError] = useState<string | null>(null);
   /** A chat on its way: a second press of + would start another. */
@@ -162,8 +170,10 @@ export const SessionsPage = memo(function SessionsPage({
   const [choosing, setChoosing] = useState(false);
   const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
   const [deleting, setDeleting] = useState(false);
-  // A shut folder's chats are not drawn, so they are not on screen either.
-  const visible = byFolder ? folders.filter((f) => openFolders.isOpen(f.key)).flatMap((f) => f.sessions) : shown;
+  // A shut folder's chats are not drawn, so they are not on screen either. The same for a chat folder shut under one that is open.
+  const visible = byFolder
+    ? folders.filter((f) => openFolders.isOpen(f.key)).flatMap((f) => [...f.sessions, ...(f.children ?? []).filter((c) => openFolders.isOpen(c.key)).flatMap((c) => c.sessions)])
+    : shown;
   const chosen = visible.filter((s) => picked.has(s.id));
   /** At work: running, or waiting for an answer, itself or in a sub-chat. */
   const busy = (s: Session) => [s, ...(all.under.get(s.id) ?? [])].some((c) => c.status === "running" || c.asking);
@@ -307,7 +317,7 @@ export const SessionsPage = memo(function SessionsPage({
         <span className="shrink-0 text-[11px] text-fg-faint">{when(s.updated_at)}</span>
         {!choosing && (
           <div className="flex shrink-0 items-center gap-0.5 opacity-0 transition focus-within:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100">
-            <SessionActions session={s} subChats={subChats} nested={nested} onPin={onPin} onStartRename={() => setRenaming(s.id)} onDelete={onDelete} onError={setError} />
+            <SessionActions session={s} subChats={subChats} nested={nested} onPin={onPin} onStartRename={() => setRenaming(s.id)} onDelete={onDelete} onMoveFolder={onMoveFolder} canMove={movable.has(s.id)} onError={setError} />
           </div>
         )}
       </li>
@@ -416,12 +426,12 @@ export const SessionsPage = memo(function SessionsPage({
             </p>
           ) : byFolder ? (
             <div className="mt-2">
-              {searching && folders.every((f) => f.sessions.length === 0) && (
+              {searching && folders.every((f) => f.sessions.length === 0 && (f.children ?? []).every((c) => c.sessions.length === 0)) && (
                 <p className="py-12 text-center text-sm text-fg-subtle">{t("Nothing matches that.")}</p>
               )}
               <FolderTree
                 size="md"
-                folders={searching ? folders.filter((f) => f.sessions.length > 0) : folders}
+                folders={searching ? folders.filter((f) => f.sessions.length > 0 || (f.children ?? []).some((c) => c.sessions.length > 0)) : folders}
                 isOpen={openFolders.isOpen}
                 onToggle={openFolders.toggle}
                 running={(s) => familyRunning(s, all.under.get(s.id))}

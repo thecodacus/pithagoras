@@ -518,10 +518,27 @@ the grouping and which folders are open are kept per browser, and the sidebar
 and the Sessions page share the first two. Searching shows only the folders with
 a match, open; one shut during a search is shut only until the search ends.
 
+### Your own folders
+
+A home or a project can hold folders of your own — *Trips*, *Drafts* — to
+gather its chats in, for tidiness. They change only where a chat is listed: the
+chat keeps working in the folder it was made in, in the workspace it carries,
+and folders go one level deep, under the home or project they were made in.
+
+Hovering a chat gives it **Move to a folder**. The dialog names the home or the
+project the chat works in, and offers **No folder** and the folders there, by
+the name they were given, with a field for a new one: picking one gathers the
+chat at once, and so does making a folder and gathering it. A chat's sub-chats
+are gathered with it. The folders of a home or a project are listed under it,
+shut in the sidebar and open on the Sessions page; the chats not gathered in
+one stay in the home or project's own list, and a chat whose folder is gone is
+listed where its folder puts it again. A chat in neither a home nor a project —
+one under Elsewhere — has no folders to be gathered in, and is offered no move.
+
 The chat's name at the top of the conversation renames it too: click it.
 A name is at most 120 characters, wherever it is given — `/name` included.
 
-Hovering a session gives you pin, rename and delete; with the keyboard, a row is
+Hovering a session gives you pin, rename, a [move to a folder](#your-own-folders) and delete; with the keyboard, a row is
 reached with `Tab` and opened with `Enter` or `Space`, and its buttons show as
 soon as one of them has the focus. One the server refuses — pin, rename or
 delete — says so in an alert, with the reason, beside the list, and the row

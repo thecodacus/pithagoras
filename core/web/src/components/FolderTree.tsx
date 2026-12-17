@@ -219,6 +219,41 @@ export function FolderTree<S extends { status: SessionStatus }>({
             </div>
             {open && (
               <div id={body} role="group" aria-label={folderName(f)} className={md ? "mt-1 space-y-1 pl-4" : "pl-3"}>
+                {/* The person's own folders of this one, before its own chats: a chat gathered in one is listed there. */}
+                {(f.children ?? []).map((child) => {
+                  const childOpen = isOpen(child.key);
+                  const childBody = `${id}-sub-${child.folderId ?? child.key}`;
+                  const childRunning = !childOpen && child.sessions.some(runs);
+                  const ChildIcon = childOpen ? LuFolderOpen : LuFolder;
+                  return (
+                    <div key={child.key} data-folder={child.key}>
+                      <div className={`group/folder flex items-center gap-1 rounded-lg ${md ? "px-2 py-1.5" : "px-1 py-0.5"} hover:bg-fg/5`}>
+                        <button
+                          type="button"
+                          aria-expanded={childOpen}
+                          aria-controls={childOpen ? childBody : undefined}
+                          onClick={() => onToggle(child.key)}
+                          className={`flex min-w-0 flex-1 items-center gap-1.5 text-left ${md ? "text-sm" : "text-[13px]"} text-fg-muted hover:text-fg`}
+                        >
+                          <LuChevronRight aria-hidden className={`h-3 w-3 shrink-0 text-fg-faint transition-transform motion-reduce:transition-none ${childOpen ? "rotate-90" : ""}`} />
+                          <ChildIcon aria-hidden className="h-3.5 w-3.5 shrink-0 text-fg-faint" />
+                          <span className="truncate font-medium">{folderName(child)}</span>
+                        </button>
+                        {childRunning && <StatusDot status="running" bare />}
+                        <span className="shrink-0 px-1 text-[11px] tabular-nums text-fg-faint">
+                          <span aria-hidden>{child.sessions.length}</span>
+                          <span className="sr-only">{tp(child.sessions.length, "{n} chat", "{n} chats")}</span>
+                        </span>
+                        {extra?.(child)}
+                      </div>
+                      {childOpen && (
+                        <div id={childBody} role="group" aria-label={folderName(child)} className={md ? "mt-1 space-y-1 pl-4" : "pl-3"}>
+                          {children(child)}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
                 {children(f)}
               </div>
             )}

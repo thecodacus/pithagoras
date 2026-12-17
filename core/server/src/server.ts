@@ -70,6 +70,13 @@ import {
   setToolMarks,
   toolGroupNames,
   updateSession,
+  chatFolder,
+  createChatFolder,
+  deleteChatFolder,
+  folderOwnerOf,
+  listChatFolders,
+  renameChatFolder,
+  setSessionFolder,
   type SessionRow,
 } from "./db.js";
 import { checkWorkspace, workspaceRoot } from "./workspaces.js";
@@ -463,15 +470,23 @@ app.get("/api/projects", (req, res) => {
   const fresh = newChatAgent(all).id;
   const agents = all.map((a) => ({ id: a.id, name: a.name, home: a.home, newChats: a.id === fresh }));
   try {
-    if (!existsSync(WORKSPACE_ROOT)) return res.json({ root: WORKSPACE_ROOT, home, agents, projects: [] });
+    if (!existsSync(WORKSPACE_ROOT)) return res.json({ root: WORKSPACE_ROOT, home, agents, projects: [], folders: listChatFolders() });
     // The agent each project works with, where it still exists; a blank slate says nothing.
     const links = projectAgents();
     const linkOf = (name: string) => {
       const id = links.get(name)?.agent;
       return id && agents.some((a) => a.id === id) ? { agent: id } : {};
     };
+    // The chat folders with them: the sidebar gathers the chats of a home or a
+    // project into them, and asks this every half minute only to know them.
     if (req.query.bare === "1") {
-      return res.json({ root: WORKSPACE_ROOT, home, agents, projects: listProjects(WORKSPACE_ROOT).map((p) => ({ name: p.name, path: p.path, ...linkOf(p.name) })) });
+      return res.json({
+        root: WORKSPACE_ROOT,
+        home,
+        agents,
+        projects: listProjects(WORKSPACE_ROOT).map((p) => ({ name: p.name, path: p.path, ...linkOf(p.name) })),
+        folders: listChatFolders(),
+      });
     }
     // Read once, not once per project.
     const all = listSessions();
@@ -1054,13 +1069,81 @@ app.get("/api/sessions/:id", (req, res) => {
 app.patch("/api/sessions/:id", (req, res) => {
   const session = getSession(req.params.id);
   if (!session) return res.status(404).json({ error: "Not found" });
-  const { title, pinned } = req.body ?? {};
+  const { title, pinned, folder } = req.body ?? {};
   // A name somebody chose stays, whatever it says — up to the length the field
   // allows, which /name and the API are held to as well.
   const name = cleanTitle(title);
   if (name) updateSession(session.id, { title: name, auto_title: 0 });
   if (typeof pinned === "boolean") updateSession(session.id, { pinned: pinned ? 1 : 0 });
+  if (folder !== undefined) {
+    // The chat folder to gather it in (null for none), which must be one of the
+    // folders of the home or the project the chat works in: the folders sort
+    // the chats of a place, they do not move a chat to another.
+    if (folder !== null && (typeof folder !== "string" || !folder)) return res.status(400).json({ error: "folder must be a folder's id, or null" });
+    const wanted = folder === null ? undefined : chatFolder(folder);
+    if (folder !== null && !wanted) return res.status(404).json({ error: "No such folder" });
+    const owner = folderOwnerOf(session.workspace);
+    if (wanted && (!owner || wanted.owner !== owner)) {
+      return res.status(400).json({ error: "a chat is gathered in the folders of the agent or project it works in" });
+    }
+    setSessionFolder(session.id, folder === null ? null : wanted!.id);
+  }
   res.json(toApi(getSession(session.id)!));
+});
+
+/**
+ * The chat folders, the person's own to gather the chats of one agent's home or
+ * one project in (see db.ts). The owner is checked to be one there is, and a
+ * name to be one a folder can have and not one its owner has already.
+ */
+function folderNameRefused(owner: string, name: unknown): string | null {
+  if (typeof name !== "string" || !name.trim()) return "name required";
+  if (name.trim().length > 80) return "name is too long";
+  if (listChatFolders().some((f) => f.owner === owner && f.name.toLowerCase() === name.trim().toLowerCase())) {
+    return `There is already a folder "${name.trim()}" here`;
+  }
+  return null;
+}
+
+/** Whether the owner a folder request names is an agent or a project there is: "agent:<id>" or "project:<name>". */
+function folderOwnerExists(owner: unknown): boolean {
+  if (typeof owner !== "string") return false;
+  const agent = /^agent:(.+)$/.exec(owner);
+  if (agent) return Boolean(getAgent(agent[1]));
+  const project = /^project:(.+)$/.exec(owner);
+  if (project) {
+    try {
+      getProject(WORKSPACE_ROOT, project[1]);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+  return false;
+}
+
+app.post("/api/chat-folders", (req, res) => {
+  const { owner, name } = req.body ?? {};
+  if (!folderOwnerExists(owner)) return res.status(400).json({ error: "owner must be an agent or a project" });
+  const refused = folderNameRefused(owner, name);
+  if (refused) return res.status(400).json({ error: refused });
+  res.json(createChatFolder(owner, (name as string).trim()));
+});
+
+app.patch("/api/chat-folders/:id", (req, res) => {
+  const folder = chatFolder(req.params.id);
+  if (!folder) return res.status(404).json({ error: "No such folder" });
+  const refused = folderNameRefused(folder.owner, req.body?.name);
+  if (refused) return res.status(400).json({ error: refused });
+  renameChatFolder(folder.id, (req.body.name as string).trim());
+  res.json(chatFolder(folder.id));
+});
+
+app.delete("/api/chat-folders/:id", (req, res) => {
+  const folder = chatFolder(req.params.id);
+  if (!folder) return res.status(404).json({ error: "No such folder" });
+  deleteChatFolder(folder.id);
+  res.json({ ok: true });
 });
 
 app.delete("/api/sessions/:id", async (req, res) => {

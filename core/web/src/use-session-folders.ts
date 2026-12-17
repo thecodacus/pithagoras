@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { api } from "./api";
+import { api, type ChatFolder } from "./api";
 import { pollWhileVisible } from "./poll";
 import { local } from "./safe-storage";
 import { reconcile } from "./reconcile";
@@ -107,16 +107,20 @@ const projectFrom = (p: { name: string; path: string; agent?: unknown }) => ({
   ...(typeof p.agent === "string" && p.agent ? { agent: p.agent } : {}),
 });
 
+/** The chat folders as the places say them: the whole ones, of which an older server says none. */
+const foldersFrom = (raw: unknown) =>
+  (Array.isArray(raw) ? raw : []).filter((f): f is ChatFolder => !!f && typeof f.id === "string" && typeof f.owner === "string" && typeof f.name === "string");
+
 /** Places as they were last known, so that the chats are gathered from the start rather than once they are asked for. */
 function knownPlaces(): Places | undefined {
   try {
-    const p = JSON.parse(local.get("knownPlaces") ?? "") as { home?: unknown; agents?: unknown; projects?: unknown };
+    const p = JSON.parse(local.get("knownPlaces") ?? "") as { home?: unknown; agents?: unknown; projects?: unknown; folders?: unknown };
     if (typeof p?.home !== "string" || !Array.isArray(p.projects)) return undefined;
     // Only projects that are whole: one without its path would take the page down.
     const projects = p.projects.filter(
       (x): x is { name: string; path: string; agent?: unknown } => typeof x?.name === "string" && typeof x?.path === "string" && x.path !== "",
     );
-    return { home: p.home, agents: agentsFrom(p.agents), projects: projects.map(projectFrom) };
+    return { home: p.home, agents: agentsFrom(p.agents), projects: projects.map(projectFrom), folders: foldersFrom(p.folders) };
   } catch {
     return undefined;
   }
@@ -145,6 +149,7 @@ export function usePlaces(sessions: readonly { id: string; workspace: string }[]
           home: typeof r.home === "string" ? r.home : "",
           agents: agentsFrom(r.agents),
           projects: (Array.isArray(r.projects) ? r.projects : []).map(projectFrom),
+          folders: foldersFrom(r.folders),
         };
         local.set("knownPlaces", JSON.stringify(now));
         // The one already held when it says the same: asked every half minute, it is rarely news.
