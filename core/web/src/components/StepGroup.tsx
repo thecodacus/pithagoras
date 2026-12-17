@@ -22,11 +22,11 @@ type Props = {
 };
 
 /**
- * A run of the agent's steps, its reasoning and its tool calls, folded to one
- * line: its head, which says how many steps there are and how many calls
- * failed, and while the agent is still at it, beside the head, the newest step,
- * the one that says what it is doing now. The head opens it to all of them in
- * the order they came.
+ * A run of the agent's steps, its reasoning and its tool calls, folded to its
+ * head, which says how many steps there are and how many calls failed, and
+ * while the agent is still at it, under the head, the newest step: the one that
+ * says what it is doing now. The head opens it to all of them in the order they
+ * came.
  *
  * Open or shut stays as it was set while steps are added: the group is the same
  * element for as long as its run goes on (see groupSteps). A step comes in as

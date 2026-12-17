@@ -4,13 +4,13 @@ import { test, expect } from './portal-mock';
 /** Sends the chat an event, as the server would stream it (see `window.emit` in core/web/tests/chat.tsx). */
 const emit = (page: Page, type: string, payload: unknown) => page.evaluate(([type, payload]) => (window as any).emit(type, payload), [type, payload] as const);
 
-/** That the head of `step` is on the line of the head of `run`, after it: their middles at one height, give or take a few pixels. */
-async function onItsLine(run: Locator, step: string) {
+/** That the head of `step` is under the head of `run`, on a line of its own, at the same left edge give or take a few pixels. */
+async function underItsHead(run: Locator, step: string) {
   // Once it has come in: a step slides in from below, and what spins or shimmers goes on for good.
   await run.evaluate((el) => Promise.all(el.getAnimations({ subtree: true }).filter((a) => a.effect?.getComputedTiming().iterations !== Infinity).map((a) => a.finished)));
   const [a, b] = [(await run.locator('.chat-steps-head').boundingBox())!, (await run.locator(step).boundingBox())!];
-  expect(Math.abs(a.y + a.height / 2 - (b.y + b.height / 2))).toBeLessThan(5);
-  expect(b.x).toBeGreaterThanOrEqual(a.x + a.width);
+  expect(b.y).toBeGreaterThanOrEqual(a.y + a.height - 1);
+  expect(Math.abs(b.x - a.x)).toBeLessThan(5);
 }
 
 test('a run that is over is one line that says how many steps it had and how many failed, and opens to all of them in order', async ({ page }) => {
@@ -39,7 +39,7 @@ test('a run that is over is one line that says how many steps it had and how man
   await expect(page.locator('.chat-steps', { has: page.locator('.chat-thinking') }).first()).toContainText('Thought process');
 });
 
-test('while the agent works its newest step is on the line of its run, an opened group stays open as steps come, and its words start the next', async ({ page }) => {
+test('while the agent works its newest step is under the head of its run, an opened group stays open as steps come, and its words start the next', async ({ page }) => {
   await page.goto('/tests/chat.html?phase=tools');
   const last = page.locator('.chat-steps').last();
   // The command running after the compaction: a group of one, with no head.
@@ -52,7 +52,7 @@ test('while the agent works its newest step is on the line of its run, an opened
   await expect(last.locator('.chat-steps-head')).toContainText('2 steps');
   await expect(last.locator('.chat-thinking.is-streaming')).toBeVisible();
   await expect(last.locator('.chat-tool')).toHaveCount(0);
-  await onItsLine(last, '.chat-thinking-head');
+  await underItsHead(last, '.chat-thinking-head');
 
   // And the call it makes after it.
   await emit(page, 'message_end', { streamId: 'x1', message: { role: 'assistant', content: [{ type: 'thinking', thinking: 'The loop finished. Now the test file.' }, { type: 'toolCall', id: 'r9', name: 'read', arguments: {} }] } });
@@ -60,7 +60,7 @@ test('while the agent works its newest step is on the line of its run, an opened
   await expect(last.locator('.chat-steps-head')).toContainText('3 steps');
   await expect(last.locator('.chat-thinking')).toHaveCount(0);
   await expect(last.locator('.chat-tool-detail')).toHaveText('tests/shell-outcome.test.mts');
-  await onItsLine(last, '.chat-tool-head');
+  await underItsHead(last, '.chat-tool-head');
 
   // Opened, it stays open while more come.
   await last.locator('.chat-steps-head').click();
@@ -97,6 +97,26 @@ test('a run the agent has said something after folds to its line', async ({ page
   await expect(page.locator('.md', { hasText: 'The regex expects the status at the very end.' })).toBeVisible();
   await expect(run.locator('.chat-steps-head')).toContainText('2 steps');
   await expect(run.locator('.chat-tool')).toHaveCount(0);
+});
+
+test('a call with a long command stays inside the conversation, alone in its run as in a run of more', async ({ page }) => {
+  await page.setViewportSize({ width: 1300, height: 800 });
+  await page.goto('/tests/chat.html?phase=tools');
+  const command = `cd /workspaces/${'a-long-folder-name/'.repeat(6)} && sleep 285; curl -s "https://api.example.test/repos/x/runs/50154365956" 2>/dev/null`;
+  await emit(page, 'message_end', { streamId: 'x9', message: { role: 'assistant', content: [{ type: 'text', text: 'Waiting on the build:' }, { type: 'toolCall', id: 'lb', name: 'bash', arguments: {} }] } });
+  await emit(page, 'tool_execution_start', { toolCallId: 'lb', toolName: 'bash', args: { command } });
+  const run = page.locator('.chat-steps').last();
+  const fits = async () => {
+    await run.evaluate((el) => Promise.all(el.getAnimations({ subtree: true }).filter((a) => a.effect?.getComputedTiming().iterations !== Infinity).map((a) => a.finished)));
+    const [list, card] = [(await page.locator('.chat-list').boundingBox())!, (await run.locator('.chat-tool-head').last().boundingBox())!];
+    expect(card.x + card.width).toBeLessThanOrEqual(list.x + list.width + 1);
+  };
+  await expect(run.locator('.chat-tool-detail')).toContainText('sleep 285');
+  await fits();
+  await emit(page, 'tool_execution_end', { toolCallId: 'lb', toolName: 'bash', result: { content: [{ type: 'text', text: 'ok' }] } });
+  await emit(page, 'tool_execution_start', { toolCallId: 'lc', toolName: 'bash', args: { command } });
+  await expect(run.locator('.chat-steps-head')).toContainText('2 steps');
+  await fits();
 });
 
 test('a result the guard flagged is not folded away: it stands on its own with what it asks', async ({ page }) => {

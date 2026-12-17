@@ -64,17 +64,13 @@
 @keyframes chat-ticker { from { opacity: 0; transform: translateY(9px); } to { opacity: 1; transform: none; } }
 .chat-thinking-body { max-height: 22rem; overflow-y: auto; margin: 6px 0 4px 12px; padding: 2px 0 2px 14px; border-left: 2px solid rgb(var(--line)); white-space: pre-wrap; font-size: 12.5px; line-height: 1.65; color: rgb(var(--fg-subtle)); }
 
-/* ── A run of steps: the agent's reasoning and tool calls, folded to one line ──
+/* ── A run of steps: the agent's reasoning and tool calls, folded to its head ──
    Inside, the steps are spaced as the conversation spaces its rows, and calls
    that follow one another sit close, as they do outside one. Its head says how
    many there are; its chevron shows folded too, as opening it is what it is for.
-   Folded, the step the agent is at, while it is at one, is on the head's line,
-   their tops level: the heads are near one height, and a baseline would be the
-   foot of the icons each starts with. */
+   Folded, the step the agent is at, while it is at one, is right under the head. */
 .chat-steps > * + * { margin-top: .75rem; }
 .chat-steps > .chat-steps-head + * { margin-top: 2px; }
-.chat-steps:not(.is-open) { display: flex; align-items: flex-start; gap: 6px; }
-.chat-steps:not(.is-open) > .chat-steps-head + * { flex: 1; min-width: 0; margin-top: 0; }
 .chat-steps-head { display: inline-flex; align-items: center; gap: 7px; padding: 3px 8px 3px 4px; margin-left: -4px; border-radius: 8px; color: rgb(var(--fg-faint)); font-size: 12px; transition: background .2s, color .2s; }
 .chat-steps-head:hover { background: rgb(var(--fg) / .05); color: rgb(var(--fg-muted)); }
 .chat-steps-head > .chat-tool-badge { animation: none; }

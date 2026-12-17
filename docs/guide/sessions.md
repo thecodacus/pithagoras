@@ -40,11 +40,11 @@ instead.
 ### The agent's steps
 
 What the agent does between the things it says, its reasoning and its tool
-calls, is folded into one group for each stretch of work. A folded group is one
+calls, is folded into one group for each stretch of work. A folded group is a
 line that says how many steps there are and how many calls failed. While the
-agent is working on it, the line also shows its newest step, which changes as
+agent is working on it, its newest step shows under that line, and changes as
 the agent works; once the agent says something after it, or stops, only the
-count is left. Click the count to see every step in the order they came, and
+line is left. Click the line to see every step in the order they came, and
 again to fold them. A group stays open or folded as you left it while the agent
 adds to it. What the agent says is not folded, and neither is a call that shows
 you something: a picture or clip it made, a card an extension marks as one for
