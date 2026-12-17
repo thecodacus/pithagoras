@@ -1339,6 +1339,15 @@ const de: Locale = {
     "No chats in {name} yet.": "Noch keine Chats in {name}.",
     "Nothing matches that.": "Nichts passt dazu.",
     "No chats yet.": "Noch keine Chats.",
+    // components/MoveFolderDialog.tsx, SessionActions.tsx
+    "Move to folder": "In Ordner verschieben",
+    "Move {name} to a folder": "„{name}“ in einen Ordner verschieben",
+    "Move “{name}” to a folder": "„{name}“ in einen Ordner verschieben",
+    "In {owner}": "In {owner}",
+    "Folder": "Ordner",
+    "No folder": "Kein Ordner",
+    "New folder": "Neuer Ordner",
+    "Folder name": "Ordnername",
     // components/SettingsUi.tsx
     "Could not load this: {error}": "Das ließ sich nicht laden: {error}",
     "Switch": "Schalter",
