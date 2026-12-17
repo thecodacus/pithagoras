@@ -540,7 +540,8 @@ either, and marking it lazy does not switch it on.
 
 The model is shown one short line in the system prompt instead of the tools, naming the lazy groups and a few of
 their tools — a server's tools under the tail of pi's name for them, with the `mcp__<server>__` prefix taken off,
-as the group's name is already there — for example "These tools are not in your list: Browser (browser_click,
+as the group's name is already there, unless another tool has that tail too, and then under the full name — for
+example "These tools are not in your list: Browser (browser_click,
 browser_navigate, browser_snapshot and 8 more). Search them with the tool_search tool before you say you cannot do
 something.", and one sentence that what a search or a describe of `tool_search` returns carries the tools' usage rules on lines that
 start with `Rule` and the chat's own tag, a random word made with the chat (`Rule 3f9a07c2:`). Only those lines count:

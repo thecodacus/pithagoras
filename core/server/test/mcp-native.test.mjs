@@ -176,6 +176,30 @@ test("what a chat's head makes of servers: one nothing has been seen of is lazy 
   db.setToolMarks({});
 });
 
+test("a lazy tool whose tail is another tool's name too is named in full in the hint: beside an extension's own, and two servers sharing it", async () => {
+  const db = await import("../dist/db.js");
+  putConfig({ pages: server("pages"), aaa: server("aaa", "search,other"), bbb: server("bbb", "search,other") });
+  db.rememberTools([
+    db.remembered({ name: "page", source: "pages", tokens: 10 }),
+    db.remembered({ name: "mcp__pages__page", source: "pages", mcp: "pages", tokens: 50 }),
+    db.remembered({ name: "mcp__aaa__search", source: "aaa", mcp: "aaa", tokens: 50 }),
+    db.remembered({ name: "mcp__aaa__other", source: "aaa", mcp: "aaa", tokens: 50 }),
+    db.remembered({ name: "mcp__bbb__search", source: "bbb", mcp: "bbb", tokens: 50 }),
+    db.remembered({ name: "mcp__bbb__other", source: "bbb", mcp: "bbb", tokens: 50 }),
+  ]);
+  db.setToolMarks({ pages: "lazy", aaa: "lazy", bbb: "lazy" });
+  try {
+    const hint = buildLazyHead().hint;
+    // `page` is the extension tool's own name, and `search` and `other` are two servers' tails alike: shown in full, so
+    // every name in the hint answers to one tool. A tail nothing else has stays short (the test above).
+    assert.match(hint, /pages \(mcp__pages__page, page\)/);
+    assert.match(hint, /aaa \(mcp__aaa__other, mcp__aaa__search\)/);
+    assert.match(hint, /bbb \(mcp__bbb__other, mcp__bbb__search\)/);
+  } finally {
+    db.setToolMarks({});
+  }
+});
+
 test("pi's three tools for a server's resources are a group of their own, filed under no server and not as the portal's own; the sandbox's rebinding finds pi's MCP support by the name it is registered under", async () => {
   putConfig({ alpha: server("alpha", "ping"), beta: { command: process.execPath, args: [FIXTURE, "beta", "--tools", "other", "--resources"] } });
   const r = await run([]);
