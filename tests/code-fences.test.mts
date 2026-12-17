@@ -50,3 +50,14 @@ test('a code span runs from a run of backticks to the next of the same length, a
   assert.deepEqual(splitInlineCode('`` `a` ``'), [{ code: true, text: '`a`' }]);
   assert.deepEqual(splitInlineCode('`  `'), [{ code: true, text: '  ' }]);
 });
+
+test('a long run of backticks with no match is text, and is found in one pass', () => {
+  const run = '`'.repeat(200_000);
+  assert.deepEqual(splitInlineCode(`a ${run} b`), [{ code: false, text: `a ${run} b` }]);
+  // Many runs, none of the same length, so none closes another: each is looked at once, not searched past to the end.
+  const many = Array.from({ length: 1500 }, (_, i) => `${'`'.repeat(i + 1)}x`).join('');
+  const started = performance.now();
+  assert.deepEqual(splitInlineCode(many), [{ code: false, text: many }]);
+  assert.ok(performance.now() - started < 1000);
+});
+

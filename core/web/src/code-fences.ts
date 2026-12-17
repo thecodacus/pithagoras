@@ -48,18 +48,25 @@ export function splitFences(text: string): SaidPart[] {
  * space, and holds more than spaces, loses one at each end, so that "`` `a` ``" shows "`a`".
  */
 export function splitInlineCode(text: string): SaidPart[] {
+  // Every run of backticks, whole (one is never next to another), and for each the next run of its length, if any.
+  const runs = [...text.matchAll(/`+/g)].map((m) => ({ at: m.index, length: m[0].length }));
+  const next: number[] = [];
+  const seen = new Map<number, number>();
+  for (let i = runs.length - 1; i >= 0; i--) {
+    next[i] = seen.get(runs[i].length) ?? -1;
+    seen.set(runs[i].length, i);
+  }
   const parts: SaidPart[] = [];
-  const runs = /`+/g;
   let at = 0;
-  for (let run = runs.exec(text); run; run = runs.exec(text)) {
-    const close = new RegExp(`(?<!\`)${run[0]}(?!\`)`, "g");
-    close.lastIndex = run.index + run[0].length;
-    const end = close.exec(text);
-    if (!end) continue;
-    if (run.index > at) parts.push({ code: false, text: text.slice(at, run.index) });
-    const body = text.slice(run.index + run[0].length, end.index);
+  for (let i = 0; i < runs.length; i++) {
+    const close = next[i];
+    if (close < 0) continue;
+    const open = runs[i];
+    if (open.at > at) parts.push({ code: false, text: text.slice(at, open.at) });
+    const body = text.slice(open.at + open.length, runs[close].at);
     parts.push({ code: true, text: /^ [\s\S]* $/.test(body) && body.trim() ? body.slice(1, -1) : body });
-    at = runs.lastIndex = end.index + run[0].length;
+    at = runs[close].at + runs[close].length;
+    i = close;
   }
   if (at < text.length) parts.push({ code: false, text: text.slice(at) });
   return parts;
