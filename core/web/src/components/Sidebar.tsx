@@ -179,22 +179,24 @@ export const Sidebar = memo(function Sidebar({
   // The chat opened is in a folder that is open, however it was opened — once
   // for each chat opened and the folder it is in: a folder shut while its chat
   // is open stays shut, and a chat first put in Elsewhere, before its project
-  // was known, still has its project opened once it is.
-  const activeFolder = useMemo(() => {
+  // was known, still has its project opened once it is. A chat gathered in one
+  // of the person's folders opens that folder and the home or project above it:
+  // one of them shut would keep the chat from being drawn at all.
+  const activeFolders = useMemo(() => {
     for (const f of folders) {
-      if (listed.get(f.key)!.some((s) => s.id === activeTop)) return f.key;
+      if (listed.get(f.key)!.some((s) => s.id === activeTop)) return [f.key];
       const child = (f.children ?? []).find((c) => listed.get(c.key)!.some((s) => s.id === activeTop));
-      if (child) return child.key;
+      if (child) return [f.key, child.key];
     }
-    return undefined;
+    return [];
   }, [folders, listed, activeTop]);
   const openedFor = useRef<string | null>(null);
   useEffect(() => {
-    const opened = `${activeId}\n${activeFolder}`;
-    if (!activeFolder || openedFor.current === opened) return;
+    const opened = `${activeId}\n${activeFolders.join("\n")}`;
+    if (!activeFolders.length || openedFor.current === opened) return;
     openedFor.current = opened;
-    openFolders.set(activeFolder, true);
-  }, [activeId, activeFolder]);
+    for (const key of activeFolders) openFolders.set(key, true);
+  }, [activeId, activeFolders]);
   // A chat's sub-chats are shut until opened, and open while one of them works or waits for you; the one opened is
   // shown the way its folder is, once for each time it is opened.
   const parents = useMemo(() => [...all.under.keys()], [all]);

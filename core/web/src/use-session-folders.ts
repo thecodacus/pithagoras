@@ -159,10 +159,23 @@ export function usePlaces(sessions: readonly { id: string; workspace: string }[]
       () => n === asked.current && setPlaces((known) => known ?? null),
     );
   }, []);
+  /**
+   * Puts a folder made here in the places at once, so a chat moved into it is
+   * gathered in it without waiting for the reload — which takes what the server
+   * says of the folders from then on, and not this.
+   */
+  const addFolder = useCallback((folder: ChatFolder) => {
+    setPlaces((known) => {
+      if (!known || (known.folders ?? []).some((f) => f.id === folder.id)) return known;
+      const now: Places = { ...known, folders: [...(known.folders ?? []), folder] };
+      local.set("knownPlaces", JSON.stringify(now));
+      return reconcile(known, now);
+    });
+  }, []);
   const chats = useMemo(() => sessions.map((s) => `${s.id}:${s.workspace}`).join("|"), [sessions]);
   useEffect(() => {
     if (ready) load();
   }, [load, chats, ready]);
   useEffect(() => (ready ? pollWhileVisible(load, 30_000) : undefined), [load, ready]);
-  return { places, reload: load };
+  return { places, reload: load, addFolder };
 }

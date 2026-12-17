@@ -1,5 +1,5 @@
 import { type Page } from '@playwright/test';
-import { test, expect, mockPortal } from './portal-mock';
+import { test, expect, mockPortal, reply, HANG } from './portal-mock';
 
 /**
  * The chat folders: the person's own to gather the chats of one agent's home or
@@ -14,17 +14,26 @@ const chat = (id: string, title: string, workspace: string, minutesAgo: number, 
 const HOME = '/data/agent';
 
 /** A portal with chats and the person's chat folders; a made folder is kept among them, as the server would. */
-async function portal(page: Page, sessions: ReturnType<typeof chat>[], folders: { id: string; owner: string; name: string }[] = []) {
+async function portal(page: Page, sessions: ReturnType<typeof chat>[], folders: { id: string; owner: string; name: string }[] = [], opts: { failFirstMove?: boolean } = {}) {
   const sent: { method: string; path: string; body: any }[] = [];
+  let failed = false;
   await mockPortal(page, async ({ path: p, method, json }) => {
     const body = json();
     if (method !== 'GET') sent.push({ method, path: p, body });
     if (p === '/api/sessions' && method === 'GET') return { sessions, executor: 'host' };
     if (/^\/api\/sessions\/[^/]+$/.test(p) && method === 'PATCH') {
+      // The first move refused, as a portal that would not take it: the folder made for it stays made.
+      if (opts.failFirstMove && !failed) {
+        failed = true;
+        return reply(500, { error: 'the move did not take' });
+      }
       const s = sessions.find((x) => x.id === p.split('/').pop());
       if (s && body && 'folder' in body) s.folder = body.folder;
       return s;
     }
+    if (/^\/api\/sessions\/[^/]+$/.test(p) && method === 'GET') return sessions.find((x) => x.id === p.split('/').pop()) ?? null;
+    // What the opened chat's composer asks: never answered, as a portal still on its way.
+    if (/^\/api\/sessions\/[^/]+\/config$/.test(p)) return HANG;
     if (p === '/api/chat-folders' && method === 'POST') {
       const made = { id: `f${folders.length + 1}`, owner: body.owner, name: body.name };
       folders.push(made);
@@ -125,4 +134,29 @@ test('a folder of another home is not offered to the chat', async ({ page }) => 
   await expect(dialog.getByText('In site')).toBeVisible();
   await expect(dialog.getByRole('radio', { name: 'Drafts' })).toBeVisible();
   await expect(dialog.getByRole('radio', { name: 'Trips' })).toHaveCount(0);
+});
+
+test('a move that fails after the folder was made is asked again without making it twice', async ({ page }) => {
+  const sent = await portal(page, [chat('s1', 'Site chat', '/w/site', 5)], [], { failFirstMove: true });
+  await page.goto('/sessions');
+  const main = page.getByRole('main');
+  await main.getByRole('button', { name: 'Move Site chat to a folder' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('Folder name').fill('Drafts');
+  await dialog.getByRole('button', { name: 'Create' }).click();
+  // The folder is made, the move into it refused: the error is shown and the dialog stays.
+  await expect(dialog.getByRole('alert')).toContainText('the move did not take');
+  // Asked again: the folder made is the one asked for, not another made beside it.
+  await dialog.getByRole('button', { name: 'Create' }).click();
+  await expect.poll(() => sent.filter((s) => s.method === 'POST' && s.path === '/api/chat-folders').length).toBe(1);
+  await expect.poll(() => sent.filter((s) => s.method === 'PATCH').map((s) => s.body)).toEqual([{ folder: 'f1' }, { folder: 'f1' }]);
+  await expect(dialog).toHaveCount(0);
+});
+
+test('the chat opened in a folder of a shut folder is shown, its folder opened with it', async ({ page }) => {
+  await portal(page, [chat('s1', 'Site chat', '/w/site', 5, { folder: 'f1' })], [{ id: 'f1', owner: 'project:site', name: 'Drafts' }]);
+  await page.goto('/s/s1');
+  const side = sidebar(page);
+  // The project is shut in the sidebar by default; the folder of the chat opens with it, or the chat is not drawn at all.
+  await expect(side.getByRole('group', { name: 'Drafts' }).getByText('Site chat')).toBeVisible();
 });

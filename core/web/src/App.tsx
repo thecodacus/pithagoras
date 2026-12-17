@@ -244,10 +244,15 @@ function Shell({
    * — and not never, when the chats cannot be had and the projects can.
    */
   const [sessionsAsked, setSessionsAsked] = useState(false);
-  const { places, reload: reloadPlaces } = usePlaces(sessions, sessionsAsked);
+  const { places, reload: reloadPlaces, addFolder } = usePlaces(sessions, sessionsAsked);
 
+  /** Lists asked for, by number: only the latest answer is drawn. One asked for before a change made here (a move, say) can arrive after it, and would set back what the change already showed. */
+  const listAsks = useRef(0);
   const refreshSessions = useCallback(async () => {
+    const n = ++listAsks.current;
     const r = await api.sessions();
+    // Superseded by a later ask: what it says is not the latest, and not this state's to change.
+    if (n !== listAsks.current) return r.sessions;
     // What is installed changed since the page last went through it, wherever it was changed: it goes through it again.
     followInstalled(r.extensions);
     // Kept as it was when it says the same: a list asked for every few seconds is
@@ -703,9 +708,13 @@ function Shell({
     // Saved by now, and shown so, whether or not the list then loads: a list
     // that fails to load is not a move that failed.
     setSessions((all) => all.map((s) => (s.id === id ? { ...s, folder } : s)));
-    // The folders may hold a new one now, made in the dialog.
+    // The folders may hold a new one now, made in the dialog: it is put in the
+    // places as it is made (onFolderCreated), the reload only reconciles it.
     reloadPlaces();
-    await refreshSessions().catch(() => {});
+    // Best-effort, and not waited for: the move is saved and shown already, and
+    // a list still on its way does not hold the dialog. One asked for before
+    // the move is not drawn when it comes (see listAsks).
+    refreshSessions().catch(() => {});
   });
 
   return (
@@ -888,7 +897,7 @@ function Shell({
 
       {/* Gathering a chat in one of the folders of its home or project: only where there is one to gather it in. */}
       {moving && places && ownerKeyOf(moving, places) && (
-        <MoveFolderDialog session={moving} places={places} onClose={() => setMoving(null)} onMove={moveChat} />
+        <MoveFolderDialog session={moving} places={places} onClose={() => setMoving(null)} onMove={moveChat} onFolderCreated={addFolder} />
       )}
 
       {/* Their code is fetched when one opens, and a file that is gone must not take the portal with it. */}

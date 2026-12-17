@@ -203,6 +203,23 @@ test("a chat's folder owner is its agent's home or its project; Elsewhere has no
   assert.equal(ownerKeyOf(chat("e", "/w", "1"), withAgents), null);
 });
 
+test("the owner is the deepest place: a home inside a project, and a project that is a home", () => {
+  // An agent's home made inside a project's folder: the chats of it are the agent's.
+  const nested = {
+    home: "/w/site/home",
+    projects: [{ name: "site", path: "/w/site" }],
+    agents: [{ id: "home", name: "Nova", home: "/w/site/home" }],
+  };
+  assert.equal(ownerKeyOf(chat("x", "/w/site/home/docs", "1"), nested), "agent:home");
+  // A project whose folder is an agent's home is not listed as a project of its own.
+  const asHome = {
+    home: "/w/a",
+    projects: [{ name: "a", path: "/w/a" }, { name: "site", path: "/w/site" }],
+    agents: [{ id: "home", name: "Nova", home: "/w/a" }],
+  };
+  assert.equal(ownerKeyOf(chat("y", "/w/a/sub", "1"), asHome), "agent:home");
+});
+
 test("an owner is called after its agent or project, the first agent Home where no name is given", () => {
   const withAgents = { ...places, agents: [{ id: "home", name: "Nova", home: "/data/agent" }] };
   assert.equal(ownerName("agent:home", withAgents), "Nova");

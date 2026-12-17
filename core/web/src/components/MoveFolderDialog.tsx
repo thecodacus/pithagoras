@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { api, type Session } from "../api";
+import { api, type ChatFolder, type Session } from "../api";
 import { ownerKeyOf, ownerName, type Places } from "../session-folders";
 import { t } from "../i18n";
 import { Modal } from "./Modal";
@@ -15,17 +15,23 @@ export function MoveFolderDialog({
   places,
   onClose,
   onMove,
+  onFolderCreated,
 }: {
   session: Session;
   places: Places;
   onClose: () => void;
   /** Gathers the chat in `folder` (null for none), and says whether it took. */
   onMove: (id: string, folder: string | null) => Promise<void>;
+  /** Puts a folder made here in the places at once, so the moved chat is gathered in it without waiting for a reload. */
+  onFolderCreated: (folder: ChatFolder) => void;
 }) {
   const owner = ownerKeyOf(session, places);
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  // A folder made here whose move did not take: it is on the server, so asking
+  // again makes only the move, not the folder a second time.
+  const [made, setMade] = useState<ChatFolder | null>(null);
   // A chat in neither (Elsewhere) has no folders to be gathered in; its row offers no move.
   if (!owner) return null;
   const folders = (places.folders ?? []).filter((f) => f.owner === owner);
@@ -50,7 +56,10 @@ export function MoveFolderDialog({
     setBusy(true);
     setErr(null);
     try {
-      const folder = await api.createChatFolder(owner, n);
+      // The folder made before whose move failed is made once; another name is a folder of its own.
+      const folder = made && made.owner === owner && made.name === n ? made : await api.createChatFolder(owner, n);
+      setMade(folder);
+      onFolderCreated(folder);
       await onMove(session.id, folder.id);
       onClose();
     } catch (e) {

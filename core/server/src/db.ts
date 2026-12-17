@@ -6,7 +6,7 @@ import { isLocalSource, localPackagePath } from "./features.js";
 import { GUARD_RULE_NAMES } from "./pi/guard-rule-names.js";
 import { BUILT_IN_SET, PI_BUILT_IN_TOOLS, defaultsFor, lazyToolEntry, toolEnabled, toolSetOf } from "./tool-policy.js";
 import { DEFAULT_LIMITS, guessTokens, isLazy, parseMarks, resolveThreshold, type LazyHead, type Limits, type Mark, type Marks, type Resolution, type SizedTool } from "./tool-lazy.js";
-import { projectOf } from "./workspaces.js";
+import { projectOf, workspaceRoot } from "./workspaces.js";
 import { connectingServers, onMcpWritten, readMcpFile, serversAndBrowsers } from "./api/mcp.js";
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, rmdirSync } from "node:fs";
 import path from "node:path";
@@ -3146,25 +3146,39 @@ export function deleteChatFolder(id: string): void {
   })();
 }
 
-/** Puts a chat and its children in a folder (null for none), as one move of a chat takes its sub-chats with it. */
+/**
+ * Puts a chat and its children in a folder (null for none), as one move of a
+ * chat takes its sub-chats with it. Only where it is listed changes: its last
+ * activity is when it last worked, not when it was moved.
+ */
 export function setSessionFolder(id: string, folder: string | null): void {
   getDb()
-    .prepare("UPDATE sessions SET folder = ?, updated_at = datetime('now') WHERE id = ? OR parent_id = ?")
+    .prepare("UPDATE sessions SET folder = ? WHERE id = ? OR parent_id = ?")
     .run(folder, id, id);
 }
 
 /**
- * The folder owner a chat working in `workspace` is gathered in: its agent's
- * home or its project, in the key the web lists folders by ("agent:<id>",
- * "project:<name>", the ones session-folders.ts gathers by). Null for a chat in
- * neither (the workspace root itself), which is listed under Elsewhere and has
- * no folders to be gathered in.
+ * The folder owner a chat working in `workspace` is gathered in: the deepest of
+ * the agents' homes and the projects that hold it, in the key the web lists
+ * folders by ("agent:<id>", "project:<name>", the ones session-folders.ts
+ * gathers by) — deepest first, as `ownerKeyOf` gathers them there, so an agent's
+ * home made inside a project's folder is the agent's, and a project whose folder
+ * is an agent's home is the agent's. Null for a chat in neither (the workspace
+ * root itself), which is listed under Elsewhere and has no folders to be
+ * gathered in.
  */
 export function folderOwnerOf(workspace: string | null | undefined): string | null {
-  const agent = agentIdOf(workspace);
-  if (agent) return `agent:${agent}`;
+  if (!workspace) return null;
+  const at = path.resolve(workspace);
+  // The deepest home that holds it; homes cannot hold each other, but the sort
+  // costs nothing and says the same as ownerKeyOf's, homes before projects.
+  const home = agentHomes()
+    .filter((a) => isWithinText(a.home, at))
+    .sort((a, b) => b.home.length - a.home.length)[0];
   const project = projectOf(workspace);
-  return project ? `project:${project}` : null;
+  if (!home) return project ? `project:${project}` : null;
+  const held = project ? path.join(workspaceRoot(), project) : null;
+  return held && held.length > home.home.length ? `project:${project}` : `agent:${home.id}`;
 }
 
 /**

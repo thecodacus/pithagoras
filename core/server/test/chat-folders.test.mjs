@@ -12,7 +12,7 @@ import { freePort, inProcessHome, serverEnv, startServer } from "./server-harnes
  * agent or project it works in — a child is moved with its chat.
  */
 const home = inProcessHome("pithagoras-chat-folders-");
-const { createSession, getDb } = await import("../dist/db.js");
+const { createSession, folderOwnerOf, getDb } = await import("../dist/db.js");
 const workspace = process.env.WORKSPACE_ROOT;
 // A project to gather chats in, and a chat of the workspace root itself: one with no owner, listed under Elsewhere.
 const site = path.join(workspace, "site");
@@ -84,8 +84,14 @@ test("a folder without a name, one too long, or one whose owner is no more is re
 
 test("a folder is renamed for its owner, a name its owner has taken refused", async () => {
   const [one, two] = [await newFolder(`agent:${altAgent}`, "Renames trips"), await newFolder(`agent:${altAgent}`, "Old")];
-  const taken = await call("PATCH", `/api/chat-folders/${one.id}`, { name: "rEnAmEs tRiPs" });
+  await newFolder(`agent:${altAgent}`, "Taken");
+  // Its own name in another case is its own: the folder being renamed is no rival of itself.
+  const same = await call("PATCH", `/api/chat-folders/${one.id}`, { name: "rEnAmEs tRiPs" });
+  assert.equal(same.status, 200);
+  // A name another of the owner's folders has taken, in whatever case, is refused.
+  const taken = await call("PATCH", `/api/chat-folders/${two.id}`, { name: "tAkEn" });
   assert.equal(taken.status, 400);
+  assert.match(taken.body.error, /already/i);
   const renamed = await call("PATCH", `/api/chat-folders/${two.id}`, { name: "  Old name  " });
   assert.equal(renamed.status, 200);
   assert.equal(renamed.body.name, "Old name");
@@ -132,6 +138,48 @@ test("a chat of a project is gathered in the project's folders, not an agent's",
   assert.equal((await move(chat.id, trips.id)).status, 400);
   assert.equal((await move(chat.id, drafts.id)).status, 200);
   assert.equal(await folderOf(chat.id), drafts.id);
+});
+
+test("the folder owner is the deepest place that holds the chat, as the web gathers it", async () => {
+  // An agent's home made inside a project's folder: the chats of it are the agent's, not the project's.
+  const nested = path.join(workspace, "site", "home");
+  mkdirSync(path.join(nested, "docs"), { recursive: true });
+  // A project whose folder is an agent's home: the home is not listed as a project.
+  const asHome = path.join(workspace, "a");
+  mkdirSync(path.join(asHome, "sub"), { recursive: true });
+  const saved = process.env.AGENT_HOME;
+  try {
+    process.env.AGENT_HOME = nested;
+    assert.equal(folderOwnerOf(path.join(nested, "docs")), "agent:home");
+    process.env.AGENT_HOME = asHome;
+    assert.equal(folderOwnerOf(path.join(asHome, "sub")), "agent:home");
+    // Where no home holds the chat the project does, and the root neither.
+    assert.equal(folderOwnerOf(site), "project:site");
+    assert.equal(folderOwnerOf(workspace), null);
+  } finally {
+    process.env.AGENT_HOME = saved;
+  }
+});
+
+test("a refused folder leaves the title and the pin as they were", async () => {
+  const chat = await newChat();
+  const drafts = await newFolder("project:site", "Whole drafts");
+  const patch = await call("PATCH", `/api/sessions/${chat.id}`, { title: "Renamed", pinned: true, folder: drafts.id });
+  assert.equal(patch.status, 400);
+  const after = (await call("GET", "/api/sessions")).body.sessions.find((s) => s.id === chat.id);
+  assert.equal(after.title, "Chat");
+  assert.equal(after.pinned, false);
+  assert.equal(after.folder, null);
+});
+
+test("a move changes only where the chat is listed, not when it last worked", async () => {
+  const chat = await newChat();
+  getDb().prepare("UPDATE sessions SET updated_at = '2020-01-01 00:00:00' WHERE id = ?").run(chat.id);
+  const trips = await newFolder(`agent:${firstAgent}`, "Bump trips");
+  assert.equal((await move(chat.id, trips.id)).status, 200);
+  const after = (await call("GET", "/api/sessions")).body.sessions.find((s) => s.id === chat.id);
+  assert.equal(after.updated_at, "2020-01-01 00:00:00");
+  assert.equal(after.folder, trips.id);
 });
 
 test("a chat nowhere is no home's chat, and takes no folder", async () => {

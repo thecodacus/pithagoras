@@ -1070,11 +1070,9 @@ app.patch("/api/sessions/:id", (req, res) => {
   const session = getSession(req.params.id);
   if (!session) return res.status(404).json({ error: "Not found" });
   const { title, pinned, folder } = req.body ?? {};
-  // A name somebody chose stays, whatever it says — up to the length the field
-  // allows, which /name and the API are held to as well.
-  const name = cleanTitle(title);
-  if (name) updateSession(session.id, { title: name, auto_title: 0 });
-  if (typeof pinned === "boolean") updateSession(session.id, { pinned: pinned ? 1 : 0 });
+  // The folder is asked of before anything is written, so that the PATCH is all
+  // or nothing: a folder refused leaves the title and the pin as they were.
+  let gathered: string | null | undefined; // undefined: no folder asked for
   if (folder !== undefined) {
     // The chat folder to gather it in (null for none), which must be one of the
     // folders of the home or the project the chat works in: the folders sort
@@ -1086,8 +1084,14 @@ app.patch("/api/sessions/:id", (req, res) => {
     if (wanted && (!owner || wanted.owner !== owner)) {
       return res.status(400).json({ error: "a chat is gathered in the folders of the agent or project it works in" });
     }
-    setSessionFolder(session.id, folder === null ? null : wanted!.id);
+    gathered = wanted?.id ?? null;
   }
+  // A name somebody chose stays, whatever it says — up to the length the field
+  // allows, which /name and the API are held to as well.
+  const name = cleanTitle(title);
+  if (name) updateSession(session.id, { title: name, auto_title: 0 });
+  if (typeof pinned === "boolean") updateSession(session.id, { pinned: pinned ? 1 : 0 });
+  if (gathered !== undefined) setSessionFolder(session.id, gathered);
   res.json(toApi(getSession(session.id)!));
 });
 
@@ -1096,10 +1100,11 @@ app.patch("/api/sessions/:id", (req, res) => {
  * one project in (see db.ts). The owner is checked to be one there is, and a
  * name to be one a folder can have and not one its owner has already.
  */
-function folderNameRefused(owner: string, name: unknown): string | null {
+function folderNameRefused(owner: string, name: unknown, except?: string): string | null {
   if (typeof name !== "string" || !name.trim()) return "name required";
   if (name.trim().length > 80) return "name is too long";
-  if (listChatFolders().some((f) => f.owner === owner && f.name.toLowerCase() === name.trim().toLowerCase())) {
+  // The folder being renamed is not its own rival: its name in another case is its own.
+  if (listChatFolders().some((f) => f.id !== except && f.owner === owner && f.name.toLowerCase() === name.trim().toLowerCase())) {
     return `There is already a folder "${name.trim()}" here`;
   }
   return null;
@@ -1133,7 +1138,7 @@ app.post("/api/chat-folders", (req, res) => {
 app.patch("/api/chat-folders/:id", (req, res) => {
   const folder = chatFolder(req.params.id);
   if (!folder) return res.status(404).json({ error: "No such folder" });
-  const refused = folderNameRefused(folder.owner, req.body?.name);
+  const refused = folderNameRefused(folder.owner, req.body?.name, folder.id);
   if (refused) return res.status(400).json({ error: refused });
   renameChatFolder(folder.id, (req.body.name as string).trim());
   res.json(chatFolder(folder.id));
