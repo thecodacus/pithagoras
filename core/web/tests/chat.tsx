@@ -1,6 +1,7 @@
 // Development-only fixture: the chat's activity, thinking, tools and compaction, without a server.
 // Open /tests/chat.html?phase=model|prefill|thinking|reasoning|compacting|tools|agents|child-agent|interrupted|turns to see each state,
-// and add &loading=1 for the conversation still arriving. Add &answers to have a sent message answered by a streamed reply.
+// and add &loading=1 for the conversation still arriving. Add &answers to have a sent message answered by a streamed reply,
+// &answers=thinks for one that first thinks and reads a file, as a reasoning model does.
 import React from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter } from 'react-router-dom';
@@ -356,6 +357,11 @@ function Fixture() {
       // seconds — so the anchor-follow can be watched (and tested) at work.
       if (!new URLSearchParams(location.search).has('answers')) return;
       setShownEvents((list) => [...list, { seq: ++seq, type: 'portal_prompt', at: Date.now(), payload: { message } }, { seq: ++seq, type: 'turn_start', at: Date.now(), payload: {} }]);
+      // Reasoning and a tool call before the words: the answer then starts with a group of steps.
+      if (new URLSearchParams(location.search).get('answers') === 'thinks') setShownEvents((list) => [...list,
+        { seq: ++seq, type: 'message_end', at: Date.now(), payload: { message: { role: 'assistant', content: [{ type: 'thinking', thinking: 'The answer needs the notes first.' }] } } },
+        { seq: ++seq, type: 'tool_execution_start', at: Date.now(), payload: { toolCallId: 'a1', toolName: 'read', args: { path: 'notes.md' } } },
+        { seq: ++seq, type: 'tool_execution_end', at: Date.now(), payload: { toolCallId: 'a1', toolName: 'read', result: { content: [{ type: 'text', text: 'notes' }] } } }]);
       for (let i = 1; i <= 30; i++) {
         setTimeout(() => setShownEvents((list) => [...list, { seq: ++seq, type: 'message_update', at: Date.now(), payload: { streamId: 'new', assistantMessageEvent: { type: 'text_delta', delta: `\n\nLine ${i} of the new answer: it reads the files, checks them and writes what it found. Then it writes that down again, so the answer grows long enough to scroll.` } } }]), i * 120);
       }

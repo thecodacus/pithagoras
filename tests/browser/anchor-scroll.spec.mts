@@ -6,17 +6,31 @@ const left = (page: Page) => scroller(page).evaluate((el) => el.scrollHeight - e
 
 test("scrolled up and back down to the end while an answer grows, it is not taken back to the answer's start", async ({ page }) => {
   await page.setViewportSize({ width: 900, height: 600 });
+  await page.addInitScript(() => localStorage.setItem("pithagoras.anchorFollow", "1"));
   await page.goto("/tests/chat.html?phase=model&answers");
   const box = page.getByRole("textbox").last();
   await box.click();
   await box.fill("Eine Frage");
   await box.press("Enter");
   await expect(page.getByText("Line 12 of the new answer")).toBeVisible();
+  // Held first: the answer's start at the top edge, its end out of view below.
+  const startFromTop = () => scroller(page).evaluate((el) => {
+    const row = [...el.querySelectorAll<HTMLElement>("[data-key]")].find((r) => r.textContent?.includes("Line 1 of the new answer"));
+    return row ? Math.abs(row.getBoundingClientRect().top - el.getBoundingClientRect().top) : Infinity;
+  });
+  await expect.poll(startFromTop).toBeLessThanOrEqual(2);
+  expect(await left(page)).toBeGreaterThan(100);
   await page.mouse.move(450, 300);
   await page.mouse.wheel(0, -200);
   await page.waitForTimeout(150);
-  await page.mouse.wheel(0, 8000);
-  await expect.poll(() => left(page)).toBeLessThanOrEqual(2);
+  // Turned down until it is at the end: a line that arrives between the turn
+  // and the box hearing it can leave it a line short of the end, as it can
+  // in reading mode without the anchor (NEAR_END in use-follow-bottom).
+  await expect.poll(async () => {
+    await page.mouse.wheel(0, 8000);
+    await page.waitForTimeout(100);
+    return left(page);
+  }).toBeLessThanOrEqual(2);
   const atEnd = await scroller(page).evaluate((el) => el.scrollTop);
   // Every frame until the answer is done: it never goes back up.
   const lowest = await scroller(page).evaluate((el) => new Promise<number>((done) => {
@@ -29,4 +43,23 @@ test("scrolled up and back down to the end while an answer grows, it is not take
     requestAnimationFrame(tick);
   }));
   expect(lowest).toBeGreaterThanOrEqual(atEnd - 2);
+});
+
+test("an answer that starts with reasoning and a tool call is held at the start of its steps", async ({ page }) => {
+  await page.setViewportSize({ width: 900, height: 600 });
+  await page.addInitScript(() => localStorage.setItem("pithagoras.anchorFollow", "1"));
+  await page.goto("/tests/chat.html?phase=model&answers=thinks");
+  const box = page.getByRole("textbox").last();
+  await box.click();
+  await box.fill("Eine Frage");
+  await box.press("Enter");
+  await expect(page.getByText("Line 12 of the new answer")).toBeVisible();
+  const stepsFromTop = () => scroller(page).evaluate((el) => {
+    const rows = [...el.querySelectorAll<HTMLElement>("[data-key]")];
+    const prompt = rows.filter((r) => r.textContent?.includes("Eine Frage")).pop();
+    const steps = prompt ? rows[rows.indexOf(prompt) + 1] : undefined;
+    return steps?.dataset.key?.startsWith("steps:") ? Math.abs(steps.getBoundingClientRect().top - el.getBoundingClientRect().top) : Infinity;
+  });
+  await expect.poll(stepsFromTop).toBeLessThanOrEqual(2);
+  expect(await left(page)).toBeGreaterThan(100);
 });

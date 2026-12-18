@@ -142,8 +142,11 @@ export function useFollowBottom<T extends HTMLElement>({ paused, nested = false 
    */
   const heard = useCallback((el: HTMLElement) => {
     // The person's own movement, however small, releases an anchor: what
-    // anchorTo set is where they left it, not where it stays.
-    if (el.scrollTop !== top.current) anchored.current = false;
+    // anchorTo set is where they left it, not where it stays. Not the browser's
+    // own: content that shrinks below it (a group of steps folding up as the
+    // next one comes) pulls the box back to its new end, which no one did.
+    const clamped = el.scrollTop < top.current && el.scrollTop >= el.scrollHeight - el.clientHeight - 1;
+    if (el.scrollTop !== top.current && !clamped) anchored.current = false;
     // A box that is not drawn measures nothing, which reads as being at its
     // end: whoever had scrolled back to read was taken to the end on coming
     // back. Drawn again, it is where it was last seen — put back there, should
