@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { matchPanels, recentPanels, rememberPanel } from "../core/web/src/panel-drawer.ts";
+import { matchPanels, pinnedPanels, pinPanel, PIN_LIMIT, recentPanels, rememberPanel } from "../core/web/src/panel-drawer.ts";
 
 const NAMES = ["Console", "Logs", "Metrics", "Database", "Translator", "Weather", "Timer", "Session canvases", "Café notes"];
 const find = (query: string) => matchPanels(NAMES, query, (name) => name);
@@ -35,6 +35,33 @@ test("the panels opened from the drawer are kept newest first, each once, twelve
     assert.deepEqual(recentPanels(), []);
     kept.set("panelRecents", JSON.stringify(["a/files", 3, null]));
     assert.deepEqual(recentPanels(), ["a/files"]);
+  } finally {
+    delete (globalThis as any).localStorage;
+  }
+});
+
+test("panels are pinned in the order they were, no more than the limit, and one whose extension is gone holds no place", () => {
+  const kept = new Map<string, string>();
+  (globalThis as any).localStorage = {
+    getItem: (key: string) => kept.get(key) ?? null,
+    setItem: (key: string, value: string) => void kept.set(key, value),
+    removeItem: (key: string) => void kept.delete(key),
+  };
+  const there = new Set(["a/1", "a/2", "a/3", "a/4", "a/5"]);
+  const present = (key: string) => there.has(key);
+  try {
+    assert.equal(PIN_LIMIT, 4);
+    assert.deepEqual(pinnedPanels(), []);
+    for (const key of ["a/1", "a/2", "a/3", "a/4"]) pinPanel(key, true, present);
+    assert.deepEqual(pinnedPanels(), ["a/1", "a/2", "a/3", "a/4"]);
+    // One more is not pinned, and none is pushed out.
+    assert.deepEqual(pinPanel("a/5", true, present), ["a/1", "a/2", "a/3", "a/4"]);
+    // Pinned again, one keeps its place; unpinned, it is let go.
+    assert.deepEqual(pinPanel("a/2", true, present), ["a/1", "a/2", "a/3", "a/4"]);
+    assert.deepEqual(pinPanel("a/3", false, present), ["a/1", "a/2", "a/4"]);
+    // An extension taken out: its pin goes at the next change, and makes room.
+    there.delete("a/1");
+    assert.deepEqual(pinPanel("a/5", true, present), ["a/2", "a/4", "a/5"]);
   } finally {
     delete (globalThis as any).localStorage;
   }

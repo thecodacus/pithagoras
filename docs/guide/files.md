@@ -200,6 +200,15 @@ says something in a closed panel is at work. <kbd>Esc</kbd>, a click outside it
 and opening a panel close the drawer. The row of recent panels is kept in this
 browser, and is not shown while you search.
 
+A panel you use all the time can be pinned: the pin on its tile in the drawer
+(shown where the pointer or the focus is, and always on a touch screen) gives it
+a button of its own in the header, before the **+**, that opens and closes it in
+one click, as every panel had before there was a drawer. Nothing is pinned at
+first. Up to four panels can be pinned; a phone's header shows the first two,
+and the drawer lists them all, marked. With four pinned, the pin on the others
+says to unpin one first. Pins are kept in this browser, in the order you pinned
+them.
+
 At most two panels are open beside the conversation. Opening a third closes the
 one that has been open longest — unless Files has an edit that is not saved, in
 which case another one is closed instead. Closing Files yourself, or reloading the

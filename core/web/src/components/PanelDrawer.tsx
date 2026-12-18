@@ -1,10 +1,10 @@
 import { memo, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
-import { LuPlus, LuPuzzle, LuSearch } from "react-icons/lu";
+import { LuPin, LuPlus, LuPuzzle, LuSearch } from "react-icons/lu";
 import { failedIn } from "../extensions/loader";
 import { titleOf, type ChatProps, type Registered } from "../extensions/slots";
 import { t } from "../i18n";
 import { useLeaveRef } from "../motion";
-import { matchPanels, recentPanels, rememberPanel } from "../panel-drawer";
+import { matchPanels, pinnedPanels, pinPanel, PIN_LIMIT, PINS_ON_A_PHONE, recentPanels, rememberPanel } from "../panel-drawer";
 import { useDismiss } from "../use-dismiss";
 import { ErrorBoundary } from "./ErrorBoundary";
 
@@ -20,6 +20,11 @@ const RECENT = 6;
  * every panel the installed extensions brought, with a search on top and the
  * panels opened from it last before the rest. A panel open already is marked
  * there, and choosing it closes it, as its own button in the header did.
+ *
+ * A panel can be pinned from its tile: it then has a button of its own in the
+ * header, before the drawer's, as every panel had before there was a drawer.
+ * No more than `PIN_LIMIT` are pinned, and a phone shows the first
+ * `PINS_ON_A_PHONE` of them; the drawer lists all of them still.
  *
  * What an extension says of its panel's button (`useButton`, a hook) is still
  * asked for each panel while the chat is drawn, drawer open or shut: what the
@@ -59,6 +64,12 @@ export function PanelDrawer({
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [recents, setRecents] = useState(recentPanels);
+  const [pins, setPins] = useState(pinnedPanels);
+  const isPinned = (key: string) => pins.includes(key);
+  // Those of an extension still installed: one taken out holds no place.
+  const pinned = pins.filter((key) => entries.some((entry) => entry.key === key));
+  const full = pinned.length >= PIN_LIMIT;
+  const pin = (entry: Entry) => setPins(pinPanel(entry.key, !isPinned(entry.key), (key) => entries.some((e) => e.key === key)));
   /** The tile the Tab key comes to in the drawer: the last one the focus was on. */
   const [current, setCurrent] = useState("");
   const [inSearch, setInSearch] = useState(false);
@@ -73,8 +84,9 @@ export function PanelDrawer({
   const show = () => {
     setQuery("");
     setCurrent("");
-    // Another tab may have opened one since.
+    // Another tab may have opened or pinned one since.
     setRecents(recentPanels());
+    setPins(pinnedPanels());
     setOpen(true);
   };
   useEffect(() => {
@@ -161,15 +173,36 @@ export function PanelDrawer({
         </button>
       );
     }
+    // Its pin: shown on a pinned tile, and on the others where the pointer or the focus is, or always on a touch screen.
+    // At the limit, one not pinned says why it cannot be, and does nothing.
+    const pinnedHere = isPinned(entry.key);
+    const refused = full && !pinnedHere;
     return (
-      <button
-        key={id}
-        {...common}
-        className={`panel-drawer-tile group flex min-w-0 flex-col items-center gap-1 rounded-xl px-1 pb-1.5 pt-2 text-center transition hover:bg-fg/5 focus-visible:bg-fg/[0.07] ${marked}`}
-      >
-        {mark}
-        <span className={`line-clamp-2 w-full break-words text-[11px] leading-tight ${isOpen ? "text-accent" : "text-fg-muted group-hover:text-fg"}`}>{name}</span>
-      </button>
+      <div key={id} className="group/tile relative min-w-0">
+        <button
+          {...common}
+          className={`panel-drawer-tile group flex w-full min-w-0 flex-col items-center gap-1 rounded-xl px-1 pb-1.5 pt-2 text-center transition hover:bg-fg/5 focus-visible:bg-fg/[0.07] ${marked}`}
+        >
+          {mark}
+          <span className={`line-clamp-2 w-full break-words text-[11px] leading-tight ${isOpen ? "text-accent" : "text-fg-muted group-hover:text-fg"}`}>{name}</span>
+        </button>
+        <button
+          type="button"
+          tabIndex={id === roving ? 0 : -1}
+          aria-label={pinnedHere ? t("Unpin {panel} from the header", { panel: name }) : t("Pin {panel} to the header", { panel: name })}
+          aria-pressed={pinnedHere}
+          aria-disabled={refused || undefined}
+          title={refused ? t("Unpin one to pin another") : pinnedHere ? t("Unpin from the header") : t("Pin to the header")}
+          onClick={() => !refused && pin(entry)}
+          className={`panel-pin absolute right-1 top-1 grid h-5 w-5 place-items-center rounded-md transition [&>svg]:h-3 [&>svg]:w-3 ${
+            pinnedHere
+              ? "text-accent hover:bg-fg/10"
+              : `opacity-0 group-focus-within/tile:opacity-100 group-hover/tile:opacity-100 [@media(hover:none)]:opacity-100 ${refused ? "cursor-not-allowed text-fg-faint" : "text-fg-subtle hover:bg-fg/10 hover:text-fg"}`
+          }`}
+        >
+          <LuPin aria-hidden className={pinnedHere ? "fill-current" : ""} />
+        </button>
+      </div>
     );
   };
 
@@ -181,6 +214,29 @@ export function PanelDrawer({
           <Asker key={chatId} entry={entry} onSay={onSay} {...propsOf(entry)} />
         </ErrorBoundary>
       ))}
+      {/* The pinned panels' own buttons, in the order they were pinned, as each panel had one before the drawer. */}
+      {pinned.flatMap((key) => listed.filter((entry) => entry.key === key)).map((entry, at) => {
+        const name = titleOf(entry);
+        const isOpen = opened.includes(entry.key);
+        const say = says[entry.key];
+        return (
+          <button
+            key={entry.key}
+            type="button"
+            data-pinned=""
+            onClick={() => onToggle(entry.key, isOpen)}
+            aria-label={name}
+            aria-expanded={isOpen}
+            title={isOpen ? t("Hide {panel}", { panel: name }) : say.title ?? name}
+            className={`panel-toggle relative rounded-lg border px-2 py-1 text-xs transition [&>svg]:h-3.5 [&>svg]:w-3.5 ${at >= PINS_ON_A_PHONE ? "max-md:hidden" : ""} ${
+              isOpen ? "is-open border-accent/40 bg-accent/10 text-accent" : "border-line text-fg-muted hover:bg-fg/5 hover:text-fg"
+            }`}
+          >
+            {entry.icon ? <entry.icon /> : <LuPuzzle />}
+            {say.live && !isOpen && <i className="header-live-dot" aria-hidden />}
+          </button>
+        );
+      })}
       {listed.length > 0 && (
         <div className="relative">
           <button
@@ -220,21 +276,29 @@ export function PanelDrawer({
               }}
               className="panel-drawer float-in-down absolute right-0 top-full z-30 mt-2 flex w-80 max-w-[calc(100vw-1.5rem)] flex-col overflow-hidden rounded-xl border border-line bg-surface shadow-pop"
             >
-              <div className="relative border-b border-line p-2">
-                <LuSearch aria-hidden className="pointer-events-none absolute left-4 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-fg-faint" />
-                <input
-                  ref={search}
-                  type="search"
-                  value={query}
-                  onChange={(e) => setQuery(e.target.value)}
-                  onKeyDown={onSearchKey}
-                  placeholder={t("Search panels…")}
-                  aria-label={t("Search panels")}
-                  aria-controls={`${popId}-list`}
-                  autoComplete="off"
-                  spellCheck={false}
-                  className="w-full rounded-lg border border-line bg-raised/60 py-1.5 pl-8 pr-2 text-sm outline-none placeholder:text-fg-faint focus:border-accent/60"
-                />
+              <div className="border-b border-line p-2">
+                <div className="relative">
+                  <LuSearch aria-hidden className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-fg-faint" />
+                  <input
+                    ref={search}
+                    type="search"
+                    value={query}
+                    onChange={(e) => setQuery(e.target.value)}
+                    onKeyDown={onSearchKey}
+                    placeholder={t("Search panels…")}
+                    aria-label={t("Search panels")}
+                    aria-controls={`${popId}-list`}
+                    autoComplete="off"
+                    spellCheck={false}
+                    className="w-full rounded-lg border border-line bg-raised/60 py-1.5 pl-8 pr-2 text-sm outline-none placeholder:text-fg-faint focus:border-accent/60"
+                  />
+                </div>
+                {/* Under the search, where it is seen however far the list is scrolled. */}
+                {full && (
+                  <p role="status" className="px-1 pt-1.5 text-[11px] text-fg-subtle">
+                    {t("{count} of {limit} pinned. Unpin one to pin another.", { count: pinned.length, limit: PIN_LIMIT })}
+                  </p>
+                )}
               </div>
               <div id={`${popId}-list`} onKeyDown={onTileKey} className="max-h-[min(24rem,60vh)] overflow-y-auto overscroll-contain p-2">
                 {recent.length > 0 && (

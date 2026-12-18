@@ -1,8 +1,8 @@
 import { local } from "./safe-storage";
 
 /**
- * What the chat's panel drawer keeps and finds: the panels opened from it last, and those whose name has what was
- * typed in its search. The drawer itself is components/PanelDrawer.tsx.
+ * What the chat's panel drawer keeps and finds: the panels opened from it last, those pinned to the header beside
+ * it, and those whose name has what was typed in its search. The drawer itself is components/PanelDrawer.tsx.
  */
 
 /** Where the panels opened from the drawer are kept, newest first, by their keys ("<package>/<id>"). For this browser. */
@@ -12,8 +12,13 @@ const KEPT = 12;
 
 /** The panels opened from the drawer, newest first. What cannot be read is none. */
 export function recentPanels(): string[] {
+  return readKeys(KEY);
+}
+
+/** A list of panels' keys kept under `name`. What cannot be read is none. */
+function readKeys(name: string): string[] {
   try {
-    const kept = JSON.parse(local.get(KEY) ?? "[]");
+    const kept = JSON.parse(local.get(name) ?? "[]");
     return Array.isArray(kept) ? kept.filter((key): key is string => typeof key === "string") : [];
   } catch {
     return [];
@@ -24,6 +29,33 @@ export function recentPanels(): string[] {
 export function rememberPanel(key: string): string[] {
   const now = [key, ...recentPanels().filter((k) => k !== key)].slice(0, KEPT);
   local.set(KEY, JSON.stringify(now));
+  return now;
+}
+
+/**
+ * How many panels can be pinned to the chat's header, beside the drawer's button: four buttons and the drawer's
+ * keep the header to a short row beside the chat's title on a desktop. A phone shows fewer of them
+ * (`PINS_ON_A_PHONE`); the rest are reached from the drawer, where they are marked as pinned.
+ */
+export const PIN_LIMIT = 4;
+/** How many of the pinned panels a phone's header has room for beside the chat's title and the menu button. */
+export const PINS_ON_A_PHONE = 2;
+const PINS = "panelPins";
+
+/** The panels pinned to the header, in the order they were pinned, by their keys. For this browser. */
+export function pinnedPanels(): string[] {
+  return readKeys(PINS);
+}
+
+/**
+ * `key` pinned (`pin`), last, or unpinned. `present` is what may stay pinned: a panel whose extension is gone is let
+ * go, so it does not hold a place. Returns the list as it is now: one pinned already keeps its place, and one more
+ * than `PIN_LIMIT` is not pinned.
+ */
+export function pinPanel(key: string, pin: boolean, present: (key: string) => boolean): string[] {
+  const was = pinnedPanels().filter(present);
+  const now = !pin ? was.filter((k) => k !== key) : was.includes(key) || was.length >= PIN_LIMIT ? was : [...was, key];
+  local.set(PINS, JSON.stringify(now));
   return now;
 }
 

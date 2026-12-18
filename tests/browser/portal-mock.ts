@@ -65,6 +65,8 @@ export const panelsButton = (page: Page) => page.locator('.chat-header').getByRo
  */
 export const panelTile = (page: Page, name: string) =>
   panelDrawer(page).getByRole('region', { name: 'All panels' }).getByRole('button', { name, exact: true });
+/** A panel's own button in the chat's header, there while it is pinned from the drawer. */
+export const pinnedButton = (page: Page, name: string) => page.locator(`.chat-header [data-pinned][aria-label="${name}"]`);
 /** Opens the panel drawer, if it is not open. */
 export async function openPanels(page: Page) {
   if (!(await panelDrawer(page).isVisible())) await panelsButton(page).click();

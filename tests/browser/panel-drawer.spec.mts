@@ -1,5 +1,5 @@
 import { type Page } from '@playwright/test';
-import { test, expect, openPanels, panelDrawer, panelsButton, panelTile, togglePanel } from './portal-mock';
+import { test, expect, openPanels, panelDrawer, panelsButton, panelTile, pinnedButton, togglePanel } from './portal-mock';
 
 // The chat's panels in one drawer under one button in its header (core/web/src/components/PanelDrawer.tsx): a console
 // stand-in, and a stand-in for a portal with many extensions, a dozen panels, of which one is at work and one hidden.
@@ -9,8 +9,12 @@ const header = (page: Page) => page.locator('.chat-header');
 const search = (page: Page) => panelDrawer(page).getByRole('searchbox', { name: 'Search panels' });
 const all = (page: Page) => panelDrawer(page).getByRole('region', { name: 'All panels' });
 const recents = (page: Page) => panelDrawer(page).getByRole('region', { name: 'Recents' });
-/** The panel beside the conversation whose head says `name`. */
-const panel = (page: Page, name: string) => page.locator('.chat-aside-head', { hasText: name });
+/** A tile's pin in the drawer, by what it does now. */
+const pinOf = (page: Page, name: string) => all(page).getByRole('button', { name: `Pin ${name} to the header`, exact: true });
+const unpinOf = (page: Page, name: string) => all(page).getByRole('button', { name: `Unpin ${name} from the header`, exact: true });
+/** The panels pinned to the header, in its order. */
+const pinned = (page: Page) => page.locator('.chat-header [data-pinned]');
+const pinnedNames = (page: Page) => pinned(page).evaluateAll((buttons) => buttons.map((b) => b.getAttribute('aria-label')));
 
 test.beforeEach(async ({ page }) => {
   await page.setViewportSize({ width: 1300, height: 800 });
@@ -28,7 +32,7 @@ test('the header has one button for its panels, which opens a drawer of all of t
   await expect(panelsButton(page)).toHaveAttribute('aria-expanded', 'true');
   await expect(search(page)).toBeFocused();
   // Every panel there is, in the order the slot has them, but the one its extension hides.
-  const names = await all(page).getByRole('button').evaluateAll((tiles) => tiles.map((tile) => tile.getAttribute('aria-label')));
+  const names = await all(page).locator('[data-tile]').evaluateAll((tiles) => tiles.map((tile) => tile.getAttribute('aria-label')));
   expect(names).toEqual(['Console', 'Logs', 'Metrics', 'Database', 'Calendar', 'Mail', 'Translator', 'Weather', 'Kubernetes', 'Notebook', 'Diagrams', 'Snippets', 'Timer']);
   // Nothing was opened from it yet.
   await expect(recents(page)).toHaveCount(0);
@@ -104,7 +108,7 @@ test('the search finds panels by name as it is typed, the arrow keys go through 
 });
 
 test('the panels opened from the drawer come first in it, newest first, from one visit to the next', async ({ page }) => {
-  const recent = () => recents(page).getByRole('button').evaluateAll((tiles) => tiles.map((tile) => tile.getAttribute('aria-label')));
+  const recent = () => recents(page).locator('[data-tile]').evaluateAll((tiles) => tiles.map((tile) => tile.getAttribute('aria-label')));
   await togglePanel(page, 'Weather');
   await togglePanel(page, 'Console');
   await openPanels(page);
@@ -145,8 +149,95 @@ test('Escape, a press outside and Tab away each close the drawer', async ({ page
   await expect(search(page)).toBeFocused();
   await page.keyboard.press('Tab');
   await expect(panelDrawer(page).locator('[data-tile]').first()).toBeFocused();
+  // Then the pin of the tile in focus, and then out of the drawer.
+  await page.keyboard.press('Tab');
+  await expect(pinOf(page, 'Console')).toBeFocused();
   await page.keyboard.press('Tab');
   await expect(panelDrawer(page)).toHaveCount(0);
+});
+
+test('a panel pinned from the drawer has a button of its own in the header, which opens it, until it is unpinned; pins are kept', async ({ page }) => {
+  await openPanels(page);
+  await pinOf(page, 'Metrics').click();
+  // Pinning leaves the drawer open, the tile marked as pinned, and the panel shut.
+  await expect(unpinOf(page, 'Metrics')).toHaveAttribute('aria-pressed', 'true');
+  await expect(pinnedButton(page, 'Metrics')).toBeVisible();
+  await expect(page.locator('[data-many-panels="metrics"]')).toHaveCount(0);
+  await page.keyboard.press('Escape');
+
+  // Its button is as a panel's was before the drawer: it opens the panel, says so, and closes it.
+  const button = pinnedButton(page, 'Metrics');
+  await expect(button).toHaveAttribute('title', 'Metrics: a panel of the many-panels stand-in');
+  await button.click();
+  await expect(page.locator('[data-many-panels="metrics"]')).toBeVisible();
+  await expect(button).toHaveAttribute('aria-expanded', 'true');
+  await expect(button).toHaveAttribute('title', 'Hide Metrics');
+  await button.click();
+  await expect(page.locator('[data-many-panels="metrics"]')).toHaveCount(0);
+  await expect(button).toHaveAttribute('aria-expanded', 'false');
+  // Before the drawer's button, and with the dot of a panel at work.
+  await openPanels(page);
+  await pinOf(page, 'Timer').click();
+  await page.keyboard.press('Escape');
+  expect(await pinnedNames(page)).toEqual(['Metrics', 'Timer']);
+  await expect(pinnedButton(page, 'Timer').locator('.header-live-dot')).toHaveCount(1);
+  const [metrics, plus] = [await button.boundingBox(), await panelsButton(page).boundingBox()];
+  expect(metrics!.x).toBeLessThan(plus!.x);
+
+  // Kept in this browser, in their order.
+  await page.reload();
+  await expect(pinnedButton(page, 'Metrics')).toBeVisible();
+  expect(await pinnedNames(page)).toEqual(['Metrics', 'Timer']);
+
+  // Unpinned, it is gone from the header and stays in the drawer, after a reload too.
+  await openPanels(page);
+  await unpinOf(page, 'Metrics').click();
+  await expect(pinnedButton(page, 'Metrics')).toHaveCount(0);
+  await expect(panelTile(page, 'Metrics')).toBeVisible();
+  await page.reload();
+  await expect(panelsButton(page)).toBeVisible();
+  expect(await pinnedNames(page)).toEqual(['Timer']);
+});
+
+test('four panels at most are pinned: the next pin says why it is not, and unpinning one makes room again', async ({ page }) => {
+  await openPanels(page);
+  for (const name of ['Logs', 'Metrics', 'Database', 'Calendar']) await pinOf(page, name).click();
+  expect(await pinnedNames(page)).toEqual(['Logs', 'Metrics', 'Database', 'Calendar']);
+  await expect(panelDrawer(page).getByRole('status')).toHaveText('4 of 4 pinned. Unpin one to pin another.');
+
+  // Refused, and says why: nothing is pinned, and none of the four is pushed out.
+  const mail = pinOf(page, 'Mail');
+  await expect(mail).toHaveAttribute('aria-disabled', 'true');
+  await expect(mail).toHaveAttribute('title', 'Unpin one to pin another');
+  await mail.click({ force: true });
+  await expect(mail).toHaveAttribute('aria-pressed', 'false');
+  expect(await pinnedNames(page)).toEqual(['Logs', 'Metrics', 'Database', 'Calendar']);
+  // A pinned one can still be unpinned.
+  await expect(unpinOf(page, 'Logs')).not.toHaveAttribute('aria-disabled', 'true');
+
+  await unpinOf(page, 'Metrics').click();
+  await expect(panelDrawer(page).getByRole('status')).toHaveCount(0);
+  await expect(mail).not.toHaveAttribute('aria-disabled', 'true');
+  await mail.click();
+  expect(await pinnedNames(page)).toEqual(['Logs', 'Database', 'Calendar', 'Mail']);
+});
+
+test('on a phone the header shows the first two pinned panels, and the drawer has the others', async ({ page }) => {
+  await openPanels(page);
+  for (const name of ['Logs', 'Metrics', 'Database', 'Calendar']) await pinOf(page, name).click();
+  await page.keyboard.press('Escape');
+  await page.setViewportSize({ width: 375, height: 740 });
+  await expect(pinnedButton(page, 'Logs')).toBeVisible();
+  await expect(pinnedButton(page, 'Metrics')).toBeVisible();
+  await expect(pinnedButton(page, 'Database')).toBeHidden();
+  await expect(pinnedButton(page, 'Calendar')).toBeHidden();
+  // The title keeps room beside them.
+  const title = (await page.locator('.chat-title').boundingBox())!;
+  expect(title.width).toBeGreaterThan(80);
+  await openPanels(page);
+  await expect(unpinOf(page, 'Calendar')).toBeVisible();
+  await panelTile(page, 'Calendar').click();
+  await expect(page.locator('[data-many-panels="calendar"]')).toBeVisible();
 });
 
 test('a panel at work puts a dot on the drawer button and on its tile', async ({ page }) => {

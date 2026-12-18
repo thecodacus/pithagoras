@@ -260,7 +260,7 @@ button.running-chip-command:hover { text-decoration: underline; }
 @media (max-width: 767px) { .chat-aside { animation-name: aside-up; } }
 @keyframes aside-in-left { from { translate: -24px 0; clip-path: inset(0 30% 0 0); } to { translate: 0 0; clip-path: inset(0); } }
 @keyframes aside-up { from { translate: 0 24px; clip-path: inset(30% 0 0 0); } to { translate: 0 0; clip-path: inset(0); } }
-/* The header's button for its panels gives a little under a press. */
+/* The header's buttons for its panels give a little under a press. */
 .panel-toggle:active { transform: scale(.93); }
 @media (prefers-reduced-motion: reduce) { .chat-aside, .chat-aside-panel { animation: none; } .panel-toggle:active { transform: none; } }
 

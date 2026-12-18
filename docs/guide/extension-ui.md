@@ -410,7 +410,8 @@ opened from it last. `useButton` may return `hidden` (not listed until there is
 something to open: the subagent extension's Subagents panel is like this; one
 that is open is listed all the same), `live` (a dot on its tile, and on the
 drawer's button while the panel is shut, that says something in it is running)
-and `title` (what its tile says when pointed at).
+and `title` (what its tile says when pointed at). A panel the person pinned has
+a button of its own in the header too, which `useButton` says the same of.
 
 `bleed: true` is for a panel whose body is filled by what it draws, a frame or
 another program's screen, as the browser's is: its body is black from edge to
