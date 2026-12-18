@@ -80,16 +80,23 @@
  * work, lit and glowing, each at its own pace; done, lit and still; reused, fainter; failed, red; stopped, a ring.
  * Over, nothing glows.
  */
-.swarm-grid { display: inline-grid; grid-template-rows: repeat(var(--rows), var(--dot)); grid-auto-flow: column; grid-auto-columns: var(--dot); gap: var(--gap); }
+/* A run's grid (Swarm.tsx): a group of blocks for each phase, side by side on a card, each filled a column at a time. */
+.swarm-grid { display: inline-flex; align-items: flex-start; gap: calc(var(--gap) * 3); }
+.swarm-group { display: inline-grid; grid-template-rows: repeat(var(--rows), var(--dot)); grid-auto-flow: column; grid-auto-columns: var(--dot); gap: var(--gap); }
 .swarm-grid i { display: block; border-radius: 1px; background: rgb(var(--fg-faint) / .35); transition: background .3s, box-shadow .3s, opacity .3s; }
 .swarm-grid i.is-running { background: rgb(var(--accent)); box-shadow: 0 0 5px rgb(var(--accent) / .95), 0 0 10px rgb(var(--accent) / .4); animation: swarm-glow var(--pace) ease-in-out var(--delay) infinite; }
 .swarm-grid i.is-done { background: rgb(var(--accent) / .7); }
 .swarm-grid i.is-reused { background: rgb(var(--accent) / .35); }
 .swarm-grid i.is-error { background: rgb(var(--danger)); }
 .swarm-grid i.is-stopped { background: transparent; box-shadow: inset 0 0 0 1px rgb(var(--fg-faint) / .7); }
+.swarm-grid i.is-pending { background: rgb(var(--fg-faint) / .14); }
 .swarm-grid.is-running i.is-starting { animation: swarm-breathe 1.4s ease-in-out calc(var(--col) * .2s) infinite; }
-/* In the Swarm panel, rows across its width, filled a row at a time: the same gap between every two dots, across and down. */
-.swarm-grid.is-big { display: grid; width: 100%; grid-auto-flow: row; grid-template-rows: none; grid-template-columns: repeat(auto-fill, var(--dot)); grid-auto-rows: var(--dot); }
+/* In the Swarm panel, a lane for each phase, its title beside its blocks; they run in rows across the rest of the width, filled a row at a time, the same gap between every two blocks, across and down. */
+.swarm-lanes { display: grid; grid-template-columns: fit-content(40%) minmax(0, 1fr); row-gap: 12px; width: 100%; }
+.swarm-lane { display: contents; }
+.swarm-lane-name { min-width: 0; margin-top: calc((var(--dot) - 16px) / 2); font-size: 11.5px; line-height: 16px; color: rgb(var(--fg-subtle)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.swarm-lane-name:not(:empty) { padding-right: 14px; }
+.swarm-grid.is-big { display: grid; align-items: stretch; width: 100%; gap: var(--gap); grid-template-columns: repeat(auto-fill, var(--dot)); grid-auto-rows: var(--dot); }
 .swarm-grid.is-big i.is-running { box-shadow: 0 0 7px rgb(var(--accent) / .95), 0 0 16px rgb(var(--accent) / .45); }
 @keyframes swarm-glow { 0%, 100% { opacity: 1; } 50% { opacity: .55; } }
 @keyframes swarm-breathe { 0%, 100% { opacity: .3; } 50% { opacity: 1; } }

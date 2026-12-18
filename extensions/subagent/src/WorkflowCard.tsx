@@ -7,8 +7,8 @@ import { SwarmGrid } from "./Swarm";
 import { secondsOf, STATUS, stopRun } from "./WorkflowPanel";
 
 /**
- * A call of the `workflow` tool in the conversation (`chat.tool`), one quiet row: the run's grid, a dot for each agent
- * the script has asked for and those at work glowing; its name; how far it is; how long it has taken; and, while it
+ * A call of the `workflow` tool in the conversation (`chat.tool`), one quiet row: the run's grid, a block for each agent
+ * the script has asked for, in a group for each phase, and those at work glowing; its name; how far it is; how long it has taken; and, while it
  * runs, Stop. A click opens the run in full in the Swarm panel beside the chat (WorkflowPanel.tsx). Its run is as the
  * server half tells it (runs.ts), live while it runs and as it was kept once it is over, in either mode. Before its
  * run is heard of (the model is still writing the call), the portal's own card.
@@ -30,7 +30,7 @@ export function WorkflowCard({ chat, call, card, panels }: SlotMap["chat.tool"][
   return (
     <div className={`wf-card is-${run.status}`}>
       <button type="button" className="wf-open" onClick={() => panels.open("workflow", { run: run.id })} title={t("Open the run beside the chat")}>
-        <SwarmGrid agents={run.agents} running={running} />
+        <SwarmGrid run={run} />
         <span className="wf-title">{run.name}</span>
         <span className={`wf-detail${run.error ? " is-error" : ""}`}>{running ? <portal.ui.Shimmer>{detail}</portal.ui.Shimmer> : detail}</span>
         <span className="wf-time">{portal.format.elapsed(secondsOf(run.since, running ? undefined : run.until, now))}</span>

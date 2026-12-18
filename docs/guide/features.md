@@ -245,6 +245,15 @@ line to you with `log(text)`, and returns one result to the agent. With a
 whose answer does not fit is asked once to fix it. Each agent is a subagent in
 its own chat, in the chat's folder, with its own tools and context.
 
+A script may begin, as a Claude Code workflow does, with
+`export const meta = { name, phases: [{ title, detail }] }`: a plain object
+that names the run (where the call gives no name) and lists its phases in
+order, so every phase shows from the start, one no agent has started in yet as
+a faint block. The agents of a phase are a group of their own, however the
+script goes: a script that goes back to an earlier phase (a review again after
+a fix, until the review finds nothing) adds the new agents to that phase's
+group. A `meta` that cannot be read is left out, with a line in the run's log.
+
 It is off in every chat until it is switched on: the **Swarm** switch at the
 bottom of the chat's effort menu (the pill under the message box), under the
 effort level and apart from it: it works at any level.
@@ -269,12 +278,14 @@ Stop stops it. A message you send meanwhile then waits for the whole workflow,
 as it goes in after the step the agent is on.
 
 The call's card in the conversation is one line: a grid with a square block for
-each agent the script has asked for (those at work glow, those done stay lit, a
-failed one is red and a stopped one an outline), the run's name, how far it is
+each agent the script has asked for, a group for each phase side by side (those
+at work glow, those done stay lit, a failed one is red and a stopped one an
+outline), the run's name, how far it is
 ("4 of 9 done · 3 working"), its time, and **Stop** while it runs. A click on it
 opens the run in the **Swarm** panel beside the chat (its button in the chat's
 head shows once the chat has had a run): how it stands and the latest `log()`
-line, the grid across the panel's width with what it counts, the agents by phase
+line, the grid across the panel's width with a lane for each phase, its title
+beside its blocks, and what it counts, the agents by phase
 with each one's time, and folded until opened, what came back, the whole log,
 and the script with its args. The chat's other runs are a step away (‹ 2 of 3
 ›). A click on an agent opens it in the Subagents panel, where it can be

@@ -12,7 +12,7 @@ test.use({ installed: ['extensions/subagent'] });
 const now = Date.now();
 const finished = {
   id: 'wf-1', chat: 'preview', name: 'Review the auth change', toolCallId: 'wf-call-1', status: 'done', since: now - 60_000, until: now - 40_000, result: 'No bugs found.',
-  phases: ['Find'],
+  phases: [{ title: 'Find' }],
   agents: [
     { n: 0, label: 'Look at login', phase: 'Find', status: 'done', id: 'kid-1', since: now - 59_000, until: now - 50_000 },
     { n: 1, label: 'Look at tokens', phase: 'Find', status: 'reused' },
@@ -147,6 +147,48 @@ test("a workflow's agents are not in the running tray, which has the chat's othe
   await expect(tray.getByRole('button', { name: /c\.md/ })).toHaveCount(0);
   await page.locator('.chat-header').getByRole('button', { name: 'Subagents', exact: true }).click();
   await expect(page.locator('.sub-panel').getByRole('tab')).toHaveText([/c\.md/, /Deploy audit/]);
+});
+
+test("a run's phases divide its grid: side by side on its card, a lane each in the panel, one its meta lists and none has started faint", async ({ page }) => {
+  await page.setViewportSize({ width: 1300, height: 900 });
+  await page.goto('/tests/chat.html?phase=workflow');
+  // Review, Fix, and Review again: the second review joins the first; Verify is listed and not begun.
+  const phased = {
+    ...running,
+    name: 'Fix until clean',
+    phases: [{ title: 'Review', detail: 'Find what is wrong' }, { title: 'Fix' }, { title: 'Verify' }],
+    agents: [
+      { n: 1, label: 'Review 1', phase: 'Review', status: 'done' },
+      { n: 2, label: 'Fix 1', phase: 'Fix', status: 'done' },
+      { n: 3, label: 'Review 2', phase: 'Review', status: 'running', since: now - 5_000 },
+    ],
+  };
+  await push(page, { type: 'workflows', runs: [finished, phased] });
+
+  const groups = card(page, 'Fix until clean').locator('.swarm-group');
+  await expect(groups).toHaveCount(3);
+  await expect(groups.nth(0).locator('i')).toHaveCount(2);
+  await expect(groups.nth(0).locator('i.is-running')).toHaveCount(1);
+  await expect(groups.nth(1).locator('i')).toHaveCount(1);
+  await expect(groups.nth(2).locator('i.is-pending')).toHaveCount(1);
+  // Further apart than the blocks of a group are.
+  const [review, fix] = [(await groups.nth(0).boundingBox())!, (await groups.nth(1).boundingBox())!];
+  const inGroup = await groups.nth(0).locator('i').evaluateAll((els) => els[1]!.getBoundingClientRect().left - els[0]!.getBoundingClientRect().right);
+  expect(fix.x - (review.x + review.width)).toBeGreaterThan(inGroup * 2);
+
+  await card(page, 'Fix until clean').locator('.wf-open').click();
+  const names = panel(page).locator('.swarm-lane-name');
+  await expect(names).toHaveText(['Review', 'Fix', 'Verify']);
+  await expect(names.first()).toHaveAttribute('title', 'Find what is wrong');
+  const lanes = panel(page).locator('.swarm-grid.is-big');
+  await expect(lanes.nth(0).locator('i')).toHaveCount(2);
+  await expect(lanes.nth(1).locator('i')).toHaveCount(1);
+  await expect(lanes.nth(2).locator('i.is-pending')).toHaveCount(1);
+  // Every lane's blocks start at the same place, under one another.
+  const starts = await lanes.evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().left)));
+  expect(new Set(starts).size).toBe(1);
+  // The list has the phases agents are in, the second review with the first.
+  await expect(panel(page).locator('.wf-phase')).toHaveText(['Review2', 'Fix1']);
 });
 
 test('a chat that has had no run has no Swarm panel button', async ({ page }) => {

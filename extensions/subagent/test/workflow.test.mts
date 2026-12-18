@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync, writeFileSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { checkAnswer, checkRequest, keyOf, parseJson, PRELUDE, resultText, WorkflowRun, type RunDeps } from '../src/workflow.ts';
+import { checkAnswer, checkMeta, checkRequest, keyOf, parseJson, PRELUDE, resultText, scriptOf, WorkflowRun, type RunDeps } from '../src/workflow.ts';
 import workflowTool, { describeWorkflow, liveRuns } from '../src/workflow-tool.ts';
 import { KEPT_RUNS, openJournal, readAll, readJournal, writeJournal, type Journal } from '../src/journal.ts';
 import { settingsOf, checkChange, type Settings } from '../src/settings.ts';
@@ -101,7 +101,7 @@ after(() => rmSync(dir, { recursive: true, force: true }));
 
 let runs = 0;
 /** A run of `script` for chat `parent`, with `limit` slots and `maxAgents`. */
-function start(script: string, o: { chats?: ReturnType<typeof fakeChats>; limit?: number; maxAgents?: number; args?: unknown; reuse?: any[]; background?: boolean; events?: ReturnType<typeof bus>; parentMode?: string } = {}) {
+function start(script: string, o: { chats?: ReturnType<typeof fakeChats>; limit?: number; maxAgents?: number; args?: unknown; reuse?: any[]; background?: boolean; events?: ReturnType<typeof bus>; parentMode?: string; name?: string } = {}) {
   const f = o.chats ?? fakeChats();
   f.chats.set('parent', { id: 'parent', title: 'P', workspace: '/w', status: 'running', ...(o.parentMode ? { mode: o.parentMode } : {}) });
   const events = o.events ?? bus();
@@ -114,7 +114,7 @@ function start(script: string, o: { chats?: ReturnType<typeof fakeChats>; limit?
     limit: () => o.limit ?? 1,
     changed: (run, settled) => changes.push(`${settled ? 'settled' : 'changed'} ${run.view.status}`),
   };
-  const run = new WorkflowRun({ id: `wf-${++runs}`, chat: 'parent', name: 'Test', toolCallId: 'call-1', background: o.background ?? false, script, args: o.args, reuse: o.reuse ?? [], maxAgents: o.maxAgents ?? 20 }, deps);
+  const run = new WorkflowRun({ id: `wf-${++runs}`, chat: 'parent', ...('name' in o ? (o.name ? { name: o.name } : {}) : { name: 'Test' }), toolCallId: 'call-1', background: o.background ?? false, script, args: o.args, reuse: o.reuse ?? [], maxAgents: o.maxAgents ?? 20 }, deps);
   return { run, f, events, changes };
 }
 
@@ -183,8 +183,86 @@ test('a stage of pipeline() that throws drops that item to null and skips its ot
 test('phase() groups the agents started after it, and opts.phase one agent', async () => {
   const { run } = start(`phase("Find"); await agent("a"); await agent("b", { phase: "Check" }); phase("Write"); await agent("c"); return 1;`);
   await run.finished;
-  assert.deepEqual(run.view.phases, ['Find', 'Check', 'Write']);
+  assert.deepEqual(run.view.phases, [{ title: 'Find' }, { title: 'Check' }, { title: 'Write' }]);
   assert.deepEqual(run.view.agents.map((a) => a.phase), ['Find', 'Check', 'Write']);
+});
+
+test('export const meta lists the phases in its order before any agent starts in them; one not listed comes after them', async () => {
+  const f = fakeChats((m) => ({ answer: 'ok', hang: m.startsWith('wait') }));
+  const { run } = start(
+    `export const meta = {
+  name: "Fix until clean",
+  description: "Review, fix, review again",
+  phases: [{ title: "Review", detail: "find what is wrong" }, { title: "Fix" }, { title: "Review" }],
+};
+await agent("look", { phase: "Extra" });
+await agent("wait", { phase: "Review" });
+return meta.name;`,
+    { chats: f },
+  );
+  await until(() => run.view.agents.length === 2);
+  // Listed once each, in meta's order, with "Extra" after them; Fix is there with no agent yet.
+  assert.deepEqual(run.view.phases, [{ title: 'Review', detail: 'find what is wrong' }, { title: 'Fix' }, { title: 'Extra' }]);
+  // The call named it: meta does not rename it.
+  assert.equal(run.view.name, 'Test');
+  run.stop();
+  assert.equal((await run.finished).status, 'stopped');
+});
+
+test('a phase gone back to gets the new agents: review, fix, review again until nothing is found', async () => {
+  let reviews = 0;
+  const f = fakeChats((m) => (m.startsWith('Review') ? { answer: JSON.stringify({ issues: ++reviews < 3 ? ['bug ' + reviews] : [] }) } : { answer: 'fixed' }));
+  const { run } = start(
+    `export const meta = { name: "Clean", phases: [{ title: "Review" }, { title: "Fix" }] };
+const schema = { type: "object", required: ["issues"], properties: { issues: { type: "array", items: { type: "string" } } } };
+let found = await agent("Review the code", { phase: "Review", schema });
+while (found.issues.length) {
+  await agent("Fix " + found.issues.join(", "), { phase: "Fix" });
+  found = await agent("Review the code", { phase: "Review", schema });
+}
+return found;`,
+    { chats: f, name: undefined },
+  );
+  const outcome = await run.finished;
+  assert.deepEqual(outcome.value, { issues: [] });
+  assert.equal(run.view.name, 'Clean');
+  assert.deepEqual(run.view.phases, [{ title: 'Review' }, { title: 'Fix' }]);
+  assert.deepEqual(run.view.agents.map((a) => a.phase), ['Review', 'Fix', 'Review', 'Fix', 'Review']);
+});
+
+test('a meta that cannot be read is left out with a line in the log, and the run goes on', async () => {
+  const { run } = start(`export const meta = { phases: ["Find"] };\nawait agent("a", { phase: "Find" });\nreturn 1;`);
+  const outcome = await run.finished;
+  assert.equal(outcome.status, 'done');
+  assert.deepEqual(run.view.phases, [{ title: 'Find' }]);
+  assert.match(run.view.log[0], /^The script's meta was left out: meta\.phases is a list of \{ title, detail \}/);
+});
+
+test('meta is read where the script says it, on its own line: the lines an error names stay the script\'s own', async () => {
+  assert.equal(scriptOf('  export const meta = { name: "x" };\nexport const metadata = 1;'), '  const meta = __meta.value = { name: "x" };\nexport const metadata = 1;');
+  const { run } = start(`export const meta = { phases: [{ title: "A" }] };\n\nnull.x;`);
+  const outcome = await run.finished;
+  assert.equal(outcome.line, 3);
+});
+
+test('a script that imports says it imports nothing, as QuickJS names only the token after it', async () => {
+  const { run } = start(`import { agent } from "pi";\nexport const meta = { name: "x" };\nreturn 1;`);
+  const outcome = await run.finished;
+  assert.equal(outcome.status, 'error');
+  assert.equal(outcome.line, 1);
+  assert.match(outcome.error!, /^SyntaxError: .+ \(a script imports nothing: args, phase, log, agent, parallel and pipeline are declared already\)$/);
+});
+
+test('checkMeta takes { name, phases: [{ title, detail }] }, each title once, and says what is wrong otherwise', () => {
+  assert.deepEqual(checkMeta({ name: ' N ', phases: [{ title: ' A ', detail: ' d ' }, { title: 'B' }, { title: 'A' }], description: 'kept out' }), {
+    name: 'N',
+    phases: [{ title: 'A', detail: 'd' }, { title: 'B' }],
+  });
+  assert.deepEqual(checkMeta({}), { phases: [] });
+  assert.throws(() => checkMeta([]), /meta is an object/);
+  assert.throws(() => checkMeta({ name: 1 }), /meta\.name is text/);
+  assert.throws(() => checkMeta({ phases: [{ title: '' }] }), /meta\.phases is a list/);
+  assert.throws(() => checkMeta({ phases: [{ title: 'A', detail: 2 }] }), /meta\.phases is a list/);
 });
 
 test('log() lines are shown, the latest fifty', async () => {

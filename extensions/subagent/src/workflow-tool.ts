@@ -28,7 +28,8 @@ export function describeWorkflow(background: boolean, limit: number, maxAgents: 
   const when = background ? "It runs in the background: this call returns at once and the result arrives later as a message." : "The call waits for the script's result.";
   return [
     "Run a JavaScript script that splits a task across many agents in a fixed order, and get one result back: for work too big or too broad for one agent (a review from several sides, a sweep over many files, research across many sources). Each agent works in this chat's folder with tools of its own (it reads and changes the files there itself: name them, don't paste them) and a context of its own; it sees nothing of this chat, so give each prompt all it needs.",
-    "In the script: agent(prompt, {label, phase, schema, model}) gives the agent's final answer as text, or with schema (a JSON Schema) the checked value, and null if it failed or was stopped. parallel([() => agent(...), ...]) gives every result once all are done (a thrown one is null). pipeline(items, stage1, stage2, ...) runs each item through the stages on its own, with no waiting between stages; a stage gets (previous, item, index), and a thrown one gives null. phase(title) groups the agents after it. log(text) shows a line to the person. args is the args given. These six are declared already: don't declare them again. Return the result.",
+    "In the script: agent(prompt, {label, phase, schema, model}) gives the agent's final answer as text, or with schema (a JSON Schema) the checked value, and null if it failed or was stopped. parallel([() => agent(...), ...]) gives every result once all are done (a thrown one is null). pipeline(items, stage1, stage2, ...) runs each item through the stages on its own, with no waiting between stages; a stage gets (previous, item, index), and a thrown one gives null. phase(title) puts the agents after it in that phase. log(text) shows a line to the person. args is the args given. These six are declared already: don't declare them again. Return the result.",
+    "The script may begin with export const meta = { name, phases: [{ title, detail }] }, a plain object: it names the run and lists its phases in order, so the person sees every phase from the start, the agents of each as a group of their own. A phase may be gone back to: an agent started in an earlier phase later (a review again after a fix, until it finds nothing) joins that phase's group.",
     `Plain JavaScript with top-level await, and no files, network, timers or require: the agents do that work. Leave model out unless asked. A run may start at most ${maxAgents} agents in all, however they are batched. ${room} ${when} Pass resume with the id of an earlier run to run it again, with a fixed script if need be: calls that ask the same as before get their earlier answers at once.`,
   ].join("\n\n");
 }
@@ -85,13 +86,13 @@ export default function workflowTool(pi: any, given: WorkflowGiven) {
       if (resume && liveRuns.get(resume)?.view.status === "running") throw new Error(`Workflow run ${resume} is still running: wait for it, or stop it, before you resume it.`);
       const script = typeof params.script === "string" && params.script.trim() ? params.script : before?.script;
       if (!script) throw new Error("Give the script to run, or the id of an earlier run to resume.");
-      const name = (typeof params.name === "string" && params.name.trim()) || before?.view.name || "Workflow";
+      const name = (typeof params.name === "string" && params.name.trim()) || before?.view.name;
       let keptFailed = false;
       const run = new WorkflowRun(
         {
           id: `wf-${randomUUID().slice(0, 8)}`,
           chat: chat.id,
-          name,
+          ...(name ? { name } : {}),
           toolCallId,
           background,
           script,
@@ -152,7 +153,7 @@ export default function workflowTool(pi: any, given: WorkflowGiven) {
           }
         });
         return {
-          content: [{ type: "text", text: `Started workflow "${name}" in the background (run ${run.view.id}). Its result will arrive as a message when it is done; go on with other work meanwhile.` }],
+          content: [{ type: "text", text: `Started ${name ? `workflow "${name}"` : "the workflow"} in the background (run ${run.view.id}). Its result will arrive as a message when it is done; go on with other work meanwhile.` }],
           details: { run: run.view.id, status: "background" },
         };
       }

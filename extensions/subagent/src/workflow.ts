@@ -3,7 +3,7 @@ import { CodemodeSandbox } from "@earendil-works/pi-codemode";
 import Value from "typebox/value";
 import type { SubagentProtocol } from "@pithagoras/extension-api/server";
 import { makeChild } from "./child";
-import { LOG_LINES, type AgentStatus, type AgentView, type Journal, type Kept, type RunView } from "./journal";
+import { LOG_LINES, type AgentStatus, type AgentView, type Journal, type Kept, type PhaseView, type RunView } from "./journal";
 import { startRunner, type ChildChats, type Hear, type Runner, type Status } from "./runner";
 import { busy, takeSlot, wakeAll } from "./slots";
 
@@ -12,9 +12,9 @@ import { busy, takeSlot, wakeAll } from "./slots";
  * (`agent()`, `parallel()`, `pipeline()`), and whose return value is the run's result.
  *
  * The script runs in pi's own code-mode sandbox (`CodemodeSandbox`): QuickJS compiled to WebAssembly, in a worker
- * thread, with no files, network, timers, `process` or `require`. What it can do is call three functions of the run's:
- * `__agent`, `__log` and `load("args")`; `agent`, `parallel`, `pipeline`, `phase` and `log` are plain JavaScript over
- * them (PRELUDE). Everything that touches a file or the network is done by the agents it starts, each in a child chat
+ * thread, with no files, network, timers, `process` or `require`. What it can do is call four functions of the run's:
+ * `__agent`, `__log`, `__declare` and `load("args")`; `agent`, `parallel`, `pipeline`, `phase` and `log` are plain
+ * JavaScript over them (PRELUDE), and so is what reads the script's `export const meta` (`scriptOf`). Everything that touches a file or the network is done by the agents it starts, each in a child chat
  * of the chat (as a `subagent` call's: its folder, guard, sandbox user, mode and tool switches), never listed as a
  * sub-chat. They take the same slots as every subagent of the process (slots.ts), and are announced on the subagent
  * protocol with the workflow's tool call, so the chat's Subagents panel shows each one, and takes messages and stops
@@ -39,6 +39,8 @@ export const RESULT_CHARS = 30_000;
 /** What QuickJS says of a name declared twice, a given one or one of the script's own: it does not say which. */
 const REDECLARED = "invalid redefinition of lexical identifier";
 const GIVEN = "args, phase, log, agent, parallel and pipeline";
+/** An `import` line, which a script run as a function body cannot have: QuickJS only names the token after it. */
+const IMPORT = /^[ \t]*import\s/m;
 
 /**
  * The script's functions, on its first line so that a line an error names is the script's own. `phase` is kept in
@@ -48,11 +50,38 @@ export const PRELUDE = [
   'const args = load("args");',
   "let __phaseNow;",
   "const phase = (title) => { __phaseNow = String(title); };",
+  "const __meta = { set value(m) { __declare(m).catch(() => {}); } };",
   'const log = (text) => { __log(typeof text === "string" ? text : JSON.stringify(text)).catch(() => {}); };',
   "const agent = (prompt, opts) => __agent({ prompt, opts, phase: opts && opts.phase !== undefined ? opts.phase : __phaseNow }).then((r) => r.value);",
   'const parallel = async (thunks) => { if (!Array.isArray(thunks)) throw new TypeError("parallel takes a list of functions"); return Promise.all(thunks.map(async (thunk, i) => { try { return await thunk(); } catch (e) { log(`parallel: task ${i + 1} failed: ${(e && e.message) || e}`); return null; } })); };',
   'const pipeline = async (items, ...stages) => { if (!Array.isArray(items)) throw new TypeError("pipeline takes a list of items"); return Promise.all(items.map(async (item, i) => { let value = item; for (let s = 0; s < stages.length; s++) { try { value = await stages[s](value, item, i); } catch (e) { log(`pipeline: item ${i + 1} failed at stage ${s + 1}: ${(e && e.message) || e}`); return null; } } return value; })); };',
 ].join(" ");
+
+/**
+ * The script as the sandbox runs it: `export const meta = {...}`, as a workflow of Claude Code's begins, which a script
+ * run as a function body cannot say, is a `const` handed to the run as it is made (PRELUDE's `__meta`), on the same line.
+ */
+export const scriptOf = (script: string): string => script.replace(/^([ \t]*)export\s+const\s+meta\s*=/m, "$1const meta = __meta.value =");
+
+/** What a script's `meta` says, checked: the run's name and its phases. A TypeError says what is wrong. */
+export function checkMeta(raw: unknown): { name?: string; phases: PhaseView[] } {
+  if (!isPlainObject(raw)) throw new TypeError("meta is an object: { name, phases: [{ title, detail }] }");
+  const { name, phases } = raw;
+  if (name !== undefined && typeof name !== "string") throw new TypeError("meta.name is text");
+  const listed = phases ?? [];
+  if (!Array.isArray(listed) || !listed.every((p) => isPlainObject(p) && typeof p.title === "string" && p.title.trim() && (p.detail === undefined || typeof p.detail === "string"))) {
+    throw new TypeError("meta.phases is a list of { title, detail }, each title text");
+  }
+  const seen = new Set<string>();
+  const list: PhaseView[] = [];
+  for (const phase of listed as { title: string; detail?: string }[]) {
+    const title = phase.title.trim();
+    if (seen.has(title)) continue;
+    seen.add(title);
+    list.push({ title, ...(phase.detail?.trim() ? { detail: phase.detail.trim() } : {}) });
+  }
+  return { ...(name?.trim() ? { name: name.trim() } : {}), phases: list };
+}
 
 /** What one `agent()` call asks for, checked. */
 export interface AgentRequest {
@@ -159,7 +188,8 @@ export interface RunDeps {
 export interface RunStart {
   id: string;
   chat: string;
-  name: string;
+  /** What its call names it; where it names nothing, the script's `meta` does, else "Workflow". */
+  name?: string;
   toolCallId: string;
   /** Its call returns at once, and the run goes on after it: its agents say so. */
   background: boolean;
@@ -204,7 +234,7 @@ export class WorkflowRun {
     this.view = {
       id: start.id,
       chat: start.chat,
-      name: start.name,
+      name: start.name ?? "Workflow",
       toolCallId: start.toolCallId,
       status: "running",
       since: Date.now(),
@@ -248,6 +278,13 @@ export class WorkflowRun {
       globals: [
         { name: "__agent", execute: (args, { signal }) => this.agent(args, signal) },
         {
+          name: "__declare",
+          execute: (meta) => {
+            this.declare(meta);
+            return null;
+          },
+        },
+        {
           name: "__log",
           execute: (text) => {
             this.log(typeof text === "string" ? text : String(text ?? ""));
@@ -258,7 +295,7 @@ export class WorkflowRun {
     });
     let outcome: Outcome;
     try {
-      const result = await sandbox.execute(`${PRELUDE} ${this.start.script}`, {
+      const result = await sandbox.execute(`${PRELUDE} ${scriptOf(this.start.script)}`, {
         signal: this.stopper.signal,
         store: this.start.args !== undefined ? { args: this.start.args } : {},
       });
@@ -269,11 +306,13 @@ export class WorkflowRun {
         const line = Number(/codemode\.js:(\d+):\d+/.exec(result.error.stack ?? "")?.[1]);
         const name = result.error.name && result.error.name !== "Error" ? `${result.error.name}: ` : "";
         // QuickJS names neither the name nor, for a function, its line; the likeliest one is one of the script's own.
-        const twice = result.error.name === "SyntaxError" && result.error.message === REDECLARED ? ` (a name is declared twice; ${GIVEN} are declared already)` : "";
+        const syntax = result.error.name === "SyntaxError";
+        const twice = syntax && result.error.message === REDECLARED ? ` (a name is declared twice; ${GIVEN} are declared already)` : "";
+        const imported = syntax && IMPORT.test(this.start.script) ? ` (a script imports nothing: ${GIVEN} are declared already)` : "";
         outcome = {
           status: "error",
           output,
-          error: result.error.kind === "script" ? `${name}${result.error.message}${twice}` : `the sandbox failed (${result.error.kind}): ${result.error.message}`,
+          error: result.error.kind === "script" ? `${name}${result.error.message}${twice}${imported}` : `the sandbox failed (${result.error.kind}): ${result.error.message}`,
           ...(Number.isInteger(line) && line > 0 ? { line } : {}),
           marked: false,
         };
@@ -295,6 +334,25 @@ export class WorkflowRun {
     return outcome;
   }
 
+  /**
+   * The script's `meta`: its phases come first, in its order, before any agent has started in them (one already begun
+   * and not listed after them), and its name names the run where the call named nothing. It only says how the run is
+   * shown, so one that cannot be read is said in the log and the run goes on without it.
+   */
+  private declare(raw: unknown): void {
+    let meta: ReturnType<typeof checkMeta>;
+    try {
+      meta = checkMeta(raw);
+    } catch (e) {
+      this.log(`The script's meta was left out: ${(e as Error).message}.`);
+      return;
+    }
+    const listed = new Set(meta.phases.map((p) => p.title));
+    this.view.phases = [...meta.phases, ...this.view.phases.filter((p) => !listed.has(p.title))];
+    if (!this.start.name && meta.name) this.view.name = meta.name;
+    this.deps.changed(this, false);
+  }
+
   /** `agent()`: its answer, a reused one at once, or null where it failed or was stopped. */
   private async agent(raw: unknown, signal: AbortSignal): Promise<{ value: unknown }> {
     const request = checkRequest(raw);
@@ -303,7 +361,7 @@ export class WorkflowRun {
     }
     const n = ++this.started;
     const view: AgentView = { n, label: request.label ?? `Agent ${n}`, ...(request.phase ? { phase: request.phase } : {}), status: "queued" };
-    if (request.phase && !this.view.phases.includes(request.phase)) this.view.phases.push(request.phase);
+    if (request.phase && !this.view.phases.some((p) => p.title === request.phase)) this.view.phases.push({ title: request.phase });
     this.view.agents.push(view);
     const key = keyOf(request);
     const nth = this.seen.get(key) ?? 0;

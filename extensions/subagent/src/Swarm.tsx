@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
 import type { Chat } from "@pithagoras/extension-api";
-import type { AgentView } from "./journal";
+import type { AgentView, PhaseView, RunView } from "./journal";
 import { msg, portal, t } from "./portal";
 import { fetchSwarm, setSwarm, useSwarm } from "./swarm-state";
 
@@ -61,20 +61,61 @@ function layoutOf(n: number): { rows: number; dot: number; gap: number } {
   return { rows: 5, dot: 3.5, gap: 2 };
 }
 
+/** The run's agents by phase: those in none first, then each phase in the run's order, one its `meta` lists and none has started in yet too. */
+export function byPhase(run: RunView): { phase?: PhaseView; agents: AgentView[] }[] {
+  const loose = run.agents.filter((a) => !a.phase);
+  return [...(loose.length ? [{ agents: loose }] : []), ...run.phases.map((phase) => ({ phase, agents: run.agents.filter((a) => a.phase === phase.title) }))];
+}
+
+/** A phase's blocks: one for each agent, lit by how it stands; a faint one for a phase none has started in yet. */
+const blocksOf = (agents: readonly AgentView[]) =>
+  agents.length ? agents.map((agent) => <i key={agent.n} className={`is-${agent.status}`} style={DOTS[(agent.n - 1) % DOTS.length]} />) : <i className="is-pending" />;
+
 /**
  * A run's agents as a swarm: a square block for each the script has asked for (those waiting for a slot too), lit by
- * how it stands, the ones at work glowing. Before the script has asked for any, three wait (and breathe while it runs).
- * On a card a small block, filled a column at a time; `big`, in the Swarm panel, rows across the panel's width, filled
- * a row at a time, every block as far from the next as from the one under it.
+ * how it stands, the ones at work glowing, in a group for each phase. Before the script has asked for any or listed a
+ * phase, three wait (and breathe while it runs). On a card the groups sit side by side, each filled a column at a
+ * time; `big`, in the Swarm panel, each phase is a lane under the one before, its title beside its blocks, which run in
+ * rows across the rest of the panel's width, every block as far from the next as from the one under it.
  */
-export function SwarmGrid({ agents, running, big = false }: { agents: readonly AgentView[]; running: boolean; big?: boolean }) {
-  const { rows, dot, gap } = big ? { rows: 1, dot: agents.length > 100 ? 7 : 9, gap: agents.length > 100 ? 4 : 5 } : layoutOf(agents.length);
-  const style = { "--rows": agents.length ? rows : 1, "--dot": `${dot}px`, "--gap": `${gap}px` } as CSSProperties;
+export function SwarmGrid({ run, big = false }: { run: RunView; big?: boolean }) {
+  const groups = byPhase(run);
+  const n = run.agents.length;
+  const { rows, dot, gap } = big ? { rows: 1, dot: n > 100 ? 7 : 9, gap: n > 100 ? 4 : 5 } : layoutOf(n);
+  const style = { "--rows": n ? rows : 1, "--dot": `${dot}px`, "--gap": `${gap}px` } as CSSProperties;
+  const running = run.status === "running" ? " is-running" : "";
+  if (!groups.length) {
+    return (
+      <span className={`swarm-grid${big ? " is-big" : ""}${running}`} style={style} aria-hidden>
+        <span className="swarm-group">
+          {DOTS.slice(0, 3).map((place, i) => (
+            <i key={i} className="is-starting" style={place} />
+          ))}
+        </span>
+      </span>
+    );
+  }
+  if (big) {
+    return (
+      <div className={`swarm-lanes${running}`} style={style} aria-hidden>
+        {groups.map((group) => (
+          <div key={group.phase?.title ?? ""} className="swarm-lane">
+            <span className="swarm-lane-name" title={group.phase?.detail}>
+              {group.phase?.title}
+            </span>
+            <span className="swarm-grid is-big">{blocksOf(group.agents)}</span>
+          </div>
+        ))}
+      </div>
+    );
+  }
   return (
-    <span className={`swarm-grid${big ? " is-big" : ""}${running ? " is-running" : ""}`} style={style} aria-hidden>
-      {agents.length
-        ? agents.map((agent, i) => <i key={agent.n} className={`is-${agent.status}`} style={DOTS[i % DOTS.length]} />)
-        : DOTS.slice(0, 3).map((place, i) => <i key={i} className="is-starting" style={place} />)}
+    <span className={`swarm-grid${running}`} style={style} aria-hidden>
+      {groups.map((group) => (
+        <span key={group.phase?.title ?? ""} className="swarm-group">
+          {blocksOf(group.agents)}
+        </span>
+      ))}
     </span>
   );
 }

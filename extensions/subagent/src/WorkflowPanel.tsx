@@ -4,7 +4,7 @@ import type { AgentView, RunView } from "./journal";
 import { ChevronIcon, StopIcon } from "./icons";
 import { msg, portal, t, tp } from "./portal";
 import { useRuns } from "./runs";
-import { SwarmGrid } from "./Swarm";
+import { byPhase, SwarmGrid } from "./Swarm";
 
 /**
  * The Swarm panel beside a chat (`chat.panel`, by the name "workflow"): a workflow's run in full, opened from its card
@@ -37,12 +37,6 @@ export const stopRun = (chatId: string, runId: string) =>
 
 /** How long a run or an agent has gone on, in whole seconds: to now while it runs. */
 export const secondsOf = (since: number, until: number | undefined, now: number): number => Math.max(0, Math.floor(((until ?? now) - since) / 1000));
-
-/** The run's agents by phase, in the order the phases began; those in none first. */
-function grouped(run: RunView): { phase?: string; agents: AgentView[] }[] {
-  const loose = run.agents.filter((a) => !a.phase);
-  return [...(loose.length ? [{ agents: loose }] : []), ...run.phases.map((phase) => ({ phase, agents: run.agents.filter((a) => a.phase === phase) }))].filter((g) => g.agents.length);
-}
 
 /** Text as a fenced block for `ui.Markdown`, its fence longer than any run of backticks in it. */
 const fenced = (text: string, lang = "") => {
@@ -168,7 +162,7 @@ function RunDetails({ chat, run, panel, nav }: { chat: Chat; run: RunView; panel
       {(error || run.error) && <p className="wf-error">{error ?? run.error}</p>}
 
       <div className="wf-swarm">
-        <SwarmGrid agents={run.agents} running={running} big />
+        <SwarmGrid run={run} big />
         <div className="wf-counts">
           {counts.length ? (
             counts.map(({ status, n, say }) => (
@@ -185,19 +179,21 @@ function RunDetails({ chat, run, panel, nav }: { chat: Chat; run: RunView; panel
 
       {run.agents.length > 0 && (
         <div className="wf-agents">
-          {grouped(run).map((group) => (
-            <div key={group.phase ?? ""} className="wf-group">
-              {group.phase && (
-                <div className="wf-phase">
-                  {group.phase}
-                  <span>{group.agents.length}</span>
-                </div>
-              )}
-              {group.agents.map((agent) => (
-                <AgentRow key={agent.n} agent={agent} now={now} open={agent.id ? () => panel.open("agents", { id: agent.id }) : undefined} />
-              ))}
-            </div>
-          ))}
+          {byPhase(run)
+            .filter((group) => group.agents.length)
+            .map((group) => (
+              <div key={group.phase?.title ?? ""} className="wf-group">
+                {group.phase && (
+                  <div className="wf-phase" title={group.phase.detail}>
+                    {group.phase.title}
+                    <span>{group.agents.length}</span>
+                  </div>
+                )}
+                {group.agents.map((agent) => (
+                  <AgentRow key={agent.n} agent={agent} now={now} open={agent.id ? () => panel.open("agents", { id: agent.id }) : undefined} />
+                ))}
+              </div>
+            ))}
         </div>
       )}
 

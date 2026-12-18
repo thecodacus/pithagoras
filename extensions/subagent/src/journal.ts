@@ -25,6 +25,12 @@ export interface AgentView {
   error?: string;
 }
 
+/** A phase of a run: its title, and what its script's `meta` says it does. */
+export interface PhaseView {
+  title: string;
+  detail?: string;
+}
+
 /** A run as its card shows it: what the extension sends the pages open on its chat. */
 export interface RunView {
   id: string;
@@ -36,8 +42,8 @@ export interface RunView {
   status: "running" | "done" | "error" | "stopped" | "interrupted";
   since: number;
   until?: number;
-  /** The phases, in the order their first agent started. */
-  phases: string[];
+  /** The phases: those its script's `meta` lists, in its order, from the start; then any other, as its first agent starts. */
+  phases: PhaseView[];
   agents: AgentView[];
   /** The script's `log()` lines, the latest LOG_LINES. */
   log: string[];
