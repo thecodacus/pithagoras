@@ -34,6 +34,14 @@ box and its conversation use as well.
   (or press <kbd>Ctrl</kbd>/<kbd>⌘</kbd>+<kbd>S</kbd>). A PNG, JPEG, GIF or WebP picture is
   shown as a picture (up to 25 MB). Any other file that is not text, or is over
   1 MB, is not shown; download it instead.
+- **Code in colour.** A code file is coloured by its language, which its name
+  says: TypeScript, JavaScript, Python, shell, Go, Rust, C and C++, C#, Java,
+  Kotlin, Swift, Ruby, PHP, Perl, Lua, R, SQL, GraphQL, HTML and XML, CSS, SCSS
+  and Less, JSON, YAML, TOML and INI, Markdown's source, diffs, a `Dockerfile` and
+  a `Makefile`. It is edited as any text file is. What you type is coloured once
+  you pause, and the lines you did not change keep their colours meanwhile. Text
+  over about 128 KB is plain, as colouring that much would hold the page up; it
+  stays the box you are typing in as it grows past that and back.
 - **Read markdown as a page.** A `.md`, `.markdown` or `.mdx` file opens as the
   rendered page, with headings, lists, code and tables drawn. A button in its
   header swaps to the source, to edit it, and back. The page follows what you type, even

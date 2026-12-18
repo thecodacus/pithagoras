@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type KeyboardEvent } from "react";
 import {
   LuArrowLeft,
   LuBookOpen,
@@ -25,6 +25,8 @@ import {
 import { api, folderReader, listSources, sourceReader, type FileEntry, type SourceInfo, type Unsaved } from "./files-api";
 import type { FileActivity } from "./activity";
 import { flushFileDraft, keepFileDraft, readFileDraft } from "./drafts";
+import { CodeText } from "./CodeText";
+import { languageOf } from "./languages";
 import { bytesLabel, isEnter, isEscape, within } from "./helpers";
 import { folderPictures } from "./pictures";
 import { countFiles, droppedEntries, treeOfEntries, treeOfPaths, uploadTree, type Entry, type Tree } from "./tree";
@@ -661,6 +663,21 @@ export const FilesPanel = memo(function FilesPanel({
 
   const crumbs = dir ? dir.split("/") : [];
   const shown = showHidden ? entries : entries.filter((e) => !e.name.startsWith("."));
+  // A code file's text is shown in colour (see CodeText), in the same box.
+  const language = file ? languageOf(file.path) : null;
+  const textBox = (path: string) => ({
+    value: draft,
+    readOnly: !writable,
+    onChange: (e: ChangeEvent<HTMLTextAreaElement>) => setDraft(e.target.value),
+    onKeyDown: (e: KeyboardEvent<HTMLTextAreaElement>) => {
+      if (writable && (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s") {
+        e.preventDefault();
+        void save();
+      }
+    },
+    spellCheck: false,
+    "aria-label": t("Contents of {path}", { path }),
+  });
 
   return (
     <div className="flex h-full min-h-0 flex-col text-sm">
@@ -899,21 +916,10 @@ export const FilesPanel = memo(function FilesPanel({
               {/* A picture is shown from the chat's folder; a source has no route for pictures, and what its page names is its own. */}
               <Markdown>{source ? draft : folderPictures(draft, folder, (p) => api.pictureUrl(sessionId, p), parentOf(file.path))}</Markdown>
             </div>
+          ) : language ? (
+            <CodeText key={file.path} language={language} {...textBox(file.path)} />
           ) : (
-            <textarea
-              value={draft}
-              readOnly={!writable}
-              onChange={(e) => setDraft(e.target.value)}
-              onKeyDown={(e) => {
-                if (writable && (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s") {
-                  e.preventDefault();
-                  void save();
-                }
-              }}
-              spellCheck={false}
-              aria-label={t("Contents of {path}", { path: file.path })}
-              className="min-h-0 flex-1 resize-none bg-transparent p-3 font-mono text-xs leading-relaxed text-fg outline-none"
-            />
+            <textarea {...textBox(file.path)} className="min-h-0 flex-1 resize-none bg-transparent p-3 font-mono text-xs leading-relaxed text-fg outline-none" />
           )}
         </div>
       ) : (
