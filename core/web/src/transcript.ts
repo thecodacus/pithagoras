@@ -114,6 +114,8 @@ export type Item =
       filesSeq?: number;
       args?: unknown;
       output?: string;
+      /** The pictures its answer held beside its text, as the model was given them: pi's `read` of a picture, a screenshot. */
+      images?: CallImage[];
       /** How many lines `output` had before it was cut to its end. */
       outputLines?: number;
       /** What the tool reported about itself beside its text — an extension's progress, its subagent's steps. */
@@ -246,6 +248,24 @@ export function toolOutputText(result: any): string | undefined {
   if (!Array.isArray(content)) return undefined;
   const text = content.filter((c: any) => c?.type === "text" && typeof c.text === "string").map((c: any) => c.text).join("\n");
   return text;
+}
+
+/** A picture in a tool's answer: its bytes in base64, and their type. */
+export interface CallImage {
+  data: string;
+  mimeType: string;
+}
+
+/**
+ * The pictures in a tool's answer, in its order. The end of a call is kept whole (see stored-event.ts), so the page
+ * has the very picture the model was given, which a file by the same path, rendered again since, is not.
+ */
+export function toolOutputImages(result: any): CallImage[] {
+  const content = result?.content;
+  if (!Array.isArray(content)) return [];
+  return content.flatMap((c: any): CallImage[] =>
+    c?.type === "image" && typeof c.data === "string" && typeof c.mimeType === "string" ? [{ data: c.data, mimeType: c.mimeType }] : [],
+  );
 }
 
 type UserItem = Extract<Item, { kind: "user" }>;
@@ -560,6 +580,8 @@ export function buildTranscript(events: PortalEvent[], options: { ended?: boolea
             if (ev.at !== undefined) it.until = ev.at;
             const text = toolOutputText(p.result);
             if (typeof text === "string" && text) setToolOutput(it, text);
+            const images = toolOutputImages(p.result);
+            if (images.length) it.images = images;
             const flag = typeof text === "string" ? flaggedOf(text) : undefined;
             if (flag) {
               let turn: UserItem | undefined;
