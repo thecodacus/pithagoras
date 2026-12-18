@@ -28,6 +28,9 @@ test("the panels opened from the drawer are kept newest first, each once, twelve
     rememberPanel("b/git");
     assert.deepEqual(rememberPanel("a/files"), ["a/files", "b/git"]);
     assert.deepEqual(recentPanels(), ["a/files", "b/git"]);
+    // Cleared in the browser, it is none: not what this page wrote before.
+    kept.delete("panelRecents");
+    assert.deepEqual(recentPanels(), []);
     for (let i = 0; i < 20; i++) rememberPanel(`x/${i}`);
     assert.equal(recentPanels().length, 12);
     assert.equal(recentPanels()[0], "x/19");
@@ -41,7 +44,7 @@ test("the panels opened from the drawer are kept newest first, each once, twelve
   }
 });
 
-test("panels are pinned in the order they were, no more than the limit, and one whose extension is gone holds no place", () => {
+test("panels are pinned in the order they were, no more than the limit, and one whose panel is not there holds no place and stays pinned", () => {
   const kept = new Map<string, string>();
   (globalThis as any).localStorage = {
     getItem: (key: string) => kept.get(key) ?? null,
@@ -60,24 +63,31 @@ test("panels are pinned in the order they were, no more than the limit, and one 
     // Pinned again, one keeps its place; unpinned, it is let go.
     assert.deepEqual(pinPanel("a/2", true, present), ["a/1", "a/2", "a/3", "a/4"]);
     assert.deepEqual(pinPanel("a/3", false, present), ["a/1", "a/2", "a/4"]);
-    // An extension taken out: its pin goes at the next change, and makes room.
+    // A panel that is not there (its extension loading, failed or taken out) makes room, and keeps its pin.
     there.delete("a/1");
-    assert.deepEqual(pinPanel("a/5", true, present), ["a/2", "a/4", "a/5"]);
+    assert.deepEqual(pinPanel("a/5", true, present), ["a/1", "a/2", "a/4", "a/5"]);
+    // Back, it holds its place again: four, and the next is refused.
+    there.add("a/1");
+    assert.deepEqual(pinPanel("a/3", true, present), ["a/1", "a/2", "a/4", "a/5"]);
   } finally {
     delete (globalThis as any).localStorage;
   }
 });
 
 test("where the browser keeps nothing, what was pinned and opened lasts as long as the page", () => {
-  Object.defineProperty(globalThis, "localStorage", { configurable: true, get: () => { throw new Error("blocked"); } });
-  const mine = (key: string) => key.startsWith("blocked/");
+  const all = () => true;
   try {
-    pinPanel("blocked/a", true, mine);
-    assert.deepEqual(pinPanel("blocked/b", true, mine), ["blocked/a", "blocked/b"]);
-    assert.deepEqual(pinnedPanels(), ["blocked/a", "blocked/b"]);
+    // Full: what was there is read, and what is written is not kept.
+    (globalThis as any).localStorage = { getItem: () => "[]", setItem: () => { throw new Error("full"); }, removeItem: () => {} };
+    pinPanel("full/a", true, all);
+    assert.deepEqual(pinPanel("full/b", true, all), ["full/a", "full/b"]);
+    assert.deepEqual(pinnedPanels(), ["full/a", "full/b"]);
+    // Blocked: nothing can be read or written.
+    Object.defineProperty(globalThis, "localStorage", { configurable: true, get: () => { throw new Error("blocked"); } });
+    assert.deepEqual(pinPanel("full/a", false, all), ["full/b"]);
     rememberPanel("blocked/a");
     rememberPanel("blocked/b");
-    assert.deepEqual(recentPanels().slice(0, 2), ["blocked/b", "blocked/a"]);
+    assert.deepEqual(recentPanels(), ["blocked/b", "blocked/a"]);
   } finally {
     delete (globalThis as any).localStorage;
   }

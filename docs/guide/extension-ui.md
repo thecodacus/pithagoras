@@ -409,7 +409,8 @@ A chat's panels are listed in its panel drawer, the **+** in its header, each
 a tile with its `icon` and `title`, in the slot's order, after a row of those
 opened from it last. `useButton` may return `hidden` (not listed until there is
 something to open: the subagent extension's Subagents panel is like this; one
-that is open is listed all the same), `live` (a dot on its tile, and on the
+that is open is listed all the same, and one the person pinned stays in the
+drawer, with no button in the header), `live` (a dot on its tile, and on the
 drawer's button while the panel is shut, that says something in it is running)
 and `title` (what its tile says when pointed at). A panel the person pinned has
 a button of its own in the header too, which `useButton` says the same of.

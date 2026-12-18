@@ -16,17 +16,18 @@ export function recentPanels(): string[] {
 }
 
 /**
- * The lists as this page last wrote them: where the browser keeps nothing (storage blocked), they last as long as the
- * page does, instead of each change starting again from none.
+ * The lists this page wrote that the browser did not keep (its storage blocked, or full): they last as long as the
+ * page does, instead of each change starting again from what was there before. One the browser kept is read from it,
+ * as another tab may have changed it since.
  */
-const written = new Map<string, string[]>();
+const unkept = new Map<string, string[]>();
 
 /** A list of panels' keys kept under `name`. What cannot be read is none. */
 function readKeys(name: string): string[] {
-  const stored = local.get(name);
-  if (stored === null) return written.get(name) ?? [];
+  const mine = unkept.get(name);
+  if (mine) return mine;
   try {
-    const kept = JSON.parse(stored);
+    const kept = JSON.parse(local.get(name) ?? "[]");
     return Array.isArray(kept) ? kept.filter((key): key is string => typeof key === "string") : [];
   } catch {
     return [];
@@ -34,8 +35,10 @@ function readKeys(name: string): string[] {
 }
 
 function writeKeys(name: string, keys: string[]): string[] {
-  written.set(name, keys);
-  local.set(name, JSON.stringify(keys));
+  const text = JSON.stringify(keys);
+  local.set(name, text);
+  if (local.get(name) === text) unkept.delete(name);
+  else unkept.set(name, keys);
   return keys;
 }
 
@@ -60,13 +63,13 @@ export function pinnedPanels(): string[] {
 }
 
 /**
- * `key` pinned (`pin`), last, or unpinned. `kept` is what may stay pinned: a panel whose extension is gone is let
- * go, so it does not hold a place. Returns the list as it is now: one pinned already keeps its place, and one more
- * than `PIN_LIMIT` is not pinned.
+ * `key` pinned (`pin`), last, or unpinned. Returns the list as it is now: one pinned already keeps its place, and one
+ * more than `PIN_LIMIT` of those `there` is not pinned. A pin whose panel is not there (its extension loading, failed,
+ * or taken out) holds no place, and is kept: it is the person's to take back, and its panel may come again.
  */
-export function pinPanel(key: string, pin: boolean, kept: (key: string) => boolean): string[] {
-  const was = pinnedPanels().filter(kept);
-  return writeKeys(PINS, !pin ? was.filter((k) => k !== key) : was.includes(key) || was.length >= PIN_LIMIT ? was : [...was, key]);
+export function pinPanel(key: string, pin: boolean, there: (key: string) => boolean): string[] {
+  const was = pinnedPanels();
+  return writeKeys(PINS, !pin ? was.filter((k) => k !== key) : was.includes(key) || was.filter(there).length >= PIN_LIMIT ? was : [...was, key]);
 }
 
 /**

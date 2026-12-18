@@ -218,6 +218,23 @@ test("a pin waits for its extension: pinning another while it loads keeps it, an
   await expect.poll(() => pinnedNames(page)).toEqual(['Metrics', 'Console']);
 });
 
+test("a pinned panel its extension hides stays in the drawer to be unpinned, with no button in the header, and holds its place", async ({ page }) => {
+  await page.evaluate(() => localStorage.setItem('panelPins', JSON.stringify(['test-many-panels/secrets', 'test-many-panels/logs'])));
+  await page.reload();
+  await expect(pinnedButton(page, 'Logs')).toBeVisible();
+  await expect(pinnedButton(page, 'Secrets')).toHaveCount(0);
+  await openPanels(page);
+  await expect(unpinOf(page, 'Secrets')).toBeVisible();
+  for (const name of ['Metrics', 'Database']) await pinOf(page, name).click();
+  await expect(panelDrawer(page).getByRole('status')).toHaveText('4 of 4 pinned. Unpin one to pin another.');
+  await expect.poll(() => pinnedNames(page)).toEqual(['Logs', 'Metrics', 'Database']);
+  // Unpinned, it is hidden again, and makes room.
+  await unpinOf(page, 'Secrets').click();
+  await openPanels(page);
+  await expect(panelTile(page, 'Secrets')).toHaveCount(0);
+  await expect(panelDrawer(page).getByRole('status')).toHaveCount(0);
+});
+
 test('four panels at most are pinned: the next pin says why it is not, and unpinning one makes room again', async ({ page }) => {
   await openPanels(page);
   for (const name of ['Logs', 'Metrics', 'Database', 'Calendar']) await pinOf(page, name).click();

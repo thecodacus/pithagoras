@@ -207,7 +207,10 @@ one click, as every panel had before there was a drawer. Nothing is pinned at
 first. Up to four panels can be pinned; a phone's header shows the first two,
 and the drawer lists them all, marked. With four pinned, the pin on the others
 says to unpin one first. Pins are kept in this browser, in the order you pinned
-them.
+them. A pinned panel that its extension hides in a chat (Subagents, before the
+chat has any) stays in the drawer there, marked, with no button in the header.
+One whose extension is still loading, failed to load or was taken out waits for
+it, without holding one of the four places.
 
 At most two panels are open beside the conversation. Opening a third closes the
 one that has been open longest — unless Files has an edit that is not saved, in
