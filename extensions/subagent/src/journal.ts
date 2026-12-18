@@ -32,8 +32,6 @@ export interface RunView {
   name: string;
   /** The call of the `workflow` tool that started it, whose card this is. */
   toolCallId: string;
-  /** It runs on after that call returned: its result arrives as a message. */
-  background: boolean;
   /** `interrupted`: the portal stopped while it ran. */
   status: "running" | "done" | "error" | "stopped" | "interrupted";
   since: number;
@@ -47,6 +45,8 @@ export interface RunView {
   error?: string;
   /** The run it reused the results of. */
   resumedFrom?: string;
+  /** What the script returned, as text (JSON for any other value), cut at RESULT_CHARS: what the Swarm panel shows of it. */
+  result?: string;
 }
 
 /** What an agent that finished gave the script, by what it was asked (workflow.ts `keyOf`). */

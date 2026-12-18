@@ -257,9 +257,16 @@ The script runs in a sandbox (QuickJS in WebAssembly, in a thread of its own):
 it has no files, network, timers or `require`. The agents do that work.
 **Most agents in one workflow** (default 20, at most 200) is how many agents one
 run may start. How many work at once is **Subagents at once**, shared with the
-`subagent` tool. A workflow follows **Mode**: in interrupt mode the call waits
-for the result, in the background it returns at once and the result arrives as
-a message.
+`subagent` tool.
+
+A workflow runs in the background, whatever **Mode** says of a subagent: the
+call returns at once, so the chat stays free while the agents work and you can
+go on talking to the agent. The result arrives as a message, which starts a
+turn, or waits for the one going on. The chat's Stop leaves a workflow in the
+background running: stop it from its card or the Swarm panel. With **Workflows
+in the background** off, the call waits for the result instead, and the chat's
+Stop stops it. A message you send meanwhile then waits for the whole workflow,
+as it goes in after the step the agent is on.
 
 The call's card in the conversation is one line: a grid with a square block for
 each agent the script has asked for (those at work glow, those done stay lit, a
@@ -272,12 +279,11 @@ with each one's time, and folded until opened, what came back, the whole log,
 and the script with its args. The chat's other runs are a step away (‹ 2 of 3
 ›). A click on an agent opens it in the Subagents panel, where it can be
 watched, told something or stopped on its own (the script then gets `null` for
-it). The chat's own Stop stops the run too. Each run is kept in the extension's
-data folder (`extension-data/pithagoras-subagent/workflows/`, the last 20 of
-each chat), so a run cut off by a restart says so, and the agent can run it
-again with `resume` and the run's id: every call that asks the same as before
-(the same prompt, schema and model) gets its earlier answer at once, and only
-the rest run.
+it). Each run is kept in the extension's data folder
+(`extension-data/pithagoras-subagent/workflows/`, the last 20 of each chat), so
+a run cut off by a restart says so, and the agent can run it again with `resume`
+and the run's id: every call that asks the same as before (the same prompt,
+schema and model) gets its earlier answer at once, and only the rest run.
 
 ## Image generation
 

@@ -161,6 +161,7 @@ export interface RunStart {
   chat: string;
   name: string;
   toolCallId: string;
+  /** Its call returns at once, and the run goes on after it: its agents say so. */
   background: boolean;
   script: string;
   args?: unknown;
@@ -205,7 +206,6 @@ export class WorkflowRun {
       chat: start.chat,
       name: start.name,
       toolCallId: start.toolCallId,
-      background: start.background,
       status: "running",
       since: Date.now(),
       phases: [],
@@ -289,6 +289,8 @@ export class WorkflowRun {
     this.view.status = outcome.status;
     this.view.until = Date.now();
     if (outcome.error) this.view.error = outcome.line ? `Line ${outcome.line}: ${outcome.error}` : outcome.error;
+    const result = outcome.status === "done" ? valueText(outcome.value) : undefined;
+    if (result !== undefined) this.view.result = result.length > RESULT_CHARS ? result.slice(0, RESULT_CHARS) : result;
     this.deps.changed(this, true);
     return outcome;
   }
@@ -456,20 +458,23 @@ function counted(agents: AgentView[]): string {
   return `${agents.length === 1 ? "1 agent" : `${agents.length} agents`}${parts.length ? `: ${parts.join(", ")}` : ""}`;
 }
 
+/** A value the script returned, as text: a string as it is, anything else as JSON. */
+const valueText = (value: unknown): string | undefined => (value === undefined ? undefined : typeof value === "string" ? value : JSON.stringify(value, null, 2));
+
 /** What the agent that called the workflow is told of how it ended: its result, or why there is none, and how to resume. */
 export function resultText(view: RunView, outcome: Outcome, kept: number): string {
   const head =
     outcome.status === "done"
       ? `Workflow "${view.name}" finished (run ${view.id}, ${counted(view.agents)}).`
       : outcome.status === "stopped"
-        ? // Its card's Stop or the chat's: the only stops an agent reads of (a session's end and a deleted chat leave none to).
+        ? // Its card's Stop, the Swarm panel's or the chat's: the only stops an agent reads of (a session's end and a deleted chat leave none to).
           `Workflow "${view.name}" was stopped by the person (run ${view.id}, ${counted(view.agents)}). Don't run it again unless they ask.`
         : `Workflow "${view.name}" failed${outcome.line ? ` at line ${outcome.line}` : ""}: ${outcome.error} (run ${view.id}, ${counted(view.agents)}).`;
   const troubles = view.agents.filter((a) => a.status === "error" || (a.status === "stopped" && a.error)).map((a) => `- ${a.label}: ${a.status === "error" ? "failed" : "stopped"}${a.error ? `: ${a.error}` : ""}`);
   const parts = [head];
   if (troubles.length) parts.push(`Agents that gave the script null:\n${troubles.join("\n")}`);
   if (outcome.status === "done") {
-    const value = outcome.value === undefined ? undefined : typeof outcome.value === "string" ? outcome.value : JSON.stringify(outcome.value, null, 2);
+    const value = valueText(outcome.value);
     if (outcome.output.length) parts.push(`Output:\n${outcome.output.join("\n")}`);
     parts.push(value === undefined ? "(The script returned nothing.)" : `Result:\n${value}`);
   } else if (kept) {

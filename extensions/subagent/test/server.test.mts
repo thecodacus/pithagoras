@@ -21,16 +21,16 @@ const shown = async () => (await fetch(`${at}/settings`)).json();
 
 test("the settings start as the tool does without being told, are saved for their owner alone, and reload the chats", async () => {
   const limits = { maxParallelLimit: 16, maxWorkflowAgentsLimit: 200 };
-  assert.deepEqual(await shown(), { mode: "interrupt", maxParallel: 1, model: "auto", keep: false, inheritMode: true, maxWorkflowAgents: 20, ...limits });
-  const saved = await put(`${at}/settings`, { mode: "background", maxParallel: 3, model: "llama-swap/model-b", keep: true, inheritMode: false, maxWorkflowAgents: 40 });
+  assert.deepEqual(await shown(), { mode: "interrupt", maxParallel: 1, model: "auto", keep: false, inheritMode: true, maxWorkflowAgents: 20, workflowBackground: true, ...limits });
+  const saved = await put(`${at}/settings`, { mode: "background", maxParallel: 3, model: "llama-swap/model-b", keep: true, inheritMode: false, maxWorkflowAgents: 40, workflowBackground: false });
   assert.equal(saved.status, 200);
-  assert.deepEqual(await saved.json(), { mode: "background", maxParallel: 3, model: "llama-swap/model-b", keep: true, inheritMode: false, maxWorkflowAgents: 40, ...limits, reloaded: 0, waiting: 0 });
-  assert.deepEqual(await shown(), { mode: "background", maxParallel: 3, model: "llama-swap/model-b", keep: true, inheritMode: false, maxWorkflowAgents: 40, ...limits });
+  assert.deepEqual(await saved.json(), { mode: "background", maxParallel: 3, model: "llama-swap/model-b", keep: true, inheritMode: false, maxWorkflowAgents: 40, workflowBackground: false, ...limits, reloaded: 0, waiting: 0 });
+  assert.deepEqual(await shown(), { mode: "background", maxParallel: 3, model: "llama-swap/model-b", keep: true, inheritMode: false, maxWorkflowAgents: 40, workflowBackground: false, ...limits });
   const file = path.join(portal.data, "settings.json");
-  assert.deepEqual(JSON.parse(readFileSync(file, "utf8")), { mode: "background", maxParallel: 3, model: "llama-swap/model-b", keep: true, inheritMode: false, maxWorkflowAgents: 40 });
+  assert.deepEqual(JSON.parse(readFileSync(file, "utf8")), { mode: "background", maxParallel: 3, model: "llama-swap/model-b", keep: true, inheritMode: false, maxWorkflowAgents: 40, workflowBackground: false });
   assert.equal(statSync(file).mode & 0o777, 0o600);
   // One change at a time keeps the rest; a default is left out of the file.
-  await put(`${at}/settings`, { mode: "interrupt", maxWorkflowAgents: 20 });
+  await put(`${at}/settings`, { mode: "interrupt", maxWorkflowAgents: 20, workflowBackground: true });
   assert.deepEqual(JSON.parse(readFileSync(file, "utf8")), { maxParallel: 3, model: "llama-swap/model-b", keep: true, inheritMode: false });
   await put(`${at}/settings`, { maxParallel: 1, model: "auto", keep: false, inheritMode: true });
   assert.deepEqual(JSON.parse(readFileSync(file, "utf8")), {});
@@ -50,6 +50,7 @@ test("what is not a mode, a limit from 1 to 16, a model or a yes or no for keepi
     [{ inheritMode: "yes" }, "inheritMode must be true or false"],
     [{ maxWorkflowAgents: 0 }, "maxWorkflowAgents must be a whole number from 1 to 200"],
     [{ maxWorkflowAgents: 201 }, "maxWorkflowAgents must be a whole number from 1 to 200"],
+    [{ workflowBackground: "yes" }, "workflowBackground must be true or false"],
     // The switch is Settings → Extensions': off is not this address's to do.
     [{ enabled: false, mode: "background" }, "The subagent tool is switched off in Settings → Extensions (PUT /api/extensions/enabled)"],
   ] as const) {
@@ -215,10 +216,11 @@ test("the chats are loaded again where the mode, a limit or keeping changed, not
   assert.deepEqual(await change({ keep: true }), { ...(await shown()), reloaded: 2, waiting: 1 });
   await change({ maxParallel: 2 });
   await change({ mode: "background" });
-  // The workflow tool says how many agents a run may start.
+  // The workflow tool says how many agents a run may start, and whether its call returns at once.
   await change({ maxWorkflowAgents: 30 });
-  assert.equal(reloads, 4);
-  await change({ maxWorkflowAgents: 20 });
+  await change({ workflowBackground: false });
+  assert.equal(reloads, 5);
+  await change({ maxWorkflowAgents: 20, workflowBackground: true });
   await change({ mode: "interrupt", maxParallel: 1, keep: false, model: "auto", inheritMode: true });
 });
 

@@ -170,10 +170,11 @@ function forgetGoneChats(portal: Pick<ServerPortal, "chats" | "log">): void {
 /**
  * The page in Settings, and the row in a chat's model menu, behind the portal's login:
  *
- *   GET /settings   {mode, maxParallel, maxParallelLimit, model, keep, inheritMode, maxWorkflowAgents, maxWorkflowAgentsLimit}
- *   PUT /settings   {mode?, maxParallel?, model?, keep?, inheritMode?, maxWorkflowAgents?}: each it names; the open
- *                   chats are loaded again where the mode, the limit, whether chats are kept or the most agents of a
- *                   workflow changed, as they are in what the tools tell the model (the model and the mode a subagent
+ *   GET /settings   {mode, maxParallel, maxParallelLimit, model, keep, inheritMode, maxWorkflowAgents, maxWorkflowAgentsLimit, workflowBackground}
+ *   PUT /settings   {mode?, maxParallel?, model?, keep?, inheritMode?, maxWorkflowAgents?, workflowBackground?}: each it names; the open
+ *                   chats are loaded again where the mode, the limit, whether chats are kept, the most agents of a
+ *                   workflow or whether one runs in the background changed, as they are in what the tools tell the
+ *                   model (the model and the mode a subagent
  *                   works in are read as one starts), and the answer says how many were (`reloaded`) and how many have
  *                   it from their next step (`waiting`)
  *   GET /chats/:id/swarm                    {offered}: whether the chat has the workflow tool to switch (Swarm): not a
@@ -233,7 +234,8 @@ function routes(portal: ServerPortal): void {
       saveSettings({ ...before, ...change });
       const now = settings();
       // The mode, the limits and keeping are in the tools' descriptions, which a chat reads as its pi is loaded.
-      const told = before.mode !== now.mode || before.maxParallel !== now.maxParallel || before.keep !== now.keep || before.maxWorkflowAgents !== now.maxWorkflowAgents;
+      const told =
+        before.mode !== now.mode || before.maxParallel !== now.maxParallel || before.keep !== now.keep || before.maxWorkflowAgents !== now.maxWorkflowAgents || before.workflowBackground !== now.workflowBackground;
       const { reloaded, waiting } = told ? await portal.chats.reload() : { reloaded: 0, waiting: 0 };
       res.json({ ...shown(), reloaded, waiting });
     } catch (e) {

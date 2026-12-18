@@ -11,7 +11,7 @@ test.use({ installed: ['extensions/subagent'] });
 
 const now = Date.now();
 const finished = {
-  id: 'wf-1', chat: 'preview', name: 'Review the auth change', toolCallId: 'wf-call-1', background: false, status: 'done', since: now - 60_000, until: now - 40_000,
+  id: 'wf-1', chat: 'preview', name: 'Review the auth change', toolCallId: 'wf-call-1', status: 'done', since: now - 60_000, until: now - 40_000, result: 'No bugs found.',
   phases: ['Find'],
   agents: [
     { n: 0, label: 'Look at login', phase: 'Find', status: 'done', id: 'kid-1', since: now - 59_000, until: now - 50_000 },
@@ -20,7 +20,7 @@ const finished = {
   log: ['2 files looked at'],
 };
 const running = {
-  id: 'wf-2', chat: 'preview', name: 'Sweep the docs', toolCallId: 'wf-call-2', background: false, status: 'running', since: now - 20_000,
+  id: 'wf-2', chat: 'preview', name: 'Sweep the docs', toolCallId: 'wf-call-2', status: 'running', since: now - 20_000,
   phases: [],
   agents: [
     { n: 0, label: 'a.md', status: 'done', since: now - 19_000, until: now - 10_000 },

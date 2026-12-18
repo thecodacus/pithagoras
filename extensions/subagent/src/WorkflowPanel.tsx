@@ -9,8 +9,9 @@ import { SwarmGrid } from "./Swarm";
 /**
  * The Swarm panel beside a chat (`chat.panel`, by the name "workflow"): a workflow's run in full, opened from its card
  * in the conversation, the chat's other runs a step away (‹ 2/3 ›). Its head says how the run stands, the latest line
- * its script logged while it runs, and Stop. Under it the run's grid and what its dots count, its agents by phase (each
- * opened in the Subagents panel), and, folded, what came back, the whole log, and the script with its args.
+ * its script logged while it runs, and Stop. Under it the run's grid and what its blocks count, its agents by phase
+ * (each opened in the Subagents panel), and, folded, what the script returned, the whole log, and the script with its
+ * args.
  */
 
 export const STATUS: Record<RunView["status"], string> = {
@@ -49,13 +50,8 @@ const fenced = (text: string, lang = "") => {
   return `${fence}${lang}\n${text}\n${fence}`;
 };
 
-/**
- * What the script returned, out of what the call gave (workflow.ts's `resultText`), as Markdown: JSON as a block of
- * code, and text as it is, to wrap and read.
- */
-function returned(output: string): string {
-  const at = output.indexOf("\nResult:\n");
-  const value = at >= 0 ? output.slice(at + "\nResult:\n".length) : output;
+/** What the script returned (`RunView.result`), as Markdown: JSON as a block of code, and text as it is, to wrap and read. */
+function returned(value: string): string {
   try {
     JSON.parse(value);
     return fenced(value, "json");
@@ -114,11 +110,10 @@ export function WorkflowPanel({ chat, panel }: PanelProps) {
   );
 }
 
-/** What the call of the tool that started a run says: its script and args, and what came back, as text. */
-type Called = { script?: string; args?: string; output?: string; status: string };
+/** What the call of the tool that started a run was given: its script and args, as text. */
+type Called = { script?: string; args?: string };
 
-const sameCall = (a: Called | undefined, b: Called | undefined) =>
-  a === b || (!!a && !!b && a.script === b.script && a.args === b.args && a.output === b.output && a.status === b.status);
+const sameCall = (a: Called | undefined, b: Called | undefined) => a === b || (!!a && !!b && a.script === b.script && a.args === b.args);
 
 /** A part of the run that is there to check, not to read each time: folded, its name and how much there is. */
 function Fold({ title, size, children }: { title: string; size?: string; children: ReactNode }) {
@@ -144,10 +139,8 @@ function RunDetails({ chat, run, panel, nav }: { chat: Chat; run: RunView; panel
       const call = feed.call(run.toolCallId);
       if (!call) return undefined;
       return {
-        status: call.status,
         ...(typeof call.input.script === "string" ? { script: call.input.script } : {}),
         ...(call.input.args !== undefined ? { args: JSON.stringify(call.input.args, null, 2) } : {}),
-        ...(call.output ? { output: call.output } : {}),
       };
     },
     sameCall,
@@ -209,17 +202,11 @@ function RunDetails({ chat, run, panel, nav }: { chat: Chat; run: RunView; panel
       )}
 
       <div className="wf-folds">
-        {!running && (
+        {run.result !== undefined && (
           <Fold title={t("Result")}>
-            {run.background ? (
-              <p className="wf-note">{t("It ran in the background: what it gave came to the chat as a message.")}</p>
-            ) : called?.output ? (
-              <div className="wf-result">
-                <portal.ui.Markdown>{returned(called.output)}</portal.ui.Markdown>
-              </div>
-            ) : (
-              <p className="wf-note">{t("This page does not have what the call gave.")}</p>
-            )}
+            <div className="wf-result">
+              <portal.ui.Markdown>{returned(run.result)}</portal.ui.Markdown>
+            </div>
           </Fold>
         )}
         {run.log.length > 0 && (

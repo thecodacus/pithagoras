@@ -4,7 +4,7 @@ import { flagged } from "./flagged";
 import { readJournal, writeJournal, type RunView } from "./journal";
 import { childModel } from "./pi";
 import type { ChildChats, Hear } from "./runner";
-import type { Mode, Settings } from "./settings";
+import type { Settings } from "./settings";
 import { resultText, WorkflowRun } from "./workflow";
 
 /**
@@ -12,20 +12,20 @@ import { resultText, WorkflowRun } from "./workflow";
  * it on per chat with Swarm, at the bottom of the effort menu (client.tsx), which is this tool's switch in the chat: it is
  * registered off until switched on (`offByDefault`), so it is in no chat's tools before the person asks for it.
  *
- * It runs as the settings' mode says, as a `subagent` call does: in interrupt mode the call waits for the script's
- * result; in the background it returns at once, and the result arrives later as a message that starts a turn.
+ * By default it runs in the background, whatever the settings' mode says of a subagent: the call returns at once, so the
+ * chat is free while its agents work and the person can go on talking to its agent; the result arrives later as a
+ * message that starts a turn, or waits for the one going on, and the chat's Stop leaves it running (its card and the
+ * Swarm panel stop it). With "Workflows in the background" off in the settings the call waits for the script's
+ * result, and the chat's Stop stops the run.
  */
 
 /** The runs at work in the process, by their id: their cards, and their Stop (server.ts). */
 export const liveRuns: Map<string, WorkflowRun> = ((globalThis as any)[Symbol.for("pithagoras-subagent:workflows")] ??= new Map<string, WorkflowRun>());
 
 /** What the model is told of the tool: the script's functions, how many agents it may start and run at once, and how it returns. */
-export function describeWorkflow(mode: Mode, limit: number, maxAgents: number): string {
+export function describeWorkflow(background: boolean, limit: number, maxAgents: number): string {
   const room = limit === 1 ? "Agents run one at a time; the rest wait their turn." : `At most ${limit} agents run at once; the rest wait.`;
-  const when =
-    mode === "background"
-      ? "It runs in the background: this call returns at once and the result arrives later as a message."
-      : "The call waits for the script's result.";
+  const when = background ? "It runs in the background: this call returns at once and the result arrives later as a message." : "The call waits for the script's result.";
   return [
     "Run a JavaScript script that splits a task across many agents in a fixed order, and get one result back: for work too big or too broad for one agent (a review from several sides, a sweep over many files, research across many sources). Each agent works in this chat's folder with tools of its own (it reads and changes the files there itself: name them, don't paste them) and a context of its own; it sees nothing of this chat, so give each prompt all it needs.",
     "In the script: agent(prompt, {label, phase, schema, model}) gives the agent's final answer as text, or with schema (a JSON Schema) the checked value, and null if it failed or was stopped. parallel([() => agent(...), ...]) gives every result once all are done (a thrown one is null). pipeline(items, stage1, stage2, ...) runs each item through the stages on its own, with no waiting between stages; a stage gets (previous, item, index), and a thrown one gives null. phase(title) groups the agents after it. log(text) shows a line to the person. args is the args given. These six are declared already: don't declare them again. Return the result.",
@@ -52,7 +52,7 @@ export default function workflowTool(pi: any, given: WorkflowGiven) {
   const { chat, chats, settings, hear } = given;
   const chatModel = given.chatModel ?? (() => undefined);
   // As `subagent` does: what the tool tells the model and what it does agree until the chat is loaded again.
-  const { mode, maxParallel, maxWorkflowAgents } = settings();
+  const { maxParallel, maxWorkflowAgents, workflowBackground: background } = settings();
   // This pi's runs: those in the background are stopped with its session, which nobody is left to tell.
   const mine = new Set<WorkflowRun>();
 
@@ -63,7 +63,7 @@ export default function workflowTool(pi: any, given: WorkflowGiven) {
   pi.registerTool({
     name: "workflow",
     label: "Swarm",
-    description: describeWorkflow(mode, maxParallel, maxWorkflowAgents),
+    description: describeWorkflow(background, maxParallel, maxWorkflowAgents),
     parameters: {
       type: "object",
       properties: {
@@ -86,7 +86,6 @@ export default function workflowTool(pi: any, given: WorkflowGiven) {
       const script = typeof params.script === "string" && params.script.trim() ? params.script : before?.script;
       if (!script) throw new Error("Give the script to run, or the id of an earlier run to resume.");
       const name = (typeof params.name === "string" && params.name.trim()) || before?.view.name || "Workflow";
-      const background = mode === "background";
       let keptFailed = false;
       const run = new WorkflowRun(
         {

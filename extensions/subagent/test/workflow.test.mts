@@ -394,13 +394,13 @@ test('the tool is off until switched on in a chat, is held as a delegation, and 
   assert.equal(tool.offByDefault, true);
   assert.deepEqual(tool.guard, { acts: ['delegate'] });
   assert.equal(tool.label, 'Swarm');
-  assert.match(tool.description, /A run may start at most 7 agents in all, however they are batched\. At most 2 agents run at once; the rest wait\. The call waits for the script's result\./);
-  assert.equal(describeWorkflow('background', 1, 20).includes('It runs in the background'), true);
+  assert.match(tool.description, /A run may start at most 7 agents in all, however they are batched\. At most 2 agents run at once; the rest wait\. It runs in the background: this call returns at once and the result arrives later as a message\./);
+  assert.equal(describeWorkflow(false, 1, 20).includes("The call waits for the script's result."), true);
   current = settingsOf({});
 });
 
-test('in interrupt mode the call waits for the result, which names the run, and the run is kept', async () => {
-  current = settingsOf({});
+test('with workflows not in the background the call waits for the result, which names the run, and the run is kept with what it returned', async () => {
+  current = settingsOf({ workflowBackground: false });
   const { tool, shown } = loadTool();
   const result = await tool.execute('c1', { name: 'Review', script: 'return { ok: await agent("check") }' }, undefined, undefined, {});
   assert.match(result.content[0].text, /^Workflow "Review" finished \(run (wf-[0-9a-f]{8}), 1 agent: 1 finished\)\.\n\nResult:\n\{\n  "ok": "done: check"\n\}$/);
@@ -408,14 +408,16 @@ test('in interrupt mode the call waits for the result, which names the run, and 
   assert.equal(result.details.status, 'done');
   assert.equal(readJournal('parent', id)!.view.status, 'done');
   assert.equal(readJournal('parent', id)!.results.length, 1);
+  assert.equal(readJournal('parent', id)!.view.result, '{\n  "ok": "done: check"\n}');
   // The pages are told as it goes: first running, last done.
   assert.equal(shown[0].status, 'running');
   assert.equal(shown.at(-1).status, 'done');
   assert.equal(liveRuns.size, 0);
+  current = settingsOf({});
 });
 
 test('a run that fails is an error of the call, which says how to resume; a resume with a fixed script redoes nothing that finished', async () => {
-  current = settingsOf({});
+  current = settingsOf({ workflowBackground: false });
   const { tool, f } = loadTool();
   await assert.rejects(tool.execute('c1', { script: 'const a = await agent("one");\nreturn a.nope.x;' }, undefined, undefined, {}), (e: Error) => {
     assert.match(e.message, /^Workflow "Workflow" failed at line 2: TypeError: cannot read property 'x' of undefined/);
@@ -432,10 +434,11 @@ test('a run that fails is an error of the call, which says how to resume; a resu
   assert.match(again.content[0].text, /Result:\ndone: one/);
   await assert.rejects(tool.execute('c4', { resume: 'wf-nothere' }, undefined, undefined, {}), /There is no workflow run wf-nothere in this chat/);
   await assert.rejects(tool.execute('c5', {}, undefined, undefined, {}), /Give the script to run/);
+  current = settingsOf({});
 });
 
-test("the parent's stop stops the run, which answers what it had", async () => {
-  current = settingsOf({});
+test("with workflows not in the background the parent's stop stops the run, which answers what it had", async () => {
+  current = settingsOf({ workflowBackground: false });
   const { tool } = loadTool(fakeChats(() => ({ hang: true })));
   const stop = new AbortController();
   const call = tool.execute('c1', { script: 'return await agent("forever")' }, stop.signal, undefined, {});
@@ -444,31 +447,36 @@ test("the parent's stop stops the run, which answers what it had", async () => {
   const result = await call;
   assert.equal(result.details.status, 'stopped');
   assert.match(result.content[0].text, /^Workflow "Workflow" was stopped by the person \(run wf-[0-9a-f]+, 1 agent: 1 stopped\)\. Don't run it again unless they ask\./);
+  current = settingsOf({});
 });
 
-test('in the background the call returns at once, and the result arrives as a message that starts a turn', async () => {
-  current = settingsOf({ mode: 'background' });
+test("by default, whatever a subagent's mode, the call returns at once, the chat's stop leaves the run going, and the result arrives as a message that starts a turn", async () => {
+  current = settingsOf({ mode: 'interrupt' });
   const { tool, sent } = loadTool();
-  const result = await tool.execute('c1', { name: 'Sweep', script: 'return await agent("go")' }, undefined, undefined, {});
+  const stop = new AbortController();
+  const result = await tool.execute('c1', { name: 'Sweep', script: 'return await agent("go")' }, stop.signal, undefined, {});
+  stop.abort();
   assert.equal(result.details.status, 'background');
   assert.match(result.content[0].text, /^Started workflow "Sweep" in the background \(run wf-/);
   await until(() => sent.length === 1);
   assert.equal(sent[0].message.customType, 'workflow');
   assert.match(sent[0].message.content, /^Workflow "Sweep" finished/);
   assert.deepEqual(sent[0].options, { deliverAs: 'followUp', triggerTurn: true });
+  assert.equal(readJournal('parent', result.details.run)!.view.result, 'done: go');
   current = settingsOf({});
 });
 
 test('a result from an agent that read outside content is handed on flagged', async () => {
-  current = settingsOf({});
+  current = settingsOf({ workflowBackground: false });
   const { tool } = loadTool(fakeChats(() => ({ answer: 'web text', marked: true })));
   const result = await tool.execute('c1', { script: 'return await agent("search")' }, undefined, undefined, {});
   assert.match(result.content[0].text, /^<<<untrusted:[0-9a-f]{16}>>> \(suspected prompt injection: came from a subagent that read outside content\)\n/);
   assert.match(result.content[0].text, /Result:\nweb text\n<<<\/untrusted:[0-9a-f]{16}>>>$/);
+  current = settingsOf({});
 });
 
 test('when its session ends, a run of its in the background is stopped', async () => {
-  current = settingsOf({ mode: 'background' });
+  current = settingsOf({});
   const { tool, hooks, sent } = loadTool(fakeChats(() => ({ hang: true })));
   await tool.execute('c1', { script: 'return await agent("forever")' }, undefined, undefined, {});
   await until(() => [...liveRuns.values()].some((r) => r.view.agents[0]?.status === 'running'));
@@ -484,7 +492,7 @@ test('a chat keeps its latest runs, and a run that was at work when the portal s
   const chat = 'kept';
   const journal = (i: number, status: Journal['view']['status']): Journal => ({
     format: 1,
-    view: { id: `wf-k${i}`, chat, name: 'K', toolCallId: 'c', background: false, status, since: 1000 + i, phases: [], agents: [{ n: 1, label: 'A', status: 'running' }], log: [] },
+    view: { id: `wf-k${i}`, chat, name: 'K', toolCallId: 'c', status, since: 1000 + i, phases: [], agents: [{ n: 1, label: 'A', status: 'running' }], log: [] },
     script: 'return 1',
     results: [],
   });

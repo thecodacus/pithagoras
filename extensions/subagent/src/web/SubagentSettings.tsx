@@ -26,9 +26,11 @@ interface Shown {
   /** How many agents one run of a workflow may start, and the most that may be set. */
   maxWorkflowAgents: number;
   maxWorkflowAgentsLimit: number;
+  /** Whether a workflow's call returns at once, its result arriving as a message, whatever the mode. */
+  workflowBackground: boolean;
 }
 
-type Change = Partial<Pick<Shown, "mode" | "maxParallel" | "model" | "keep" | "inheritMode" | "maxWorkflowAgents">>;
+type Change = Partial<Pick<Shown, "mode" | "maxParallel" | "model" | "keep" | "inheritMode" | "maxWorkflowAgents" | "workflowBackground">>;
 
 /** A model pi can use now, as the portal lists them (GET /api/models). */
 interface Model {
@@ -216,6 +218,15 @@ export function SubagentSettings() {
             </span>
           </div>
           <AgentsField value={s.maxWorkflowAgents} limit={s.maxWorkflowAgentsLimit} disabled={busy} onChange={(maxWorkflowAgents) => void change({ maxWorkflowAgents })} />
+        </div>
+        <div data-setting={t("Workflows in the background")} className="rounded-xl border border-line bg-raised/40 p-3">
+          <ui.SwitchRow
+            title={t("Workflows in the background")}
+            detail={t("A workflow's call returns at once, whatever the mode above: the chat stays free while its agents work, you can go on talking to the agent, and the result arrives as a message. Stop it from its card or the Swarm panel. Off, the agent waits for the workflow's result, and the chat's Stop stops it. In the background the agent and the workflow's agents can run at once: on local hosting that is several model calls at the same time.")}
+            on={s.workflowBackground}
+            disabled={busy}
+            onChange={(workflowBackground) => void change({ workflowBackground })}
+          />
         </div>
         {busy && <p className="text-xs text-fg-subtle">{t("Applying…")}</p>}
         {note && !busy && <p role="status" className="text-xs text-fg-muted">{note()}</p>}
