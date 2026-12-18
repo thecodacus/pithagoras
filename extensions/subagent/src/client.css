@@ -97,7 +97,8 @@
 @keyframes swarm-breathe { 0%, 100% { opacity: .3; } 50% { opacity: 1; } }
 
 @media (prefers-reduced-motion: reduce) {
-  .swarm-toggle[aria-checked="true"] .swarm-field i, .swarm-glyph.is-lit i, .swarm-grid i, .wf-dot { animation: none; transition-delay: 0s; }
+  /* Over every rule that sets one, however specific: no block glows on and off, and none breathes. */
+  .swarm-toggle[aria-checked="true"] .swarm-field i, .swarm-glyph.is-lit i, .swarm-grid i, .wf-dot { animation: none !important; transition-delay: 0s; }
   .swarm-knob { transition: none; }
   .swarm-tip { animation: none; }
 }

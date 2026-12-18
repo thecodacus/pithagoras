@@ -5,7 +5,7 @@ import subagentTool from "./pi";
 import type { Hear } from "./runner";
 import { chatModel, forgetChat, openChats, pruneChats, setChatModel, takeChats } from "./per-chat";
 import { checkChange, isModelChoice, MAX_PARALLEL, MAX_WORKFLOW_AGENTS, openStore, saveSettings, settings, settingsOf, takeSettings, type Settings } from "./settings";
-import { forgetRuns, KEPT_RUNS, openJournal, readAll, type RunView } from "./journal";
+import { forgetRuns, KEPT_RUNS, openJournal, pruneRuns, readAll, type RunView } from "./journal";
 import workflowTool, { liveRuns } from "./workflow-tool";
 
 /**
@@ -157,13 +157,19 @@ function hearChildren(portal: Pick<ServerPortal, "chats">): Hear {
   };
 }
 
-/** A chat deleted while the half was off told it nothing: what it said is forgotten as the half starts. */
+/** A chat deleted while the half was off told it nothing: what it said, and its workflow runs, are forgotten as the half starts. */
 function forgetGoneChats(portal: Pick<ServerPortal, "chats" | "log">): void {
   try {
     const gone = pruneChats((chatId) => !!portal.chats.get(chatId));
     if (gone.length) portal.log(`forgot what ${gone.length === 1 ? "one deleted chat" : `${gone.length} deleted chats`} said its subagents run on`);
   } catch (e) {
     portal.log(`could not forget what deleted chats said their subagents run on: ${(e as Error).message}`);
+  }
+  try {
+    const gone = pruneRuns((chatId) => !!portal.chats.get(chatId));
+    if (gone.length) portal.log(`forgot the workflow runs of ${gone.length === 1 ? "one deleted chat" : `${gone.length} deleted chats`}`);
+  } catch (e) {
+    portal.log(`could not forget the workflow runs of deleted chats: ${(e as Error).message}`);
   }
 }
 

@@ -58,6 +58,8 @@ export interface RunView {
 /** What an agent that finished gave the script, by what it was asked (workflow.ts `keyOf`). */
 export interface Kept {
   key: string;
+  /** Which of the run's calls that ask the same it answered, the first 0: a resume gives it to the call at that place. */
+  nth: number;
   value: unknown;
   /** It had read outside content (`ChildRun.marked`). */
   marked?: true;
@@ -106,6 +108,8 @@ export function openJournal(dir: string): void {
 
 /** Writes a run as it stands, and lets the chat's oldest go past KEPT_RUNS. */
 export function writeJournal(journal: Journal): void {
+  // A run of a deleted chat that settles after it is gone writes nothing: its runs went with it.
+  if (forgotten.has(journal.view.chat)) return;
   mkdirSync(folder(journal.view.chat), { recursive: true, mode: 0o700 });
   writeOwn(fileOf(journal.view.chat, journal.view.id), journal);
   const all = readAll(journal.view.chat);
@@ -133,7 +137,21 @@ export function readAll(chat: string): Journal[] {
     .sort((a, b) => a.view.since - b.view.since);
 }
 
-/** Every run of a deleted chat goes with it. */
+/** The chats deleted while the half runs: a run of theirs still settling writes nothing. */
+const forgotten = new Set<string>();
+
+/** Every run of a deleted chat goes with it, and none of its runs writes again. */
 export function forgetRuns(chat: string): void {
+  forgotten.add(chat);
   rmSync(folder(chat), { recursive: true, force: true });
+}
+
+/** The runs of chats deleted while the half was off, which told it nothing, go as it starts: the chats whose runs went. */
+export function pruneRuns(exists: (chat: string) => boolean): string[] {
+  if (!root) throw new Error("The workflow journal is not open");
+  const gone = readdirSync(root)
+    .map((name) => decodeURIComponent(name))
+    .filter((chat) => !exists(chat));
+  for (const chat of gone) rmSync(folder(chat), { recursive: true, force: true });
+  return gone;
 }

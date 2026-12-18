@@ -142,10 +142,11 @@ test('workflows run in the background, whatever the mode, unless switched off he
   const background = settings(page).getByRole('switch', { name: 'Workflows in the background' });
   await expect(background).toBeChecked();
   await expect(settings(page).getByText(/Off, the agent waits for the workflow's result, and the chat's Stop stops it/)).toBeVisible();
+  // The switch moves before its save is sent: the saves are waited for.
   await background.click();
   await expect(background).not.toBeChecked();
-  expect(sent).toEqual([{ workflowBackground: false }]);
+  await expect.poll(() => sent).toEqual([{ workflowBackground: false }]);
   await background.click();
   await expect(background).toBeChecked();
-  expect(sent).toEqual([{ workflowBackground: false }, { workflowBackground: true }]);
+  await expect.poll(() => sent).toEqual([{ workflowBackground: false }, { workflowBackground: true }]);
 });

@@ -71,8 +71,8 @@ export function WorkflowPanel({ chat, panel }: PanelProps) {
   const go = (to: number) => panel.setState({ selected: runs[to]!.id });
   return (
     <div className="sub-panel">
+      {/* Not keyed by the run: the step to the run before or after keeps its place, and the focus it has. */}
       <RunDetails
-        key={run.id}
         chat={chat}
         run={run}
         panel={panel}
@@ -116,7 +116,13 @@ function RunDetails({ chat, run, panel, nav }: { chat: Chat; run: RunView; panel
   portal.locale.use();
   const running = run.status === "running";
   const now = portal.ui.useNow(running);
-  const [error, setError] = useState<string | null>(null);
+  // A Stop that failed, said with the run it was for: another run shown is not said to have failed to stop.
+  const [failed, setFailed] = useState<{ run: string; text: string } | null>(null);
+  const error = failed?.run === run.id ? failed.text : null;
+  const stop = () => {
+    setFailed(null);
+    void stopRun(chat.id, run.id).catch((e: Error) => setFailed({ run: run.id, text: e.message }));
+  };
   const called = portal.chats.use(
     chat.id,
     (feed: ChatFeed): Called | undefined => {
@@ -146,7 +152,7 @@ function RunDetails({ chat, run, panel, nav }: { chat: Chat; run: RunView; panel
           </p>
         </div>
         {running && (
-          <button type="button" className="wf-stop" aria-label={t("Stop")} title={t("Stop")} onClick={() => void stopRun(chat.id, run.id).catch((e: Error) => setError(e.message))}>
+          <button type="button" className="wf-stop" aria-label={t("Stop")} title={t("Stop")} onClick={stop}>
             <StopIcon />
           </button>
         )}
@@ -155,7 +161,7 @@ function RunDetails({ chat, run, panel, nav }: { chat: Chat; run: RunView; panel
       {latest && <p className="wf-latest">{latest}</p>}
       {(error || run.error) && <p className="wf-error">{error ?? run.error}</p>}
 
-      <div className="wf-folds">
+      <div key={`script:${run.id}`} className="wf-folds">
         <Fold title={t("Script")} size={called?.script ? tp(called.script.split("\n").length, "{n} line", "{n} lines") : undefined}>
           {called?.script ? (
             <portal.ui.Markdown>{fenced(called.script, "js")}</portal.ui.Markdown>
@@ -180,7 +186,7 @@ function RunDetails({ chat, run, panel, nav }: { chat: Chat; run: RunView; panel
       )}
 
       {(run.result !== undefined || run.log.length > 0) && (
-        <div className="wf-folds">
+        <div key={`end:${run.id}`} className="wf-folds">
           {run.result !== undefined && (
             <Fold title={t("Result")}>
               <div className="wf-result">

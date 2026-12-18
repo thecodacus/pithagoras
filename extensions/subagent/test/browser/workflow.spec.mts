@@ -169,6 +169,29 @@ test("a workflow's agents are not in the running tray, which has the chat's othe
   await expect(tray.getByRole('button', { name: /c\.md/ })).toHaveCount(0);
   await page.locator('.chat-header').getByRole('button', { name: 'Subagents', exact: true }).click();
   await expect(page.locator('.sub-panel').getByRole('tab')).toHaveText([/c\.md/, /Deploy audit/]);
+  // One a run lists is left out even where its call is not on the page, as after a reload of a long chat.
+  await push(page, { type: 'workflow', run: { ...running, id: 'wf-9', toolCallId: 'wf-call-gone', agents: [{ n: 1, label: 'Deploy audit', status: 'running', id: 'sub1' }] } });
+  await expect(tray.getByRole('button', { name: /Deploy audit/ })).toHaveCount(0);
+});
+
+test('stepping to another run keeps the focus on the step; a Stop that failed is said until one is tried again', async ({ page }) => {
+  let stops = 0;
+  await page.route('**/api/x/pithagoras-subagent/chats/preview/workflows/*/stop', (route) =>
+    ++stops === 1 ? route.fulfill({ status: 500, json: { error: 'The run could not be stopped' } }) : route.fulfill({ json: { ok: true } }),
+  );
+  await page.goto('/tests/chat.html?phase=workflow');
+  const older = { ...finished, id: 'wf-0', toolCallId: 'wf-call-0', name: 'An older run', since: now - 120_000, until: now - 110_000 };
+  await push(page, { type: 'workflows', runs: [older, finished, running] });
+  await card(page, 'Sweep the docs').locator('.wf-open').click();
+  const stop = panel(page).locator('.wf-top').getByRole('button', { name: 'Stop' });
+  await stop.click();
+  await expect(panel(page).locator('.wf-error')).toContainText('could not be stopped');
+  await stop.click();
+  await expect(panel(page).locator('.wf-error')).toHaveCount(0);
+  const before = panel(page).getByRole('button', { name: 'The run before' });
+  await before.click();
+  await expect(panel(page).locator('.wf-name')).toHaveText('Review the auth change');
+  await expect(before).toBeFocused();
 });
 
 test("a run's phases divide its grid on its card, and are sections in the panel that fold up to their blocks; one its meta lists and none has started is faint", async ({ page }) => {
@@ -221,6 +244,13 @@ test("a run's phases divide its grid on its card, and are sections in the panel 
   await heads.first().click();
   await expect(panel(page).locator('.wf-agent:visible')).toHaveText([/Review 1/, /Review 2/, /Fix 1/]);
   await expect(heads.first().locator('.swarm-grid')).toBeHidden();
+  // An agent started in a phase while it is folded: its row of blocks and its count grow, and it stays folded.
+  await heads.first().click();
+  await push(page, { type: 'workflow', run: { ...phased, agents: [...phased.agents, { n: 4, label: 'Review 3', phase: 'Review', status: 'running', since: now - 1_000 }] } });
+  await expect(heads.first().locator('.swarm-grid i')).toHaveCount(3);
+  await expect(heads.first().locator('.swarm-grid i.is-running')).toHaveCount(2);
+  await expect(heads.first().locator('.wf-phase-count')).toHaveText('1/3');
+  await expect(panel(page).locator('.wf-agent:visible')).toHaveText([/Fix 1/]);
 });
 
 test('a chat that has had no run has no Swarm panel button', async ({ page }) => {

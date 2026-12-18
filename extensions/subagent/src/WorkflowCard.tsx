@@ -36,7 +36,10 @@ export function WorkflowCard({ chat, call, card, panels }: SlotMap["chat.tool"][
         <span className="wf-time">{portal.format.elapsed(secondsOf(run.since, running ? undefined : run.until, now))}</span>
       </button>
       {running && (
-        <button type="button" className="wf-stop" aria-label={t("Stop")} title={t("Stop")} onClick={() => void stopRun(chat.id, run.id).catch((e: Error) => setError(e.message))}>
+        <button type="button" className="wf-stop" aria-label={t("Stop")} title={t("Stop")} onClick={() => {
+            setError(null);
+            void stopRun(chat.id, run.id).catch((e: Error) => setError(e.message));
+          }}>
           <StopIcon />
         </button>
       )}

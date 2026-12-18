@@ -44,17 +44,22 @@ const IMPORT = /^[ \t]*import\s/m;
 
 /**
  * The script's functions, on its first line so that a line an error names is the script's own. `phase` is kept in
- * the VM, so an agent started after it is in it whatever the order its call reaches the run in.
+ * the VM, so an agent started after it is in it whatever the order its call reaches the run in. A value that cannot
+ * be said (thrown or logged) is said as best it can be, so a failed item of `parallel()` or `pipeline()` is still
+ * `null`. What the script prints (`console.*`, `text()`) the sandbox's own prelude holds to 16 MiB or 100,000 calls,
+ * past which the script fails.
  */
 export const PRELUDE = [
   'const args = load("args");',
+  'const __why = (e) => { try { return String((e && e.message) || e); } catch { return "an error that cannot be shown"; } };',
+  'const __show = (v) => { try { return typeof v === "string" ? v : JSON.stringify(v); } catch { return __why(v); } };',
   "let __phaseNow;",
   "const phase = (title) => { __phaseNow = String(title); };",
   "const __meta = { set value(m) { __declare(m).catch(() => {}); } };",
-  'const log = (text) => { __log(typeof text === "string" ? text : JSON.stringify(text)).catch(() => {}); };',
+  'const log = (text) => { __log(__show(text)).catch(() => {}); };',
   "const agent = (prompt, opts) => __agent({ prompt, opts, phase: opts && opts.phase !== undefined ? opts.phase : __phaseNow }).then((r) => r.value);",
-  'const parallel = async (thunks) => { if (!Array.isArray(thunks)) throw new TypeError("parallel takes a list of functions"); return Promise.all(thunks.map(async (thunk, i) => { try { return await thunk(); } catch (e) { log(`parallel: task ${i + 1} failed: ${(e && e.message) || e}`); return null; } })); };',
-  'const pipeline = async (items, ...stages) => { if (!Array.isArray(items)) throw new TypeError("pipeline takes a list of items"); return Promise.all(items.map(async (item, i) => { let value = item; for (let s = 0; s < stages.length; s++) { try { value = await stages[s](value, item, i); } catch (e) { log(`pipeline: item ${i + 1} failed at stage ${s + 1}: ${(e && e.message) || e}`); return null; } } return value; })); };',
+  'const parallel = async (thunks) => { if (!Array.isArray(thunks)) throw new TypeError("parallel takes a list of functions"); return Promise.all(thunks.map(async (thunk, i) => { try { return await thunk(); } catch (e) { log(`parallel: task ${i + 1} failed: ${__why(e)}`); return null; } })); };',
+  'const pipeline = async (items, ...stages) => { if (!Array.isArray(items)) throw new TypeError("pipeline takes a list of items"); return Promise.all(items.map(async (item, i) => { let value = item; for (let s = 0; s < stages.length; s++) { try { value = await stages[s](value, item, i); } catch (e) { log(`pipeline: item ${i + 1} failed at stage ${s + 1}: ${__why(e)}`); return null; } } return value; })); };',
 ].join(" ");
 
 /**
@@ -83,6 +88,24 @@ export function checkMeta(raw: unknown): { name?: string; phases: PhaseView[] } 
   return { ...(name?.trim() ? { name: name.trim() } : {}), phases: list };
 }
 
+/** Keywords whose value is data, not a schema: no pattern in them is one. */
+const DATA = new Set(["const", "enum", "default", "examples"]);
+
+/**
+ * A schema's patterns, each a regular expression as a check would make it: one that is not would throw only once an
+ * answer reached it, after its agent had done the work. (A schema is checked as it is read, never compiled to code.)
+ */
+function checkPatterns(schema: unknown): void {
+  if (Array.isArray(schema)) return schema.forEach(checkPatterns);
+  if (!isPlainObject(schema)) return;
+  for (const [key, value] of Object.entries(schema)) {
+    if (DATA.has(key)) continue;
+    if (key === "pattern" && typeof value === "string") new RegExp(value, "u");
+    if (key === "patternProperties" && isPlainObject(value)) for (const pattern of Object.keys(value)) new RegExp(pattern, "u");
+    checkPatterns(value);
+  }
+}
+
 /** What one `agent()` call asks for, checked. */
 export interface AgentRequest {
   prompt: string;
@@ -107,6 +130,7 @@ export function checkRequest(raw: unknown): AgentRequest {
   if (schema !== undefined) {
     try {
       Value.Check(schema, null);
+      checkPatterns(schema);
     } catch (e) {
       throw new TypeError(`agent()'s schema cannot be checked against: ${(e as Error).message}`);
     }
@@ -126,7 +150,7 @@ export function checkRequest(raw: unknown): AgentRequest {
   };
 }
 
-/** What a call asks, as its answer is kept by: its prompt, its schema and its model. Its label and phase only show it. */
+/** What a call asks, as its answer is kept by: its prompt, its schema and the model it runs on (the chat's subagents' where it names none). Its label and phase only show it. */
 export const keyOf = (request: AgentRequest): string =>
   createHash("sha256")
     .update(JSON.stringify([request.prompt, request.schema ?? null, request.model ? `${request.model.provider}/${request.model.id}` : null]))
@@ -325,10 +349,16 @@ export class WorkflowRun {
     // Calls the script never waited for were stopped as it ended (their signal): their ends are written before the run's.
     await Promise.allSettled([...this.working]);
     outcome.marked = this.marked;
+    let result: string | undefined;
+    try {
+      result = outcome.status === "done" ? valueText(outcome.value) : undefined;
+    } catch (e) {
+      // A value too deep, or too odd, to be said as JSON: the run fails with why, rather than never settling.
+      outcome = { status: "error", output: outcome.output, error: `its result cannot be said as JSON: ${(e as Error)?.message ?? String(e)}`, marked: outcome.marked };
+    }
     this.view.status = outcome.status;
     this.view.until = Date.now();
     if (outcome.error) this.view.error = outcome.line ? `Line ${outcome.line}: ${outcome.error}` : outcome.error;
-    const result = outcome.status === "done" ? valueText(outcome.value) : undefined;
     if (result !== undefined) this.view.result = result.length > RESULT_CHARS ? result.slice(0, RESULT_CHARS) : result;
     this.deps.changed(this, true);
     return outcome;
@@ -371,10 +401,14 @@ export class WorkflowRun {
     const view: AgentView = { n, label: this.labelOf(request.label ?? `Agent ${n}`, request.phase), ...(request.phase ? { phase: request.phase } : {}), status: "queued" };
     if (request.phase && !this.view.phases.some((p) => p.title === request.phase)) this.view.phases.push({ title: request.phase });
     this.view.agents.push(view);
-    const key = keyOf(request);
+    // Asked of the model it would run on now: a resume after the chat's subagents were moved to another model asks again.
+    const model = request.model ?? this.deps.model();
+    const asked: AgentRequest = { ...request, ...(model ? { model } : {}) };
+    const key = keyOf(asked);
     const nth = this.seen.get(key) ?? 0;
     this.seen.set(key, nth + 1);
-    const kept = this.start.reuse.filter((one) => one.key === key)[nth];
+    // The answer of the call at the same place among those that ask the same, whatever order they finished in.
+    const kept = this.start.reuse.find((one) => one.key === key && one.nth === nth);
     if (kept) {
       this.results.push(kept);
       if (kept.marked) this.marked = true;
@@ -382,7 +416,7 @@ export class WorkflowRun {
       return { value: kept.value };
     }
     this.deps.changed(this, false);
-    const work = this.live(request, key, view, signal);
+    const work = this.live(asked, key, nth, view, signal);
     this.working.add(work);
     try {
       return await work;
@@ -399,7 +433,7 @@ export class WorkflowRun {
   }
 
   /** One agent at work in a child chat of its own, from its slot to its end. */
-  private async live(request: AgentRequest, key: string, view: AgentView, signal: AbortSignal): Promise<{ value: unknown }> {
+  private async live(request: AgentRequest, key: string, nth: number, view: AgentView, signal: AbortSignal): Promise<{ value: unknown }> {
     const { chats, events } = this.deps;
     const givenUp = () => this.stopping || signal.aborted;
     const release = await takeSlot(this.deps.limit, givenUp, (wake) => {
@@ -410,7 +444,9 @@ export class WorkflowRun {
         this.stopper.signal.removeEventListener("abort", wake);
       };
     });
-    if (!release) {
+    // Stopped as its slot came: it starts nothing, and gives the slot back.
+    if (!release || givenUp()) {
+      release?.();
       this.settle(view, "stopped", "stopped before it started");
       return { value: null };
     }
@@ -482,7 +518,7 @@ export class WorkflowRun {
       if (marked) this.marked = true;
       events.emit(END, { id: own, status, ...(failure ? { error: failure } : {}) });
       if (status === "done") {
-        this.results.push({ key, value, ...(marked ? { marked: true as const } : {}) });
+        this.results.push({ key, nth, value, ...(marked ? { marked: true as const } : {}) });
         this.settle(view, "done");
         return { value };
       }

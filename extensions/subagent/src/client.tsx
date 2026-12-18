@@ -1,4 +1,4 @@
-import { Suspense, useEffect } from "react";
+import { Suspense, useEffect, useMemo } from "react";
 import type { ChatFeed, ChatProps, Portal, SlotMap } from "@pithagoras/extension-api";
 import { fetchChoice } from "./chat-model";
 import { AgentIcon, AgentsIcon, SwarmIcon } from "./icons";
@@ -105,14 +105,19 @@ export default function subagent(given: Portal) {
 const sameAgents = (a: Subagent[], b: Subagent[]) => a.length === b.length && a.every((agent, i) => agent === b[i]);
 
 /**
- * A chip in the running tray for each subagent at work, which opens it in the panel. Not a workflow's agents (those a
- * `workflow` call started): they are on its call's card and in the Swarm panel.
+ * A chip in the running tray for each subagent at work, which opens it in the panel. Not a workflow's agents: they are
+ * on its call's card and in the Swarm panel. One is known by a run of the chat's listing it (the server half tells a
+ * page every run it keeps as it opens the chat, so it is known after a reload, where the call that started it may be
+ * further up than the page has loaded), or, before its run has said so, by its call being a `workflow` call.
  */
 function Running({ chat, panels }: ChatProps) {
   portal.locale.use();
+  const runs = useRuns(chat.id);
+  const swarm = useMemo(() => new Set(runs.flatMap((run) => run.agents.flatMap((agent) => (agent.id ? [agent.id] : [])))), [runs]);
   const running = portal.chats.use(
     chat.id,
-    (feed: ChatFeed) => agentsOf(chat.id, feed).filter((a) => a.status === "running" && !(a.toolCallId && feed.call(a.toolCallId)?.name === SWARM_TOOL)),
+    (feed: ChatFeed) =>
+      agentsOf(chat.id, feed).filter((a) => a.status === "running" && !swarm.has(a.id) && !(a.toolCallId && feed.call(a.toolCallId)?.name === SWARM_TOOL)),
     sameAgents,
   );
   return (

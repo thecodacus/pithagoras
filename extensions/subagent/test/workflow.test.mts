@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { checkAnswer, checkMeta, checkRequest, keyOf, parseJson, PRELUDE, resultText, scriptOf, WorkflowRun, type RunDeps } from '../src/workflow.ts';
 import workflowTool, { describeWorkflow, liveRuns } from '../src/workflow-tool.ts';
-import { KEPT_RUNS, openJournal, readAll, readJournal, writeJournal, type Journal } from '../src/journal.ts';
+import { forgetRuns, KEPT_RUNS, openJournal, pruneRuns, readAll, readJournal, writeJournal, type Journal } from '../src/journal.ts';
 import { settingsOf, checkChange, type Settings } from '../src/settings.ts';
 import { slots } from '../src/slots.ts';
 
@@ -101,7 +101,7 @@ after(() => rmSync(dir, { recursive: true, force: true }));
 
 let runs = 0;
 /** A run of `script` for chat `parent`, with `limit` slots and `maxAgents`. */
-function start(script: string, o: { chats?: ReturnType<typeof fakeChats>; limit?: number; maxAgents?: number; args?: unknown; reuse?: any[]; background?: boolean; events?: ReturnType<typeof bus>; parentMode?: string; name?: string } = {}) {
+function start(script: string, o: { chats?: ReturnType<typeof fakeChats>; limit?: number; maxAgents?: number; args?: unknown; reuse?: any[]; background?: boolean; events?: ReturnType<typeof bus>; parentMode?: string; name?: string; model?: { provider: string; id: string } } = {}) {
   const f = o.chats ?? fakeChats();
   f.chats.set('parent', { id: 'parent', title: 'P', workspace: '/w', status: 'running', ...(o.parentMode ? { mode: o.parentMode } : {}) });
   const events = o.events ?? bus();
@@ -109,7 +109,7 @@ function start(script: string, o: { chats?: ReturnType<typeof fakeChats>; limit?
   const deps: RunDeps = {
     chats: f.api as any,
     events,
-    model: () => undefined,
+    model: () => o.model,
     inheritMode: () => true,
     limit: () => o.limit ?? 1,
     changed: (run, settled) => changes.push(`${settled ? 'settled' : 'changed'} ${run.view.status}`),
@@ -376,6 +376,75 @@ test('a resumed run gives the calls that ask the same as before their answers at
   assert.match(resultText(again.run.view, outcome, 4), /4 agents: 1 finished, 3 reused/);
 });
 
+test('a resume gives each answer to the call at its place among those that ask the same, whatever order they finished in, and reruns one that gave nothing', async () => {
+  // The first of two calls that ask the same is slow: the second finishes first.
+  const f1 = fakeChats((_m, nth) => ({ answer: `answer ${nth}`, ms: nth === 0 ? 80 : 5 }));
+  const first = start(`return await parallel([() => agent("same"), () => agent("same")]);`, { chats: f1, limit: 2 });
+  assert.deepEqual((await first.run.finished).value, ['answer 0', 'answer 1']);
+  const live = fakeChats(() => ({ answer: 'live' }));
+  const again = start(`return await parallel([() => agent("same"), () => agent("same")]);`, { chats: live, limit: 2, reuse: first.run.results });
+  assert.deepEqual((await again.run.finished).value, ['answer 0', 'answer 1']);
+  assert.equal(live.prompts.length, 0);
+  // The first failed and the second finished: the first runs again, and the second keeps its own answer.
+  const f2 = fakeChats((_m, nth) => (nth === 0 ? { status: 'error' } : { answer: 'second' }));
+  const failed = start(`return [await agent("same"), await agent("same")];`, { chats: f2 });
+  assert.deepEqual((await failed.run.finished).value, [null, 'second']);
+  const redo = start(`return [await agent("same"), await agent("same")];`, { chats: fakeChats(() => ({ answer: 'live' })), reuse: failed.run.results });
+  assert.deepEqual((await redo.run.finished).value, ['live', 'second']);
+});
+
+test("a resume asks again where the chat's subagents now run on another model, and reuses where they run on the same", async () => {
+  const a = { provider: 'p', id: 'a' };
+  const first = start(`return await agent("same");`, { model: a });
+  await first.run.finished;
+  const same = fakeChats(() => ({ answer: 'live' }));
+  assert.equal((await start(`return await agent("same");`, { chats: same, model: a, reuse: first.run.results }).run.finished).value, 'done: same');
+  assert.equal(same.prompts.length, 0);
+  const moved = fakeChats(() => ({ answer: 'live' }));
+  assert.equal((await start(`return await agent("same");`, { chats: moved, model: { provider: 'p', id: 'b' }, reuse: first.run.results }).run.finished).value, 'live');
+  // A call that names its model is reused whatever the chat's subagents run on.
+  const named = start(`return await agent("same", { model: "p/c" });`, { model: a });
+  await named.run.finished;
+  const still = fakeChats(() => ({ answer: 'live' }));
+  assert.equal((await start(`return await agent("same", { model: "p/c" });`, { chats: still, model: { provider: 'p', id: 'b' }, reuse: named.run.results }).run.finished).value, 'done: same');
+});
+
+test("a schema whose pattern is not a regular expression is refused as agent() is called, before any agent works; one in a schema's data is not a pattern", async () => {
+  const { run, f } = start(`try { await agent("x", { schema: { type: "object", properties: { x: { type: "string", pattern: "[" } } } }); } catch (e) { return e.message; }`);
+  assert.match((await run.finished).value as string, /^agent\(\)'s schema cannot be checked against: .*regular expression/i);
+  assert.equal(f.prompts.length, 0);
+  assert.throws(() => checkRequest({ prompt: 'p', opts: { schema: { type: 'object', patternProperties: { '(': {} } } } }), /cannot be checked against/);
+  assert.doesNotThrow(() => checkRequest({ prompt: 'p', opts: { schema: { type: 'object', default: { pattern: '[' }, properties: { s: { type: 'string', pattern: '^a+$' } } } } }));
+});
+
+test('a failed item of parallel() or pipeline() is null even where what it threw cannot be said', async () => {
+  const { run } = start(`const p = await parallel([() => agent("a"), () => { throw Object.create(null); }]); const q = await pipeline([1], () => { throw Object.create(null); }); return [p, q];`, { limit: 2 });
+  assert.deepEqual((await run.finished).value, [['done: a', null], [null]]);
+  assert.deepEqual(run.view.log, ['parallel: task 2 failed: an error that cannot be shown', 'pipeline: item 1 failed at stage 1: an error that cannot be shown']);
+});
+
+test('a result too deep to be said as JSON fails the run with why, and the run settles', async () => {
+  // Deep enough that the portal's JSON.stringify runs out of stack, where the sandbox still hands it over.
+  const { run } = start(`let v = 1; for (let i = 0; i < 10000; i++) v = [v]; return v;`);
+  const outcome = await run.finished;
+  assert.equal(outcome.status, 'error');
+  assert.match(outcome.error!, /result cannot be said as JSON/);
+  assert.equal(run.view.status, 'error');
+});
+
+test('a run of a deleted chat that settles after it is gone writes nothing; runs of chats deleted while the half was off go as it starts', () => {
+  const journal = (chat: string, id: string): Journal => ({ format: 1, view: { id, chat, name: 'K', toolCallId: 'c', status: 'done', since: 1, phases: [], agents: [], log: [] }, script: 'return 1', results: [] });
+  writeJournal(journal('gone-chat', 'wf-a'));
+  forgetRuns('gone-chat');
+  writeJournal(journal('gone-chat', 'wf-b'));
+  assert.equal(readAll('gone-chat').length, 0);
+  writeJournal(journal('kept-chat', 'wf-c'));
+  writeJournal(journal('old-chat', 'wf-d'));
+  assert.deepEqual(pruneRuns((chat) => chat !== 'old-chat'), ['old-chat']);
+  assert.equal(readAll('old-chat').length, 0);
+  assert.equal(readAll('kept-chat').length, 1);
+});
+
 test('the key an answer is kept by is its prompt, schema and model, not its label or phase', () => {
   const k = (raw: any) => keyOf(checkRequest(raw));
   assert.equal(k({ prompt: 'p', opts: { label: 'A', phase: 'x' } }), k({ prompt: 'p' }));
@@ -519,6 +588,24 @@ test('a run that fails is an error of the call, which says how to resume; a resu
   await assert.rejects(tool.execute('c4', { resume: 'wf-nothere' }, undefined, undefined, {}), /There is no workflow run wf-nothere in this chat/);
   await assert.rejects(tool.execute('c5', {}, undefined, undefined, {}), /Give the script to run/);
   current = settingsOf({});
+});
+
+test('a run whose journal could not be kept offers no resume: a resume could not reuse what it says', async () => {
+  current = settingsOf({ workflowBackground: false });
+  // Where the chat's runs go is a file, so nothing of the run can be written.
+  const blocked = path.join(dir, 'workflows', 'unkept');
+  writeFileSync(blocked, 'not a folder');
+  try {
+    const { tool } = loadTool(fakeChats(), 'unkept');
+    await assert.rejects(tool.execute('c1', { script: 'await agent("one");\nnull.x;' }, undefined, undefined, {}), (e: Error) => {
+      assert.match(e.message, /failed at line 2/);
+      assert.doesNotMatch(e.message, /resume/);
+      return true;
+    });
+  } finally {
+    rmSync(blocked, { force: true });
+    current = settingsOf({});
+  }
 });
 
 test("with workflows not in the background the parent's stop stops the run, which answers what it had", async () => {

@@ -88,6 +88,8 @@ export default function workflowTool(pi: any, given: WorkflowGiven) {
       if (!script) throw new Error("Give the script to run, or the id of an earlier run to resume.");
       const name = (typeof params.name === "string" && params.name.trim()) || before?.view.name;
       let keptFailed = false;
+      // How many finished answers the journal last kept: only those can a resume reuse, so only those are offered.
+      let saved = 0;
       const run = new WorkflowRun(
         {
           id: `wf-${randomUUID().slice(0, 8)}`,
@@ -113,6 +115,7 @@ export default function workflowTool(pi: any, given: WorkflowGiven) {
             if (!settled) return;
             try {
               writeJournal(changed.journal());
+              saved = changed.results.length;
             } catch (e) {
               // The run goes on: only a resume of it, and its card after a reload, are without what was not kept.
               if (!keptFailed) given.log?.(`could not keep workflow run ${changed.view.id}: ${(e as Error).message}`);
@@ -136,7 +139,7 @@ export default function workflowTool(pi: any, given: WorkflowGiven) {
       });
       const said = async () => {
         const outcome = await ended;
-        const text = resultText(run.view, outcome, run.results.length);
+        const text = resultText(run.view, outcome, saved);
         return { outcome, text: outcome.marked ? flagged(text) : text };
       };
 

@@ -36,8 +36,13 @@ const watch = (watcher: () => void) => {
 const toolsUrl = (chatId: string) => `/api/sessions/${encodeURIComponent(chatId)}/tools`;
 type Tools = { tools: { name: string }[]; off: string[] };
 
+/** How many changes each chat has had: an answer to an ask made before the latest, or come while one is saved, is let go. */
+const changes = new Map<string, number>();
+
 /** Asks how Swarm stands in a chat. One that cannot be asked (the half is off, the chat is new) is not offered. */
 export function fetchSwarm(chatId: string): void {
+  const at = changes.get(chatId) ?? 0;
+  const current = () => (changes.get(chatId) ?? 0) === at && !held.get(chatId)?.busy;
   Promise.resolve()
     .then(() =>
       Promise.all([
@@ -47,16 +52,18 @@ export function fetchSwarm(chatId: string): void {
     )
     .then(
       ([{ offered }, tools]) => {
+        if (!current()) return;
         const listed = tools.tools.some((tool) => tool.name === SWARM_TOOL);
         put(chatId, { offered: offered === true && listed, on: listed && !tools.off.includes(SWARM_TOOL) });
       },
-      () => put(chatId, { offered: false, on: false }),
+      () => current() && put(chatId, { offered: false, on: false }),
     );
 }
 
 /** Switches Swarm in a chat: its switches read afresh, and sent back with the tool's changed. */
 export async function setSwarm(chatId: string, on: boolean): Promise<void> {
   const before = held.get(chatId) ?? { offered: true, on: !on };
+  changes.set(chatId, (changes.get(chatId) ?? 0) + 1);
   put(chatId, { ...before, on, busy: true, error: undefined });
   try {
     const { off } = await portal.api.json<Tools>(toolsUrl(chatId));
