@@ -54,3 +54,27 @@ export function OpenIcon(props: Props) {
     </svg>
   );
 }
+
+/** Swarm's panel on the chat's header: a grid of blocks, some of them lit. */
+export function SwarmIcon(props: Props) {
+  return (
+    <svg viewBox="0 0 24 24" width="1em" height="1em" fill="currentColor" aria-hidden="true" className={props.className}>
+      {[5, 12, 19].flatMap((y) =>
+        [5, 12, 19].map((x) => {
+          const lit = (x + y) % 14 === 10;
+          const half = lit ? 2.6 : 1.8;
+          return <rect key={`${x}-${y}`} x={x - half} y={y - half} width={half * 2} height={half * 2} rx={0.5} opacity={lit ? 1 : 0.55} />;
+        }),
+      )}
+    </svg>
+  );
+}
+
+/** A step to the next of a list (`left` to the one before): a chevron. */
+export function ChevronIcon(props: Props & { left?: boolean }) {
+  return (
+    <svg {...svg} aria-hidden="true" className={props.className}>
+      <path d={props.left ? "M15 6l-6 6 6 6" : "M9 6l6 6-6 6"} />
+    </svg>
+  );
+}

@@ -3,9 +3,21 @@
   "version": "0.6.0",
   "description": "Subagents for Pithagoras: a subagent tool that hands a self-contained task to a second agent, the panel beside a chat where every subagent of the protocol is watched and told what to do, and its settings page",
   "type": "module",
-  "keywords": ["pi-package"],
+  "keywords": [
+    "pi-package"
+  ],
   "pi": {},
-  "pithagoras": { "client": "./web/client.js", "style": "./web/client.css", "server": "./server.js" },
-  "scripts": { "build": "node build.mjs && tsc --noEmit -p ." },
+  "pithagoras": {
+    "client": "./web/client.js",
+    "style": "./web/client.css",
+    "server": "./server.js"
+  },
+  "scripts": {
+    "build": "node build.mjs && tsc --noEmit -p ."
+  },
+  "dependencies": {
+    "@earendil-works/pi-codemode": "^1.1.0",
+    "typebox": "^1.3.27"
+  },
   "license": "Apache-2.0"
 }

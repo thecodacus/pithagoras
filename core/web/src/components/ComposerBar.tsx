@@ -181,7 +181,7 @@ export function ComposerBar({
   sessionId: string;
   /** What the sidebar already knows, so the pills can paint immediately. */
   session: Session;
-  /** The chat, as what the installed extensions put in its model menu is told of it (`chat.model.menu`). */
+  /** The chat, as what the installed extensions put in its model and effort menus is told of it (`chat.model.menu`, `chat.effort.menu`). */
   chat: Chat;
   running: boolean;
   /** How many turns the transcript holds; each one that ends leaves pi with a new token count. */
@@ -398,6 +398,8 @@ export function ComposerBar({
 
   // What the installed extensions put in the model menu, under the models: what the chat's subagents run on, say.
   const menuRows = useSlot("chat.model.menu");
+  // What they put in the effort menu, above the level, and the marks of it after the pill: Swarm, say.
+  const effortRows = useSlot("chat.effort.menu");
   const models = cfg.models.models ?? [];
   const byKey = useMemo(() => new Map(models.map((m) => [modelKey(m), m])), [models]);
 
@@ -452,6 +454,10 @@ export function ComposerBar({
   const onLevel = levels.find((l) => l !== "off") ?? "";
   const thinkingOn = cfg.state.thinkingLevel !== "off";
   const fixed = levels.length <= 1;
+  // With an extension's row in it the menu has something to open for, whatever the model's levels are; the switch
+  // of an on/off model is flipped at the pill only where the menu would hold nothing else.
+  const effortMenu = levels.length > 1 || effortRows.length > 0;
+  const flipsAtPill = onOff && !effortRows.length;
 
   // Saves go out one at a time, and the last level picked is the one that
   // stays — see serialSaver. Not one request per move: a drag ends in pointerup
@@ -529,13 +535,13 @@ export function ComposerBar({
         <button
           ref={pills.effort}
           type="button"
-          disabled={busy || fixed}
+          disabled={busy || !effortMenu}
           // On/off models flip right here; there is no scale to open a panel for.
-          onClick={() => (onOff ? flipThinking() : setOpen(open === "effort" ? null : "effort"))}
-          aria-pressed={onOff ? thinkingOn : undefined}
+          onClick={() => (flipsAtPill ? flipThinking() : setOpen(open === "effort" ? null : "effort"))}
+          aria-pressed={flipsAtPill ? thinkingOn : undefined}
           aria-label={onOff ? undefined : t("Effort: {level}", { level: effortLabel(cfg.state.thinkingLevel) })}
-          aria-haspopup={onOff ? undefined : "true"}
-          aria-expanded={onOff ? undefined : open === "effort"}
+          aria-haspopup={flipsAtPill ? undefined : "true"}
+          aria-expanded={flipsAtPill ? undefined : open === "effort"}
           className={`rounded-lg px-2 py-1 transition first-letter:uppercase disabled:opacity-50 ${
             open === "effort"
               ? "bg-fg/10 text-fg"
@@ -553,6 +559,13 @@ export function ComposerBar({
         >
           {onOff ? (thinkingOn ? t("thinking on") : t("thinking off")) : effortLabel(cfg.state.thinkingLevel)}
         </button>
+        {effortRows.map((entry) =>
+          entry.mark ? (
+            <ErrorBoundary key={entry.key} resetKey={`${entry.key}:${sessionId}`} fallback={() => null} onError={failedIn(entry.extension)}>
+              <entry.mark key={sessionId} chat={chat} />
+            </ErrorBoundary>
+          ) : null,
+        )}
         {/* Everything the agent may reach for in this conversation, the
             browser included — it brings tools like any other package, and a
             second switch of its own was two answers to one question. */}
@@ -688,10 +701,11 @@ export function ComposerBar({
       )}
 
       {/* Effort */}
-      {open === "effort" && levels.length > 1 && (
+      {open === "effort" && effortMenu && (
         <div ref={menuRef} role="group" aria-label={t("Effort")} style={{ left: menuLeft }} className="composer-menu float-in absolute bottom-full left-0 z-20 mb-2 w-72 max-w-full rounded-xl border border-line bg-surface p-3 shadow-pop">
-          {onOff ? (
-            // Reached through /effort; the pill flips the same switch directly.
+          {levels.length <= 1 ? null : onOff ? (
+            // Reached through /effort, and by the pill where an extension has a row under it; otherwise the pill flips
+            // the same switch directly.
             <button
               type="button"
               role="switch"
@@ -738,6 +752,15 @@ export function ComposerBar({
                 ))}
               </div>
             </>
+          )}
+          {effortRows.length > 0 && (
+            <div className={levels.length > 1 ? "mt-3 border-t border-line pt-3" : undefined}>
+              {effortRows.map((entry) => (
+                <ErrorBoundary key={entry.key} resetKey={`${entry.key}:${sessionId}`} fallback={() => null} onError={failedIn(entry.extension)}>
+                  <entry.component key={sessionId} chat={chat} />
+                </ErrorBoundary>
+              ))}
+            </div>
           )}
         </div>
       )}
