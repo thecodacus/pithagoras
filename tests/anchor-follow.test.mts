@@ -37,4 +37,7 @@ test("the switch counts in this page where storage keeps the old value and refus
   assert.equal(anchorFollow(), true);
   heardAnchorFollow("another.key", "0");
   assert.equal(anchorFollow(), true);
+  // Heard by the page itself, with Settings shut and no hook listening.
+  (globalThis as any).window.dispatchEvent(Object.assign(new Event("storage"), { key: "pithagoras.anchorFollow", newValue: "0" }));
+  assert.equal(anchorFollow(), false);
 });

@@ -3,7 +3,7 @@
 // and add &loading=1 for the conversation still arriving. Add &answers to have a sent message answered by a streamed reply,
 // &answers=thinks for one that first thinks and reads a file, as a reasoning model does,
 // &answers=tools for one whose first message only calls a tool, &answers=both for one whose reasoning and first words
-// arrive together, &answers=queued for a message
+// arrive together, &answers=notice for one after a notice of the portal's, &answers=queued for a message
 // sent mid-run, held back as queued until the run takes it in.
 import React from 'react';
 import { createRoot } from 'react-dom/client';
@@ -383,6 +383,8 @@ function Fixture() {
         setTimeout(() => setShownEvents((list) => [...list, { seq: ++seq, type: 'portal_taken', at: Date.now(), payload: { seq: queued } }]), 800);
       } else setShownEvents((list) => [...list, { seq: ++seq, type: 'portal_prompt', at: Date.now(), payload: { message } }, { seq: ++seq, type: 'turn_start', at: Date.now(), payload: {} }]);
       // Reasoning and a tool call before the words: the answer then starts with a group of steps.
+      if (kind === 'notice') setShownEvents((list) => [...list,
+        { seq: ++seq, type: 'portal_notice', at: Date.now(), payload: { text: 'The picture was left out: this model reads no pictures.' } }]);
       if (kind === 'both') setShownEvents((list) => [...list,
         { seq: ++seq, type: 'message_end', at: Date.now(), payload: { message: { role: 'assistant', content: [{ type: 'thinking', thinking: 'The answer needs the notes first.\nThey are short.' }, { type: 'text', text: 'Here is what the notes say.' }] } } }]);
       if (kind === 'thinks' || kind === 'tools') setShownEvents((list) => [...list,

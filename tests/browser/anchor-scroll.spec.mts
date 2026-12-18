@@ -106,3 +106,19 @@ test("a message sent again from the conversation has its answer held at its star
   });
   await expect.poll(startFromTop).toBeLessThanOrEqual(2);
 });
+
+test("a notice between the message and its answer is not what is held: the answer is", async ({ page }) => {
+  await page.setViewportSize({ width: 900, height: 600 });
+  await page.addInitScript(() => localStorage.setItem("pithagoras.anchorFollow", "1"));
+  await page.goto("/tests/chat.html?phase=model&answers=notice");
+  const box = page.getByRole("textbox").last();
+  await box.click();
+  await box.fill("Eine Frage");
+  await box.press("Enter");
+  await expect(page.getByText("Line 12 of the new answer")).toBeVisible();
+  const startFromTop = () => scroller(page).evaluate((el) => {
+    const row = [...el.querySelectorAll<HTMLElement>("[data-key]")].find((r) => r.textContent?.includes("Line 1 of the new answer"));
+    return row ? Math.abs(row.getBoundingClientRect().top - el.getBoundingClientRect().top) : Infinity;
+  });
+  await expect.poll(startFromTop).toBeLessThanOrEqual(2);
+});

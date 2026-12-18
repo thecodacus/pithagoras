@@ -25,6 +25,13 @@ export function heardAnchorFollow(key: string | null, value: string | null): voi
   if (key === KEY || key === null) switched = value === null ? undefined : value === "1";
 }
 
+// Heard for as long as the page is open, not only while Settings is: what is
+// switched here counts before storage, so a switch in another tab missed here
+// would leave this page on the old value for good.
+if (typeof window !== "undefined") {
+  window.addEventListener("storage", (e) => heardAnchorFollow((e as StorageEvent).key, (e as StorageEvent).newValue));
+}
+
 /**
  * Whether a new answer is read from its start: the chat then scrolls only until
  * the start of the answer is at the top edge of the window, and the text grows
@@ -38,11 +45,8 @@ export function heardAnchorFollow(key: string | null, value: string | null): voi
 export function useAnchorFollow(): [boolean, (on: boolean) => void] {
   const [on, setOn] = useState(anchorFollow);
   useEffect(() => {
-    const update = (e: Event) => {
-      // Switched in another tab: that is what holds here too.
-      if (e instanceof StorageEvent) heardAnchorFollow(e.key, e.newValue);
-      setOn(anchorFollow());
-    };
+    // Another tab's switch is taken in above, before this is told.
+    const update = () => setOn(anchorFollow());
     window.addEventListener(CHANGED, update);
     window.addEventListener("storage", update);
     return () => {

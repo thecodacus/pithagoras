@@ -912,10 +912,13 @@ export function Chat({
   }, [items]);
   // The entries following the last thing said: the answer whose start the
   // anchor follow puts at the top edge (see use-anchor-follow).
+  // What the agent wrote, did and asked: not a notice the portal put between
+  // (a picture left out for a model that reads none), nor a compaction.
   const answerIds = useMemo(() => {
     if (!lastSaid) return [];
     const i = items.findIndex((it) => it.id === lastSaid);
-    return i >= 0 ? items.slice(i + 1).map((it) => it.id) : [];
+    if (i < 0) return [];
+    return items.slice(i + 1).filter((it) => it.kind === "assistant" || it.kind === "tool" || it.kind === "question").map((it) => it.id);
   }, [items, lastSaid]);
   // A switch to another version, by the message clicked: until the chat has
   // loaded again without it, a second click would ask about a message that is
