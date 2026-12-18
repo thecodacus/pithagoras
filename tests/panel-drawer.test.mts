@@ -11,6 +11,7 @@ test("the drawer's search finds a panel by any part of its name, those it starts
   assert.deepEqual(find("t"), ["Translator", "Timer", "Metrics", "Database", "Weather", "Café notes"]);
   assert.deepEqual(find("CAN"), ["Session canvases"], "a word inside the name starts there too, whatever the case");
   assert.deepEqual(find("cafe"), ["Café notes"], "accents aside");
+  assert.deepEqual(matchPanels(["Canon", "Annotated notes"], "no", (name) => name), ["Annotated notes", "Canon"], "a word it starts later in the name counts, though it is inside one before");
   assert.deepEqual(find("zzz"), []);
 });
 

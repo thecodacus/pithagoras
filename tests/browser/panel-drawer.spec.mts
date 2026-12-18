@@ -31,9 +31,11 @@ test('the header has one button for its panels, which opens a drawer of all of t
   await panelsButton(page).click();
   await expect(panelsButton(page)).toHaveAttribute('aria-expanded', 'true');
   await expect(search(page)).toBeFocused();
-  // Every panel there is, in the order the slot has them, but the one its extension hides.
-  const names = await all(page).locator('[data-tile]').evaluateAll((tiles) => tiles.map((tile) => tile.getAttribute('aria-label')));
-  expect(names).toEqual(['Console', 'Logs', 'Metrics', 'Database', 'Calendar', 'Mail', 'Translator', 'Weather', 'Kubernetes', 'Notebook', 'Diagrams', 'Snippets', 'Timer']);
+  // Every panel there is, in the order the slot has them, but the one its extension hides: each extension loads on its
+  // own, so as many as are in by now.
+  await expect
+    .poll(() => all(page).locator('[data-tile]').evaluateAll((tiles) => tiles.map((tile) => tile.getAttribute('aria-label'))))
+    .toEqual(['Console', 'Logs', 'Metrics', 'Database', 'Calendar', 'Mail', 'Translator', 'Weather', 'Kubernetes', 'Notebook', 'Diagrams', 'Snippets', 'Timer']);
   // Nothing was opened from it yet.
   await expect(recents(page)).toHaveCount(0);
   // Long, it scrolls inside itself: the drawer stays under its button.
@@ -259,4 +261,21 @@ test('on a phone, the drawer fits the screen under its button', async ({ page })
   expect(drawer.x + drawer.width).toBeLessThanOrEqual(375);
   await panelTile(page, 'Logs').click();
   await expect(page.locator('[data-many-panels="logs"]')).toBeVisible();
+});
+
+test.describe('a panel whose icon fails to draw', () => {
+  test.use({ installed: ['tests/fixtures/extensions/console', 'tests/fixtures/extensions/cracked-icon'] });
+
+  test('has the puzzle piece in its place, in the drawer and pinned to the header, and the chat and the other panels stay', async ({ page }) => {
+    await openPanels(page);
+    await expect(panelTile(page, 'Cracked').locator('svg')).toHaveCount(1);
+    await expect(panelTile(page, 'Console')).toBeVisible();
+    await pinOf(page, 'Cracked').click();
+    const button = pinnedButton(page, 'Cracked');
+    await expect(button.locator('svg')).toHaveCount(1);
+    // Its panel opens from it as any other's.
+    await button.click();
+    await expect(page.locator('[data-cracked]')).toBeVisible();
+    await expect(page.getByText('This page ran into a problem and could not be shown.')).toHaveCount(0);
+  });
 });

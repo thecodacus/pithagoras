@@ -142,7 +142,7 @@ export function PanelDrawer({
     const name = titleOf(entry);
     const isOpen = opened.includes(entry.key);
     const say = says[entry.key];
-    const icon = entry.icon ? <entry.icon /> : <LuPuzzle />;
+    const icon = <PanelIcon entry={entry} chatId={chatId} />;
     const mark = (
       <span
         className={`relative grid h-9 w-9 shrink-0 place-items-center rounded-xl border transition [&>svg]:h-4 [&>svg]:w-4 ${
@@ -232,7 +232,7 @@ export function PanelDrawer({
               isOpen ? "is-open border-accent/40 bg-accent/10 text-accent" : "border-line text-fg-muted hover:bg-fg/5 hover:text-fg"
             }`}
           >
-            {entry.icon ? <entry.icon /> : <LuPuzzle />}
+            <PanelIcon entry={entry} chatId={chatId} />
             {say.live && !isOpen && <i className="header-live-dot" aria-hidden />}
           </button>
         );
@@ -338,6 +338,20 @@ const Asker = memo(function Asker({ entry, onSay, ...props }: ChatProps & { entr
   useLayoutEffect(() => () => onSay(entry.key, null), [entry.key, onSay]);
   return null;
 });
+
+/**
+ * A panel's icon, drawn on its own as its button once was: one that fails to
+ * draw is the puzzle piece of a panel with no icon, and the header and the
+ * drawer stay.
+ */
+function PanelIcon({ entry, chatId }: { entry: Entry; chatId: string }) {
+  if (!entry.icon) return <LuPuzzle />;
+  return (
+    <ErrorBoundary resetKey={`${entry.key}:${chatId}`} fallback={() => <LuPuzzle />} onError={failedIn(entry.extension)}>
+      <entry.icon />
+    </ErrorBoundary>
+  );
+}
 
 /**
  * The tile in the next row down (1) or up (-1) from `from`, the one nearest it

@@ -70,9 +70,11 @@ export function matchPanels<T>(items: readonly T[], query: string, nameOf: (item
   const within: T[] = [];
   for (const item of items) {
     const name = fold(nameOf(item));
-    const at = name.indexOf(want);
+    let at = name.indexOf(want);
     if (at < 0) continue;
-    (at === 0 || /[\s\-_/.(]/.test(name[at - 1]) ? starts : within).push(item);
+    // Any place it is in the name that starts a word, not only the first.
+    while (at > 0 && !/[\s\-_/.(]/.test(name[at - 1])) at = name.indexOf(want, at + 1);
+    (at >= 0 ? starts : within).push(item);
   }
   return [...starts, ...within];
 }
