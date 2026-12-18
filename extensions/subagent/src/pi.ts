@@ -60,8 +60,10 @@
  * so its cache holds.
  */
 import type { Chat, SubagentProtocol } from "@pithagoras/extension-api/server";
+import { makeChild } from "./child";
 import { flagged } from "./flagged";
 import { startRunner, type ChildChats, type Hear, type Runner, type Status } from "./runner";
+import { busy, slots, takeSlot, wakeAll } from "./slots";
 import { MAX_PARALLEL, type Mode, type Settings } from "./settings";
 
 export { MAX_PARALLEL, type Mode };
@@ -88,63 +90,6 @@ export function childModel(chat: string | undefined, parent: { provider?: string
   if (choice !== "auto") return parseModel(choice);
   return parent?.provider && parent.id ? { provider: parent.provider, id: parent.id } : undefined;
 }
-
-/**
- * The slots, shared by every copy of this extension in the process: pi loads
- * it once per conversation, and the limit is on how many models run, not on
- * how many run in one chat.
- */
-const slots: { running: number; waiting: (() => void)[] } = ((globalThis as any)[Symbol.for("pithagoras-subagent:slots")] ??= {
-  running: 0,
-  waiting: [],
-});
-
-/**
- * A slot, once one is free; its release hands it on. Undefined when `given
- * up` said so first — the parent stopped, the session ended. `onGiveUp` is
- * given, once, what wakes it to look again, and may hand back how to stop
- * listening: the wait leaves nothing behind in the shared list or on the signal.
- */
-async function takeSlot(limit: () => number, givenUp: () => boolean, onGiveUp: (wake: () => void) => (() => void) | void): Promise<(() => void) | undefined> {
-  let waiting: (() => void) | undefined;
-  const cancel = () => waiting?.();
-  const unlisten = onGiveUp(cancel);
-  try {
-    while (slots.running >= limit()) {
-      if (givenUp()) return undefined;
-      await new Promise<void>((wake) => {
-        waiting = wake;
-        slots.waiting.push(wake);
-      });
-      // Woken by a release, the list was emptied; by giving up, this one is still in it.
-      const at = waiting ? slots.waiting.indexOf(waiting) : -1;
-      if (at >= 0) slots.waiting.splice(at, 1);
-      waiting = undefined;
-    }
-    if (givenUp()) return undefined;
-  } finally {
-    unlisten?.();
-  }
-  slots.running++;
-  let released = false;
-  return () => {
-    if (released) return;
-    released = true;
-    slots.running--;
-    // All of them look again, in the order they came: the limit may have
-    // been raised meanwhile, and one woken for nothing waits again.
-    slots.waiting.splice(0).forEach((wake) => wake());
-  };
-}
-
-/** Everyone waiting looks again: one of them has given up. */
-const wakeAll = () => slots.waiting.splice(0).forEach((wake) => wake());
-
-/**
- * The child chats busy with a task here: made or continued, and not over yet. Shared as the slots are, for every chat
- * in the process: one that is busy is not given a second task by a chat's pi loaded again meanwhile.
- */
-const busy: Set<string> = ((globalThis as any)[Symbol.for("pithagoras-subagent:busy")] ??= new Set<string>());
 
 /**
  * What the tool tells the model: the mode it runs in and how many run at
@@ -188,9 +133,6 @@ export interface Given {
 const named = (id: string, kept: boolean, fell?: string) =>
   (kept ? `Its chat is kept as ${id}: pass that id to continue it.` : `Subagent ${id}.`) +
   (fell ? ` The chat's mode, ${fell}, is not there for it, so it works in Standard mode.` : "");
-
-/** What a chat that is in no mode stores, and what a child chat is put in to be in none. */
-const STANDARD = "standard";
 
 /** How many ended subagents `subagents` lists, the latest ones: those at work are all listed. */
 export const LISTED_ENDED = 20;
@@ -371,25 +313,11 @@ export default function subagentTool(pi: any, given: Given) {
       const again = asked ? toContinue(asked) : undefined;
       const label = params.label?.trim() || again?.title || "Subagent";
       const model = again ? undefined : childModel(chatModel(), ctx?.model, settings().model);
-      // Made in the chat's mode, as the settings say; in Standard where it is not there for a child (its extension is
-      // off, the person's mode is gone), which the result says. A kept child keeps the mode it was made in.
-      const parentMode = chats.get(chat.id)?.mode;
-      const wantMode = again || !parentMode ? undefined : settings().inheritMode ? parentMode : STANDARD;
-      let fell: string | undefined;
-      const make = (into: string | undefined) => chats.create({ parent: chat.id, title: label, listed: keep, ...(model ? { model } : {}), ...(into ? { mode: into } : {}) });
-      const child =
-        again ??
-        (() => {
-          try {
-            return make(wantMode);
-          } catch (e) {
-            // Only a refusal of the mode (core's say "mode"): any other reason is not the mode's, and is not hidden by a
-            // second try that happens to work.
-            if (!wantMode || wantMode === STANDARD || !(e instanceof TypeError) || !/\bmode\b/.test(e.message)) throw e;
-            fell = wantMode;
-            return make(STANDARD);
-          }
-        })();
+      // Made in the chat's mode, as the settings say; in Standard where it is not there for a child, which the result
+      // says (makeChild). A kept child keeps the mode it was made in.
+      const made = again ? undefined : makeChild(chats, chat.id, { title: label, listed: keep, model, inheritMode: settings().inheritMode });
+      const fell = made?.fell;
+      const child = again ?? made!.chat;
       const id = child.id;
       const kept = again ? true : keep;
       const detail = again ? "Continuing" : model ? `Starting on ${model.provider}/${model.id}` : "Starting";

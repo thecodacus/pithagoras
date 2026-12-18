@@ -235,6 +235,17 @@ export interface SlotMap {
    */
   "chat.model.menu": { entry: {}; props: { chat: Chat; models: readonly MenuModel[] } };
   /**
+   * A row at the bottom of the chat's effort menu, under its thinking level:
+   * something of the chat's that is set beside how hard it works, and apart
+   * from it (the subagent extension's Swarm). `mark`, where given, is drawn
+   * just after the effort pill, for what the row sets to be seen without
+   * opening the menu; it draws nothing while there is nothing to say. With a
+   * row here the pill opens the menu whatever the model's levels are: one that
+   * only switches thinking on or off has that switch in it, above the rows,
+   * and one with a single level has the rows alone.
+   */
+  "chat.effort.menu": { entry: { mark?: ComponentType<{ chat: Chat }> }; props: { chat: Chat } };
+  /**
    * How a call of one tool is drawn in the conversation, in place of the
    * portal's card for it. `card` is that card.
    *

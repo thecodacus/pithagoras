@@ -453,12 +453,14 @@ overrides; `defaults` is what an unset field falls back to. An empty string in
 
 | | |
 | --- | --- |
-| `GET /api/x/pithagoras-subagent/settings` | `{ mode, maxParallel, maxParallelLimit, model, keep, inheritMode }` — the subagent extension's settings; there while the extension is on. `keep`: subagents' chats are kept as sub-chats and continued by their id. `inheritMode` (default `true`): a subagent's chat is made in its chat's mode, otherwise in Standard |
-| `PUT /api/x/pithagoras-subagent/settings` | `{ mode?: "interrupt" \| "background", maxParallel?: 1–16, model?: "auto" \| "provider/model", keep?: boolean, inheritMode?: boolean }` — each it names; reloads the open sessions where the mode, the limit or keeping changed, as they are in the tool's description (the model and `inheritMode` are read as a subagent starts), and answers the settings with `{ reloaded, waiting }`. `enabled: false` is refused: the extension is switched in Settings → Extensions (`PUT /api/extensions/enabled`) |
+| `GET /api/x/pithagoras-subagent/settings` | `{ mode, maxParallel, maxParallelLimit, model, keep, inheritMode, maxWorkflowAgents, maxWorkflowAgentsLimit }` — the subagent extension's settings; there while the extension is on. `keep`: subagents' chats are kept as sub-chats and continued by their id. `inheritMode` (default `true`): a subagent's chat is made in its chat's mode, otherwise in Standard. `maxWorkflowAgents` (default 20): how many agents one workflow run may start |
+| `PUT /api/x/pithagoras-subagent/settings` | `{ mode?: "interrupt" \| "background", maxParallel?: 1–16, model?: "auto" \| "provider/model", keep?: boolean, inheritMode?: boolean, maxWorkflowAgents?: 1–200 }` — each it names; reloads the open sessions where the mode, a limit or keeping changed, as they are in the tool's description (the model and `inheritMode` are read as a subagent starts), and answers the settings with `{ reloaded, waiting }`. `enabled: false` is refused: the extension is switched in Settings → Extensions (`PUT /api/extensions/enabled`) |
 | `GET`, `PUT /api/features/subagent` | Moved: a 307 (which no browser keeps) to `/api/x/pithagoras-subagent/settings`, the method and the body kept |
 | `GET /api/x/pithagoras-subagent/chats/:id/model` | `{ model, default }` — what this chat's subagents run on: its own choice, `null` for `default`, the extension's `model`. 404 for a chat there is not |
 | `PUT /api/x/pithagoras-subagent/chats/:id/model` | `{ model: null \| "auto" \| "provider/model" }`; answers as `GET`. Read as a subagent starts: nothing is reloaded |
 | `GET`, `PUT /api/sessions/:id/subagent-model` | Moved: a 307 to `/api/x/pithagoras-subagent/chats/:id/model`, the method and the body kept |
+| `GET /api/x/pithagoras-subagent/chats/:id/swarm` | `{ offered }` — whether the chat can have Swarm (the `workflow` tool): not a subagent's own chat, nor a heartbeat. Whether it is on is the chat's tool switch (`/api/sessions/:id/tools`). 404 for a chat there is not |
+| `POST /api/x/pithagoras-subagent/chats/:id/workflows/:run/stop` | Stops a workflow run of the chat's that is at work, as its card's **Stop** does. 404 when it is not running |
 
 ## Understory
 

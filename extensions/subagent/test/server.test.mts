@@ -20,16 +20,17 @@ const put = (url: string, body: unknown) => fetch(url, { method: "PUT", headers:
 const shown = async () => (await fetch(`${at}/settings`)).json();
 
 test("the settings start as the tool does without being told, are saved for their owner alone, and reload the chats", async () => {
-  assert.deepEqual(await shown(), { mode: "interrupt", maxParallel: 1, model: "auto", keep: false, inheritMode: true, maxParallelLimit: 16 });
-  const saved = await put(`${at}/settings`, { mode: "background", maxParallel: 3, model: "llama-swap/model-b", keep: true, inheritMode: false });
+  const limits = { maxParallelLimit: 16, maxWorkflowAgentsLimit: 200 };
+  assert.deepEqual(await shown(), { mode: "interrupt", maxParallel: 1, model: "auto", keep: false, inheritMode: true, maxWorkflowAgents: 20, workflowBackground: true, ...limits });
+  const saved = await put(`${at}/settings`, { mode: "background", maxParallel: 3, model: "llama-swap/model-b", keep: true, inheritMode: false, maxWorkflowAgents: 40, workflowBackground: false });
   assert.equal(saved.status, 200);
-  assert.deepEqual(await saved.json(), { mode: "background", maxParallel: 3, model: "llama-swap/model-b", keep: true, inheritMode: false, maxParallelLimit: 16, reloaded: 0, waiting: 0 });
-  assert.deepEqual(await shown(), { mode: "background", maxParallel: 3, model: "llama-swap/model-b", keep: true, inheritMode: false, maxParallelLimit: 16 });
+  assert.deepEqual(await saved.json(), { mode: "background", maxParallel: 3, model: "llama-swap/model-b", keep: true, inheritMode: false, maxWorkflowAgents: 40, workflowBackground: false, ...limits, reloaded: 0, waiting: 0 });
+  assert.deepEqual(await shown(), { mode: "background", maxParallel: 3, model: "llama-swap/model-b", keep: true, inheritMode: false, maxWorkflowAgents: 40, workflowBackground: false, ...limits });
   const file = path.join(portal.data, "settings.json");
-  assert.deepEqual(JSON.parse(readFileSync(file, "utf8")), { mode: "background", maxParallel: 3, model: "llama-swap/model-b", keep: true, inheritMode: false });
+  assert.deepEqual(JSON.parse(readFileSync(file, "utf8")), { mode: "background", maxParallel: 3, model: "llama-swap/model-b", keep: true, inheritMode: false, maxWorkflowAgents: 40, workflowBackground: false });
   assert.equal(statSync(file).mode & 0o777, 0o600);
   // One change at a time keeps the rest; a default is left out of the file.
-  await put(`${at}/settings`, { mode: "interrupt" });
+  await put(`${at}/settings`, { mode: "interrupt", maxWorkflowAgents: 20, workflowBackground: true });
   assert.deepEqual(JSON.parse(readFileSync(file, "utf8")), { maxParallel: 3, model: "llama-swap/model-b", keep: true, inheritMode: false });
   await put(`${at}/settings`, { maxParallel: 1, model: "auto", keep: false, inheritMode: true });
   assert.deepEqual(JSON.parse(readFileSync(file, "utf8")), {});
@@ -47,6 +48,9 @@ test("what is not a mode, a limit from 1 to 16, a model or a yes or no for keepi
     [{ model: 3 }, 'model must be "auto" or provider/model'],
     [{ keep: "yes" }, "keep must be true or false"],
     [{ inheritMode: "yes" }, "inheritMode must be true or false"],
+    [{ maxWorkflowAgents: 0 }, "maxWorkflowAgents must be a whole number from 1 to 200"],
+    [{ maxWorkflowAgents: 201 }, "maxWorkflowAgents must be a whole number from 1 to 200"],
+    [{ workflowBackground: "yes" }, "workflowBackground must be true or false"],
     // The switch is Settings → Extensions': off is not this address's to do.
     [{ enabled: false, mode: "background" }, "The subagent tool is switched off in Settings → Extensions (PUT /api/extensions/enabled)"],
   ] as const) {
@@ -101,6 +105,25 @@ test("a heartbeat's pi has no subagent tool either: its child chat would be refu
   portal.db.createSession({ id: "chat-routine", title: "t", workspace: process.env.WORKSPACE_ROOT!, executor: "host", kind: "routine" });
   assert.equal(portal.toolsIn("chat-beat").get("subagent"), undefined);
   assert.ok(portal.toolsIn("chat-routine").get("subagent"), "a routine's run keeps it: its guard decides");
+});
+
+test("the workflow tool is beside the subagent tool where it is, off until switched on, and Swarm is offered for those chats alone", async () => {
+  portal.db.createSession({ id: "chat-swarm", title: "t", workspace: process.env.WORKSPACE_ROOT!, executor: "host", kind: "task" });
+  portal.db.createSession({ id: "chat-swarm-child", title: "t", workspace: process.env.WORKSPACE_ROOT!, executor: "host", kind: "task", parent_id: "chat-swarm", listed: 0 });
+  portal.db.createSession({ id: "chat-swarm-beat", title: "t", workspace: process.env.WORKSPACE_ROOT!, executor: "host", kind: "heartbeat" });
+  const tool = portal.toolsIn("chat-swarm").get("workflow");
+  assert.equal(tool.offByDefault, true);
+  assert.deepEqual(tool.guard, { acts: ["delegate"] });
+  assert.equal(portal.toolsIn("chat-swarm-child").get("workflow"), undefined);
+  assert.equal(portal.toolsIn("chat-swarm-beat").get("workflow"), undefined);
+  const offered = async (id: string) => (await (await fetch(`${at}/chats/${id}/swarm`)).json()).offered;
+  assert.equal(await offered("chat-swarm"), true);
+  assert.equal(await offered("chat-swarm-child"), false);
+  assert.equal(await offered("chat-swarm-beat"), false);
+  assert.equal((await fetch(`${at}/chats/nobody/swarm`)).status, 404);
+  // Stop is for a run of the chat's at work.
+  const stop = await fetch(`${at}/chats/chat-swarm/workflows/wf-none/stop`, { method: "POST" });
+  assert.deepEqual([stop.status, (await stop.json()).error], [404, "That workflow is not running"]);
 });
 
 test("what a chat's subagents run on is kept for that chat at the extension's address, read as one starts, and the portal's old address sends there", async () => {
@@ -182,7 +205,7 @@ test("a mode the portal will not put a child in is worked in as Standard", async
   assert.deepEqual(asked.map((o) => o.mode), ["custom/gone", "standard"]);
 });
 
-test("the chats are loaded again where the mode, the limit or keeping changed, not for what is read as a subagent starts", async () => {
+test("the chats are loaded again where the mode, a limit or keeping changed, not for what is read as a subagent starts", async () => {
   let reloads = 0;
   portal.host.setChatBridge(bridge({ reload: async () => (reloads++, { reloaded: 2, waiting: 1 }) }) as any);
   const change = async (body: unknown) => (await put(`${at}/settings`, body)).json();
@@ -193,7 +216,11 @@ test("the chats are loaded again where the mode, the limit or keeping changed, n
   assert.deepEqual(await change({ keep: true }), { ...(await shown()), reloaded: 2, waiting: 1 });
   await change({ maxParallel: 2 });
   await change({ mode: "background" });
-  assert.equal(reloads, 3);
+  // The workflow tool says how many agents a run may start, and whether its call returns at once.
+  await change({ maxWorkflowAgents: 30 });
+  await change({ workflowBackground: false });
+  assert.equal(reloads, 5);
+  await change({ maxWorkflowAgents: 20, workflowBackground: true });
   await change({ mode: "interrupt", maxParallel: 1, keep: false, model: "auto", inheritMode: true });
 });
 
@@ -222,7 +249,7 @@ function bridge(over: Record<string, unknown> = {}) {
  */
 async function subagentAsks(chatId: string, refuse: (options: any) => void = () => {}): Promise<any[]> {
   const asked: any[] = [];
-  const pi = { registerTool: (tool: any) => (registered = tool), on: () => {}, events: { on: () => () => {}, emit: () => {} }, sendMessage: () => {} };
+  const pi = { registerTool: (tool: any) => tool.name === "subagent" && (registered = tool), on: () => {}, events: { on: () => () => {}, emit: () => {} }, sendMessage: () => {} };
   let registered: any;
   for (const { name, factory } of portal.host.hostExtensions(chatId)) if (name === "pithagoras-subagent") factory(pi);
   portal.host.setChatBridge(

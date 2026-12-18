@@ -4,8 +4,9 @@ import { Select, msg, portal, t, tp, tx } from "../portal";
 
 /**
  * The subagent extension's page in Settings: how a subagent runs against the agent, what it runs on unless its chat
- * says otherwise, how many run at once, whether their chats are kept, and whether they work in their chat's mode. It
- * is switched on and off in Settings → Extensions, like any extension.
+ * says otherwise, how many run at once, whether their chats are kept, whether they work in their chat's mode, and how
+ * many agents one workflow may start (Swarm, the `workflow` tool). It is switched on and off in Settings → Extensions,
+ * like any extension.
  */
 
 type Mode = "interrupt" | "background";
@@ -22,7 +23,14 @@ interface Shown {
   keep: boolean;
   /** Whether a subagent's chat is made in the mode of the chat it works for, rather than in Standard. */
   inheritMode: boolean;
+  /** How many agents one run of a workflow may start, and the most that may be set. */
+  maxWorkflowAgents: number;
+  maxWorkflowAgentsLimit: number;
+  /** Whether a workflow's call returns at once, its result arriving as a message, whatever the mode. */
+  workflowBackground: boolean;
 }
+
+type Change = Partial<Pick<Shown, "mode" | "maxParallel" | "model" | "keep" | "inheritMode" | "maxWorkflowAgents" | "workflowBackground">>;
 
 /** A model pi can use now, as the portal lists them (GET /api/models). */
 interface Model {
@@ -33,7 +41,7 @@ interface Model {
 
 const settingsUrl = () => portal.api.url("/settings");
 const readSettings = () => portal.api.json<Shown>(settingsUrl());
-const saveSettings = async (change: Partial<Pick<Shown, "mode" | "maxParallel" | "model" | "keep" | "inheritMode">>) => {
+const saveSettings = async (change: Change) => {
   const saved = await portal.api.json<Shown & { reloaded: number; waiting: number }>(settingsUrl(), { method: "PUT", body: JSON.stringify(change) });
   // Each chat's model menu says what its default is: asked again when next shown.
   if (change.model !== undefined) forgetChoices();
@@ -89,7 +97,7 @@ export function SubagentSettings() {
   if (!shown) return failed ? <ui.LoadFailed error={failed} onRetry={read} /> : <p className="text-sm text-fg-subtle">{t("Loading…")}</p>;
   const s = shown;
 
-  const change = async (patch: Partial<Pick<Shown, "mode" | "maxParallel" | "model" | "keep" | "inheritMode">>) => {
+  const change = async (patch: Change) => {
     setBusy(true);
     setNote(null);
     setError(null);
@@ -184,7 +192,7 @@ export function SubagentSettings() {
             </button>
           </div>
         </div>
-        <div data-setting={t("Keep subagent chats")} className="rounded-xl border border-line bg-raised/40 p-3">
+        <div data-setting={t("Keep subagent chats")}>
           <ui.SwitchRow
             title={t("Keep subagent chats")}
             detail={t("Each subagent's chat is listed under its chat as a sub-chat, and the agent can give it a further task by its id. Off, it is only opened from the agents panel, and is not given more. Either way it is deleted with its chat.")}
@@ -193,7 +201,7 @@ export function SubagentSettings() {
             onChange={(keep) => void change({ keep })}
           />
         </div>
-        <div data-setting={t("Subagents work in the chat's mode")} className="rounded-xl border border-line bg-raised/40 p-3">
+        <div data-setting={t("Subagents work in the chat's mode")}>
           <ui.SwitchRow
             title={t("Subagents work in the chat's mode")}
             detail={t("A subagent's chat is made in the mode of the chat it works for — code mode, a mode you made, an extension's — with that mode's tools and instructions. Off, it works in Standard mode, without the code tool and the instructions, but never with a tool the mode switched off. One kept keeps the mode it was made in.")}
@@ -202,10 +210,55 @@ export function SubagentSettings() {
             onChange={(inheritMode) => void change({ inheritMode })}
           />
         </div>
+        <div data-setting={t("Most agents in one workflow")} className="flex items-start gap-3 rounded-xl border border-line bg-raised/40 p-3">
+          <div className="min-w-0 flex-1 text-sm text-fg">
+            {t("Most agents in one workflow")}
+            <span className="mt-0.5 block text-xs text-fg-faint">
+              {tx("With Swarm on in a chat (its effort menu), the agent can run a {tool}: a short script that hands parts of a task to many agents and brings their results back as one. A run starts at most this many; how many work at once is Subagents at once.", { tool: <code>workflow</code> })}
+            </span>
+          </div>
+          <AgentsField value={s.maxWorkflowAgents} limit={s.maxWorkflowAgentsLimit} disabled={busy} onChange={(maxWorkflowAgents) => void change({ maxWorkflowAgents })} />
+        </div>
+        <div data-setting={t("Workflows in the background")}>
+          <ui.SwitchRow
+            title={t("Workflows in the background")}
+            detail={t("A workflow's call returns at once, whatever the mode above: the chat stays free while its agents work, you can go on talking to the agent, and the result arrives as a message. Stop it from its card or the Swarm panel. Off, the agent waits for the workflow's result, and the chat's Stop stops it. In the background the agent and the workflow's agents can run at once: on local hosting that is several model calls at the same time.")}
+            on={s.workflowBackground}
+            disabled={busy}
+            onChange={(workflowBackground) => void change({ workflowBackground })}
+          />
+        </div>
         {busy && <p className="text-xs text-fg-subtle">{t("Applying…")}</p>}
         {note && !busy && <p role="status" className="text-xs text-fg-muted">{note()}</p>}
       </div>
     </div>
+  );
+}
+
+/** A whole number from 1 to `limit`, taken when the field is left or Enter is pressed; anything else goes back. */
+function AgentsField({ value, limit, disabled, onChange }: { value: number; limit: number; disabled: boolean; onChange: (value: number) => void }) {
+  const [text, setText] = useState(String(value));
+  useEffect(() => setText(String(value)), [value]);
+  const take = () => {
+    const n = Number(text);
+    if (Number.isInteger(n) && n >= 1 && n <= limit && n !== value) onChange(n);
+    else setText(String(value));
+  };
+  return (
+    <input
+      type="number"
+      inputMode="numeric"
+      min={1}
+      max={limit}
+      step={1}
+      value={text}
+      disabled={disabled}
+      aria-label={t("Most agents in one workflow")}
+      onChange={(e) => setText(e.target.value)}
+      onBlur={take}
+      onKeyDown={(e) => e.key === "Enter" && take()}
+      className="w-20 shrink-0 rounded-lg border border-line bg-canvas px-2 py-1 text-right text-sm tabular-nums text-fg outline-none focus:border-accent"
+    />
   );
 }
 
