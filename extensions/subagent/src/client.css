@@ -43,3 +43,63 @@
 .sub-send:active { transform: scale(.94); }
 .sub-send:disabled { background: rgb(var(--fg) / .075); color: rgb(var(--fg-faint)); border-color: transparent; cursor: default; }
 .sub-send svg { width: 17px; height: 17px; }
+
+/*
+ * Swarm, at the top of a chat's effort menu (Swarm.tsx): a switch whose track is a field of dots. On, the light runs
+ * along the field behind the knob, column by column, and each dot then twinkles at its own pace (--delay, --pace),
+ * settling as bright as it is (--lit): a swarm, not a grid in step. Without motion it is lit and still.
+ */
+.swarm-row { position: relative; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 10px; }
+.swarm-label { display: flex; align-items: center; gap: 6px; font-size: 14px; color: rgb(var(--fg-muted)); }
+.swarm-help { display: grid; place-items: center; width: 16px; height: 16px; border-radius: 50%; font-size: 10.5px; font-weight: 600; line-height: 1; color: rgb(var(--fg-subtle)); border: 1px solid rgb(var(--line)); transition: color .15s, border-color .15s; }
+.swarm-help:hover, .swarm-help:focus-visible, .swarm-help[aria-expanded="true"] { color: rgb(var(--fg)); border-color: rgb(var(--fg-faint)); outline: none; }
+/* Under the row, over the effort level: the menu's opening clips what reaches far outside it. */
+.swarm-tip { position: absolute; left: -4px; right: -4px; top: calc(100% + 6px); z-index: 30; padding: 8px 10px; border-radius: 10px; border: 1px solid rgb(var(--line)); background: rgb(var(--surface)); box-shadow: 0 10px 28px rgb(0 0 0 / .28); font-size: 11.5px; line-height: 1.5; color: rgb(var(--fg-muted)); opacity: 0; visibility: hidden; transform: translateY(-4px); transition: opacity .15s, transform .15s, visibility .15s; pointer-events: none; }
+.swarm-help:hover + .swarm-tip, .swarm-help:focus-visible + .swarm-tip, .swarm-tip.is-open { opacity: 1; visibility: visible; transform: none; }
+
+.swarm-toggle { position: relative; display: flex; align-items: center; justify-content: center; width: 136px; height: 26px; flex-shrink: 0; border-radius: 999px; border: 1px solid rgb(var(--line)); background: rgb(var(--canvas)); transition: border-color .35s, background .35s, box-shadow .35s; }
+.swarm-toggle:hover { border-color: rgb(var(--fg-faint)); }
+.swarm-toggle:focus-visible { outline: 2px solid rgb(var(--accent) / .6); outline-offset: 2px; }
+.swarm-toggle:disabled { opacity: .6; }
+.swarm-field { display: grid; grid-template-columns: repeat(16, 3px); grid-auto-rows: 3px; gap: 3px; }
+.swarm-field i, .swarm-glyph i { display: block; width: 3px; height: 3px; border-radius: 50%; background: rgb(var(--fg-faint) / .45); transition: background .25s, box-shadow .25s, opacity .25s; }
+.swarm-knob { position: absolute; top: 2px; left: 2px; width: 20px; height: 20px; border-radius: 50%; background: rgb(var(--raised)); border: 1px solid rgb(var(--line)); box-shadow: 0 1px 3px rgb(0 0 0 / .3); transition: left .4s cubic-bezier(.2, .8, .2, 1), background .35s, border-color .35s, box-shadow .35s; }
+.swarm-toggle[aria-checked="true"] { border-color: rgb(var(--accent) / .55); background: rgb(var(--accent) / .08); box-shadow: 0 0 14px rgb(var(--accent) / .18), inset 0 0 10px rgb(var(--accent) / .08); }
+.swarm-toggle[aria-checked="true"] .swarm-knob { left: calc(100% - 22px); background: rgb(var(--accent)); border-color: rgb(var(--accent)); box-shadow: 0 0 10px rgb(var(--accent) / .7); }
+.swarm-toggle[aria-checked="true"] .swarm-field i { background: rgb(var(--accent)); box-shadow: 0 0 4px rgb(var(--accent) / .9); opacity: var(--lit); transition-delay: calc(var(--col) * 22ms); animation: swarm-twinkle var(--pace) ease-in-out var(--delay) infinite; }
+@keyframes swarm-twinkle { 0%, 100% { opacity: var(--lit); } 50% { opacity: .18; } }
+.swarm-error { flex-basis: 100%; font-size: 11.5px; color: rgb(var(--danger)); }
+
+/* Its mark after the effort pill while it is on, and the small field a workflow's card wears. */
+.swarm-mark { display: inline-flex; align-items: center; gap: 5px; padding: 0 6px 0 2px; font-size: 12px; color: rgb(var(--accent)); white-space: nowrap; }
+.swarm-glyph { display: inline-grid; grid-template-columns: repeat(3, 3px); grid-auto-rows: 3px; gap: 2px; }
+.swarm-glyph.is-lit i { background: rgb(var(--accent)); box-shadow: 0 0 3px rgb(var(--accent) / .9); opacity: var(--lit); animation: swarm-twinkle var(--pace) ease-in-out var(--delay) infinite; }
+.swarm-glyph:not(.is-lit) i { background: rgb(var(--accent) / .75); }
+@media (prefers-reduced-motion: reduce) {
+  .swarm-toggle[aria-checked="true"] .swarm-field i, .swarm-glyph.is-lit i { animation: none; transition-delay: 0s; }
+  .swarm-knob { transition: none; }
+}
+
+/* A workflow's run in the conversation (WorkflowCard.tsx): its head, its agents by phase, its last log lines, and the portal's card under them. */
+.wf-card { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border-radius: 14px; border: 1px solid rgb(var(--line)); background: rgb(var(--raised) / .35); }
+.wf-card.is-running { border-color: rgb(var(--accent) / .35); }
+.wf-head { display: flex; align-items: center; gap: 10px; }
+.wf-icon { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 9px; background: rgb(var(--accent) / .1); flex-shrink: 0; }
+.wf-title { font-size: 13px; font-weight: 600; color: rgb(var(--fg)); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wf-detail { font-size: 11.5px; color: rgb(var(--fg-subtle)); }
+.wf-groups { display: flex; flex-direction: column; gap: 6px; max-height: 16rem; overflow-y: auto; }
+.wf-phase { margin: 2px 0 2px 6px; font-size: 10.5px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: rgb(var(--fg-faint)); }
+.wf-agent { display: flex; width: 100%; align-items: center; gap: 8px; padding: 3px 6px; border-radius: 7px; font-size: 12px; text-align: left; color: rgb(var(--fg-muted)); }
+button.wf-agent { transition: background .15s, color .15s; }
+button.wf-agent:hover { background: rgb(var(--fg) / .05); color: rgb(var(--fg)); }
+.wf-agent-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wf-agent-state { flex-shrink: 0; font-size: 11px; color: rgb(var(--fg-faint)); }
+.wf-agent .wf-ring { width: 11px; height: 11px; flex-shrink: 0; }
+.wf-dot { flex-shrink: 0; width: 7px; height: 7px; margin: 0 2px; border-radius: 50%; background: rgb(var(--fg-faint) / .6); }
+.wf-agent.is-done .wf-dot { background: rgb(var(--ok)); }
+.wf-agent.is-reused .wf-dot { background: rgb(var(--ok) / .45); }
+.wf-agent.is-error .wf-dot { background: rgb(var(--danger)); }
+.wf-agent.is-error .wf-agent-state { color: rgb(var(--danger)); }
+.wf-log { padding: 6px 8px; border-radius: 8px; background: rgb(var(--canvas) / .6); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; color: rgb(var(--fg-subtle)); }
+.wf-log div { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wf-error { font-size: 12px; color: rgb(var(--danger)); }

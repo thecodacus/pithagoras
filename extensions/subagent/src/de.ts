@@ -69,4 +69,25 @@ export const de: Record<string, string | Plural> = {
   "What a subagent runs on unless its chat says otherwise (in the chat's model menu). The chat's own is the one already loaded, so no second model is started.":
     "Worauf ein Subagent läuft, sofern sein Chat nichts anderes sagt (im Modellmenü des Chats). Das Modell des Chats ist schon geladen, also wird kein zweites gestartet.",
   "Working": "Arbeitet",
+  // Swarm and a workflow's card (Swarm.tsx, WorkflowCard.tsx), and its setting.
+  "Swarm": "Schwarm",
+  "swarm": "Schwarm",
+  "What Swarm does": "Was Schwarm macht",
+  "Lets the agent split a big task across many agents. It writes a short script as the plan; the agents work through it in this chat's folder, and their results come back as one answer. Watch or stop each in the Subagents panel. Works at any effort level.":
+    "Lässt den Agenten eine große Aufgabe auf viele Agenten verteilen. Er schreibt ein kurzes Skript als Plan; die Agenten arbeiten es im Ordner dieses Chats ab, und ihre Ergebnisse kommen als eine Antwort zurück. Jeden im Subagents-Panel beobachten oder stoppen. Geht mit jedem Aufwand.",
+  "Swarm is on: the agent can hand a task to many agents": "Schwarm ist an: Der Agent kann eine Aufgabe an viele Agenten geben",
+  "Running": "Läuft",
+  "Cut off by a restart": "Durch einen Neustart abgebrochen",
+  "waiting": "wartet",
+  "working": "arbeitet",
+  "done": "fertig",
+  "failed": "fehlgeschlagen",
+  "stopped": "gestoppt",
+  "reused": "wiederverwendet",
+  "{n} agents": { one: "{n} Agent", other: "{n} Agenten" },
+  "{n} working": { one: "{n} arbeitet", other: "{n} arbeiten" },
+  "Watch it in the Subagents panel": "Im Subagents-Panel zusehen",
+  "Most agents in one workflow": "Höchstens so viele Agenten pro Workflow",
+  "With Swarm on in a chat (its effort menu), the agent can run a {tool}: a short script that hands parts of a task to many agents and brings their results back as one. A run starts at most this many; how many work at once is Subagents at once.":
+    "Mit Schwarm an in einem Chat (in seinem Aufwand-Menü) kann der Agent einen {tool} ausführen: ein kurzes Skript, das Teile einer Aufgabe an viele Agenten gibt und ihre Ergebnisse als eine zurückbringt. Ein Lauf startet höchstens so viele; wie viele gleichzeitig arbeiten, sagt Subagents gleichzeitig.",
 };

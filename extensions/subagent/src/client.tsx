@@ -8,18 +8,25 @@ import { msg, portal, setPortal, t } from "./portal";
 import { useAsking } from "./asking";
 import { agentsOf, type Subagent } from "./subagents";
 import { de } from "./de";
+import { hearRuns } from "./runs";
+import { FetchSwarm, SwarmMark, SwarmRow } from "./Swarm";
+import { describeCall, WorkflowCard } from "./WorkflowCard";
 import "./client.css";
 
 /**
  * The subagent extension's browser half. Beside a chat: the panel of its subagents, with its button in the chat's
  * header while it has any; a chip in the running tray for each one at work; Watch on the call that started one; and
  * the row in the chat's model menu that says what its subagents run on. Every subagent of the protocol is drawn, this
- * extension's and any other's. In Settings, its page, where how a subagent runs against the agent, the model it runs
- * on and how many run at once are set (web/SubagentSettings.tsx). Its texts in German are in de.ts.
+ * extension's and any other's. Swarm at the top of the chat's effort menu, with its mark after the effort pill
+ * (Swarm.tsx), and the card of a workflow's run (WorkflowCard.tsx). In Settings, its page, where how a subagent runs
+ * against the agent, the model it runs on, how many run at once and how many a workflow may start are set
+ * (web/SubagentSettings.tsx). Its texts in German are in de.ts.
  */
 export default function subagent(given: Portal) {
   setPortal(given);
   portal.locale.add("de", de);
+  // Before anything is drawn: what the server half said of runs before the module was called is handed over now.
+  hearRuns();
 
   // The panel goes by "agents" for anything in the page to open it by (`portal.panels.open("agents", { id })`).
   portal.slots.register("chat.panel", {
@@ -41,8 +48,15 @@ export default function subagent(given: Portal) {
 
   portal.slots.register("chat.tray", { id: "running", component: Running });
 
-  // Beside the card's head, so it is there without opening the card: on any call that started a subagent.
-  portal.slots.register("chat.tool.action", { id: "watch", head: true, component: Watch });
+  // Beside the card's head, so it is there without opening the card: on any call that started a subagent. Not on a
+  // workflow's, whose card lists each of its agents to open.
+  portal.slots.register("chat.tool.action", { id: "watch", head: true, tool: /^(?!workflow$)/, component: Watch });
+
+  // A workflow's run, for the person to follow: drawn on its own, not folded with the agent's other steps.
+  portal.slots.register("chat.tool", { id: "workflow", tool: "workflow", shows: true, describe: describeCall, component: WorkflowCard });
+  // Swarm: the chat's switch for the workflow tool, beside how hard the agent works and apart from it.
+  portal.slots.register("chat.effort.menu", { id: "swarm", component: SwarmRow, mark: SwarmMark });
+  portal.slots.register("chat.background", { id: "swarm", component: FetchSwarm });
 
   portal.slots.register("chat.model.menu", { id: "model", component: ModelRow });
   // What the chat's subagents run on, fetched with the chat: the model menu opens with it already there.
@@ -61,6 +75,7 @@ export default function subagent(given: Portal) {
       { title: msg("Subagent model"), section: msg("Subagent model"), words: "subagent model llm teilagenten modell" },
       { title: msg("Keep subagent chats"), section: msg("Keep subagent chats"), words: "subagent keep chats sub-chats continue persistent teilagenten behalten unterchats fortsetzen" },
       { title: msg("Subagents work in the chat's mode"), section: msg("Subagents work in the chat's mode"), words: "subagent mode code custom standard inherit teilagenten modus erben" },
+      { title: msg("Most agents in one workflow"), section: msg("Most agents in one workflow"), words: "swarm workflow agents limit script schwarm teilagenten grenze" },
     ],
     component: () => (
       <Suspense fallback={<p className="text-sm text-fg-subtle">{t("Loading…")}</p>}>
