@@ -7,7 +7,7 @@ import { fetchSwarm, setSwarm, useSwarm } from "./swarm-state";
 
 /**
  * Swarm, at the bottom of a chat's effort menu (`chat.effort.menu`): the switch that gives the chat's agent the `workflow`
- * tool, apart from how hard it thinks. Its track is a field of dots that light up and twinkle while it is on, a swarm
+ * tool, apart from how hard it thinks. Its track is a field of blocks that light up and twinkle while it is on, a swarm
  * of agents ready to work; "?" says what it does. While it is on, its mark sits after the effort pill.
  */
 
@@ -50,11 +50,10 @@ export function SwarmGlyph({ lit = true }: { lit?: boolean }) {
 }
 
 /**
- * How a run's grid is laid out for this many agents: in a card, at most five rows, the dots smaller as there are more,
+ * How a run's grid is laid out for this many agents: in a card, at most five rows, the blocks smaller as there are more,
  * so it stays one line high; in the panel, about half again as wide as it is tall.
  */
-function layoutOf(n: number, big: boolean): { rows: number; dot: number; gap: number } {
-  if (big) return { rows: Math.max(1, Math.round(Math.sqrt(n / 1.6))), dot: n > 100 ? 7 : 9, gap: n > 100 ? 4 : 5 };
+function layoutOf(n: number): { rows: number; dot: number; gap: number } {
   if (n <= 4) return { rows: 1, dot: 6, gap: 3 };
   if (n <= 12) return { rows: 2, dot: 6, gap: 3 };
   if (n <= 36) return { rows: 3, dot: 6, gap: 3 };
@@ -63,11 +62,13 @@ function layoutOf(n: number, big: boolean): { rows: number; dot: number; gap: nu
 }
 
 /**
- * A run's agents as a swarm: a dot for each the script has asked for (those waiting for a slot too), lit by how it
- * stands, the ones at work glowing. Before the script has asked for any, three dots wait (and breathe while it runs).
+ * A run's agents as a swarm: a square block for each the script has asked for (those waiting for a slot too), lit by
+ * how it stands, the ones at work glowing. Before the script has asked for any, three wait (and breathe while it runs).
+ * On a card a small block, filled a column at a time; `big`, in the Swarm panel, rows across the panel's width, filled
+ * a row at a time, every block as far from the next as from the one under it.
  */
 export function SwarmGrid({ agents, running, big = false }: { agents: readonly AgentView[]; running: boolean; big?: boolean }) {
-  const { rows, dot, gap } = layoutOf(agents.length, big);
+  const { rows, dot, gap } = big ? { rows: 1, dot: agents.length > 100 ? 7 : 9, gap: agents.length > 100 ? 4 : 5 } : layoutOf(agents.length);
   const style = { "--rows": agents.length ? rows : 1, "--dot": `${dot}px`, "--gap": `${gap}px` } as CSSProperties;
   return (
     <span className={`swarm-grid${big ? " is-big" : ""}${running ? " is-running" : ""}`} style={style} aria-hidden>

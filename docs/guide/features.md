@@ -261,16 +261,23 @@ run may start. How many work at once is **Subagents at once**, shared with the
 for the result, in the background it returns at once and the result arrives as
 a message.
 
-The call's card in the conversation shows the run as it goes: its agents by
-phase, each one's state and time, the last lines of `log()`, and **Stop**. A
-click on an agent opens it in the Subagents panel, where it can be watched, told
-something or stopped on its own (the script then gets `null` for it). The
-chat's own Stop stops the run too. Each run is kept in the extension's data
-folder (`extension-data/pithagoras-subagent/workflows/`, the last 20 of each
-chat), so a run cut off by a restart says so, and the agent can run it again
-with `resume` and the run's id: every call that asks the same as before (the
-same prompt, schema and model) gets its earlier answer at once, and only the
-rest run.
+The call's card in the conversation is one line: a grid with a square block for
+each agent the script has asked for (those at work glow, those done stay lit, a
+failed one is red and a stopped one an outline), the run's name, how far it is
+("4 of 9 done · 3 working"), its time, and **Stop** while it runs. A click on it
+opens the run in the **Swarm** panel beside the chat (its button in the chat's
+head shows once the chat has had a run): how it stands and the latest `log()`
+line, the grid across the panel's width with what it counts, the agents by phase
+with each one's time, and folded until opened, what came back, the whole log,
+and the script with its args. The chat's other runs are a step away (‹ 2 of 3
+›). A click on an agent opens it in the Subagents panel, where it can be
+watched, told something or stopped on its own (the script then gets `null` for
+it). The chat's own Stop stops the run too. Each run is kept in the extension's
+data folder (`extension-data/pithagoras-subagent/workflows/`, the last 20 of
+each chat), so a run cut off by a restart says so, and the agent can run it
+again with `resume` and the run's id: every call that asks the same as before
+(the same prompt, schema and model) gets its earlier answer at once, and only
+the rest run.
 
 ## Image generation
 

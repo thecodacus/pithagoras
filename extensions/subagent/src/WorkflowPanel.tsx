@@ -1,16 +1,16 @@
-import { useLayoutEffect, useState, type KeyboardEvent } from "react";
+import { useLayoutEffect, useState, type ReactNode } from "react";
 import type { Chat, ChatFeed, PanelHandle, PanelProps } from "@pithagoras/extension-api";
 import type { AgentView, RunView } from "./journal";
-import { StopIcon, SwarmIcon } from "./icons";
+import { ChevronIcon, StopIcon } from "./icons";
 import { msg, portal, t, tp } from "./portal";
 import { useRuns } from "./runs";
 import { SwarmGrid } from "./Swarm";
 
 /**
  * The Swarm panel beside a chat (`chat.panel`, by the name "workflow"): a workflow's run in full, opened from its card
- * in the conversation. A tab for each run of the chat's where it has more than one. Its head says how it stands, with
- * Stop while it runs; under it the run's grid and what its dots count, its agents by phase (each opened in the
- * Subagents panel), every line the script logged, what came back, and the script and args it was given.
+ * in the conversation, the chat's other runs a step away (‹ 2/3 ›). Its head says how the run stands, the latest line
+ * its script logged while it runs, and Stop. Under it the run's grid and what its dots count, its agents by phase (each
+ * opened in the Subagents panel), and, folded, what came back, the whole log, and the script with its args.
  */
 
 export const STATUS: Record<RunView["status"], string> = {
@@ -21,23 +21,14 @@ export const STATUS: Record<RunView["status"], string> = {
   interrupted: msg("Cut off by a restart"),
 };
 
-const AGENT_STATUS: Record<AgentView["status"], string> = {
-  queued: msg("waiting"),
-  running: msg("working"),
-  done: msg("done"),
-  error: msg("failed"),
-  stopped: msg("stopped"),
-  reused: msg("reused"),
-};
-
 /** What the grid's dots count, in the order they are said: those at work first. */
-const COUNTED: [AgentView["status"], () => (n: number) => string][] = [
-  ["running", () => (n) => tp(n, "{n} working", "{n} working")],
-  ["done", () => (n) => tp(n, "{n} done", "{n} done")],
-  ["reused", () => (n) => tp(n, "{n} reused", "{n} reused")],
-  ["queued", () => (n) => tp(n, "{n} waiting", "{n} waiting")],
-  ["error", () => (n) => tp(n, "{n} failed", "{n} failed")],
-  ["stopped", () => (n) => tp(n, "{n} stopped", "{n} stopped")],
+const COUNTED: [AgentView["status"], (n: number) => string][] = [
+  ["running", (n) => tp(n, "{n} working", "{n} working")],
+  ["done", (n) => tp(n, "{n} done", "{n} done")],
+  ["reused", (n) => tp(n, "{n} reused", "{n} reused")],
+  ["queued", (n) => tp(n, "{n} waiting", "{n} waiting")],
+  ["error", (n) => tp(n, "{n} failed", "{n} failed")],
+  ["stopped", (n) => tp(n, "{n} stopped", "{n} stopped")],
 ];
 
 export const stopRun = (chatId: string, runId: string) =>
@@ -58,14 +49,26 @@ const fenced = (text: string, lang = "") => {
   return `${fence}${lang}\n${text}\n${fence}`;
 };
 
+/**
+ * What the script returned, out of what the call gave (workflow.ts's `resultText`), as Markdown: JSON as a block of
+ * code, and text as it is, to wrap and read.
+ */
+function returned(output: string): string {
+  const at = output.indexOf("\nResult:\n");
+  const value = at >= 0 ? output.slice(at + "\nResult:\n".length) : output;
+  try {
+    JSON.parse(value);
+    return fenced(value, "json");
+  } catch {
+    return value;
+  }
+}
+
 /** Which run the panel shows: kept while it is open (`panel.state`), and set by what it is opened with. */
 const selectedOf = (panel: PanelHandle): string | null => {
   const id = (panel.state as { selected?: unknown } | undefined)?.selected;
   return typeof id === "string" ? id : null;
 };
-
-/** A run's tab: the run in the Subagents panel's terms, whose dots the tabs share. */
-const tabStatus = (status: RunView["status"]) => (status === "interrupted" ? "stopped" : status);
 
 export function WorkflowPanel({ chat, panel }: PanelProps) {
   portal.locale.use();
@@ -84,19 +87,29 @@ export function WorkflowPanel({ chat, panel }: PanelProps) {
       </div>
     );
   }
+  const index = runs.indexOf(run);
+  const go = (to: number) => panel.setState({ selected: runs[to]!.id });
   return (
     <div className="sub-panel">
-      {runs.length > 1 && (
-        <div className="sub-tabs" role="tablist" aria-label={t("Workflows")} onKeyDown={(e: KeyboardEvent<HTMLElement>) => portal.ui.tabKeys(e)}>
-          {runs.map((r) => (
-            <button key={r.id} type="button" role="tab" aria-selected={r.id === run.id} tabIndex={r.id === run.id ? 0 : -1} onClick={() => panel.setState({ selected: r.id })} className={`sub-tab is-${tabStatus(r.status)}`}>
-              {r.status === "running" ? <portal.ui.Ring /> : <i className="sub-dot" aria-hidden />}
-              {r.name}
-            </button>
-          ))}
-        </div>
-      )}
-      <RunDetails key={run.id} chat={chat} run={run} panel={panel} />
+      <RunDetails
+        key={run.id}
+        chat={chat}
+        run={run}
+        panel={panel}
+        nav={
+          runs.length > 1 && (
+            <div className="wf-nav" aria-label={t("Workflows")}>
+              <button type="button" aria-label={t("The run before")} disabled={index === 0} onClick={() => go(index - 1)}>
+                <ChevronIcon left />
+              </button>
+              <span>{t("{at} of {n}", { at: index + 1, n: runs.length })}</span>
+              <button type="button" aria-label={t("The run after")} disabled={index === runs.length - 1} onClick={() => go(index + 1)}>
+                <ChevronIcon />
+              </button>
+            </div>
+          )
+        }
+      />
     </div>
   );
 }
@@ -107,7 +120,20 @@ type Called = { script?: string; args?: string; output?: string; status: string 
 const sameCall = (a: Called | undefined, b: Called | undefined) =>
   a === b || (!!a && !!b && a.script === b.script && a.args === b.args && a.output === b.output && a.status === b.status);
 
-function RunDetails({ chat, run, panel }: { chat: Chat; run: RunView; panel: PanelHandle }) {
+/** A part of the run that is there to check, not to read each time: folded, its name and how much there is. */
+function Fold({ title, size, children }: { title: string; size?: string; children: ReactNode }) {
+  return (
+    <details className="wf-fold">
+      <summary>
+        {title}
+        {size && <span>{size}</span>}
+      </summary>
+      <div className="wf-fold-body">{children}</div>
+    </details>
+  );
+}
+
+function RunDetails({ chat, run, panel, nav }: { chat: Chat; run: RunView; panel: PanelHandle; nav: ReactNode }) {
   portal.locale.use();
   const running = run.status === "running";
   const now = portal.ui.useNow(running);
@@ -126,116 +152,117 @@ function RunDetails({ chat, run, panel }: { chat: Chat; run: RunView; panel: Pan
     },
     sameCall,
   );
-  const counts = COUNTED.map(([status, say]) => [run.agents.filter((a) => a.status === status).length, say()] as const).filter(([n]) => n > 0);
+  const counts = COUNTED.map(([status, say]) => ({ status, n: run.agents.filter((a) => a.status === status).length, say })).filter((c) => c.n > 0);
+  const latest = running ? run.log[run.log.length - 1] : undefined;
   return (
-    <>
-      <div className="sub-head">
-        <span className="sub-head-icon">{running ? <portal.ui.Ring /> : <SwarmIcon />}</span>
+    <div className="sub-body wf-body">
+      <div className="wf-top">
         <div className="min-w-0 flex-1">
-          <div className="sub-head-title">{run.name}</div>
-          <div className="sub-head-detail">
+          <div className="wf-name">{run.name}</div>
+          <div className="wf-state">
             {running ? <portal.ui.Shimmer>{t(STATUS.running)}</portal.ui.Shimmer> : t(STATUS[run.status])}
-            {` · ${tp(run.agents.length, "{n} agent", "{n} agents")} · ${portal.format.elapsed(secondsOf(run.since, running ? undefined : run.until, now))}`}
+            {` · ${portal.format.elapsed(secondsOf(run.since, running ? undefined : run.until, now))}`}
           </div>
         </div>
         {running && (
-          <button type="button" className="sub-stop" onClick={() => void stopRun(chat.id, run.id).catch((e: Error) => setError(e.message))}>
-            <StopIcon /> {t("Stop")}
+          <button type="button" className="wf-stop" aria-label={t("Stop")} title={t("Stop")} onClick={() => void stopRun(chat.id, run.id).catch((e: Error) => setError(e.message))}>
+            <StopIcon />
           </button>
         )}
+        {nav}
       </div>
-      {error && <p className="sub-error">{error}</p>}
-      <div className="sub-body wf-body">
-        <div className="wf-hero">
-          <SwarmGrid agents={run.agents} running={running} big />
-          <div className="wf-counts">{counts.length ? counts.map(([n, say]) => <span key={say(n)}>{say(n)}</span>) : <span>{running ? t("No agent asked for yet") : t("No agents")}</span>}</div>
+      {latest && <p className="wf-latest">{latest}</p>}
+      {(error || run.error) && <p className="wf-error">{error ?? run.error}</p>}
+
+      <div className="wf-swarm">
+        <SwarmGrid agents={run.agents} running={running} big />
+        <div className="wf-counts">
+          {counts.length ? (
+            counts.map(({ status, n, say }) => (
+              <span key={status}>
+                <i className={`is-${status}`} aria-hidden />
+                {say(n)}
+              </span>
+            ))
+          ) : (
+            <span>{running ? t("No agent asked for yet") : t("No agents")}</span>
+          )}
         </div>
-        {run.error && <p className="wf-error">{run.error}</p>}
+      </div>
 
-        {run.agents.length > 0 && (
-          <section className="wf-section">
-            <h3>{t("Agents")}</h3>
-            {grouped(run).map((group) => (
-              <div key={group.phase ?? ""} className="wf-group">
-                {group.phase && <div className="wf-phase">{group.phase}</div>}
-                {group.agents.map((agent) => (
-                  <AgentRow key={agent.n} agent={agent} now={now} open={agent.id ? () => panel.open("agents", { id: agent.id }) : undefined} />
-                ))}
+      {run.agents.length > 0 && (
+        <div className="wf-agents">
+          {grouped(run).map((group) => (
+            <div key={group.phase ?? ""} className="wf-group">
+              {group.phase && (
+                <div className="wf-phase">
+                  {group.phase}
+                  <span>{group.agents.length}</span>
+                </div>
+              )}
+              {group.agents.map((agent) => (
+                <AgentRow key={agent.n} agent={agent} now={now} open={agent.id ? () => panel.open("agents", { id: agent.id }) : undefined} />
+              ))}
+            </div>
+          ))}
+        </div>
+      )}
+
+      <div className="wf-folds">
+        {!running && (
+          <Fold title={t("Result")}>
+            {run.background ? (
+              <p className="wf-note">{t("It ran in the background: what it gave came to the chat as a message.")}</p>
+            ) : called?.output ? (
+              <div className="wf-result">
+                <portal.ui.Markdown>{returned(called.output)}</portal.ui.Markdown>
               </div>
-            ))}
-          </section>
+            ) : (
+              <p className="wf-note">{t("This page does not have what the call gave.")}</p>
+            )}
+          </Fold>
         )}
-
         {run.log.length > 0 && (
-          <section className="wf-section">
-            <h3>{t("Log")}</h3>
+          <Fold title={t("Log")} size={tp(run.log.length, "{n} line", "{n} lines")}>
             <div className="wf-log">
               {run.log.map((line, i) => (
                 <div key={i}>{line}</div>
               ))}
             </div>
-          </section>
+          </Fold>
         )}
-
-        {!running && (
-          <section className="wf-section">
-            <h3>{t("What came back")}</h3>
-            {run.background ? (
-              <p className="wf-note">{t("It ran in the background: what it gave came to the chat as a message.")}</p>
-            ) : called?.output ? (
-              <div className="wf-text">
-                <portal.ui.Markdown>{fenced(called.output)}</portal.ui.Markdown>
-              </div>
-            ) : (
-              <p className="wf-note">{t("This page does not have what the call gave.")}</p>
-            )}
-          </section>
-        )}
-
-        {/* Folded: what the agent wrote is there to check, not to read through each time. */}
-        {called?.script ? (
-          <details className="wf-section wf-fold">
-            <summary>
-              {t("Script")} <span>{tp(called.script.split("\n").length, "{n} line", "{n} lines")}</span>
-            </summary>
-            <div className="wf-text">
-              <portal.ui.Markdown>{fenced(called.script, "js")}</portal.ui.Markdown>
-            </div>
-          </details>
-        ) : (
-          <section className="wf-section">
-            <h3>{t("Script")}</h3>
+        <Fold title={t("Script")} size={called?.script ? tp(called.script.split("\n").length, "{n} line", "{n} lines") : undefined}>
+          {called?.script ? (
+            <portal.ui.Markdown>{fenced(called.script, "js")}</portal.ui.Markdown>
+          ) : (
             <p className="wf-note">{run.resumedFrom ? t("The script of run {run}, run again.", { run: run.resumedFrom }) : t("This page does not have the call's script.")}</p>
-          </section>
-        )}
-        {called?.args && (
-          <details className="wf-section wf-fold">
-            <summary>{t("Args")}</summary>
-            <div className="wf-text">
+          )}
+          {called?.args && (
+            <>
+              <div className="wf-args">{t("Args")}</div>
               <portal.ui.Markdown>{fenced(called.args, "json")}</portal.ui.Markdown>
-            </div>
-          </details>
-        )}
-
-        <p className="wf-id">
-          {t("Run {run}", { run: run.id })}
-          {run.resumedFrom && ` · ${t("resumed from {run}", { run: run.resumedFrom })}`}
-        </p>
+            </>
+          )}
+        </Fold>
       </div>
-    </>
+
+      <p className="wf-id">
+        {run.id}
+        {run.resumedFrom && ` · ${t("resumed from {run}", { run: run.resumedFrom })}`}
+      </p>
+    </div>
   );
 }
 
+/** An agent: its block (glowing while it works), its name, and its time; failed or stopped, said in place of the time. */
 function AgentRow({ agent, now, open }: { agent: AgentView; now: number; open?: () => void }) {
   const seconds = agent.since ? secondsOf(agent.since, agent.status === "running" ? undefined : agent.until, now) : undefined;
+  const said = agent.status === "error" ? t("failed") : agent.status === "stopped" ? t("stopped") : agent.status === "reused" ? t("reused") : undefined;
   const body = (
     <>
-      {agent.status === "running" ? <portal.ui.Ring className="wf-ring" /> : <i className="wf-dot" aria-hidden />}
+      <i className={`wf-dot is-${agent.status}`} aria-hidden />
       <span className="wf-agent-label">{agent.label}</span>
-      <span className="wf-agent-state">
-        {t(AGENT_STATUS[agent.status])}
-        {seconds !== undefined && agent.status !== "queued" && ` · ${portal.format.elapsed(seconds)}`}
-      </span>
+      <span className="wf-agent-state">{said ?? (seconds !== undefined && agent.status !== "queued" ? portal.format.elapsed(seconds) : "")}</span>
     </>
   );
   const title = agent.error ? `${agent.label}: ${agent.error}` : undefined;

@@ -297,7 +297,7 @@ export class WorkflowRun {
   private async agent(raw: unknown, signal: AbortSignal): Promise<{ value: unknown }> {
     const request = checkRequest(raw);
     if (this.started >= this.start.maxAgents) {
-      throw new Error(`This workflow may start at most ${this.start.maxAgents} agents (Settings → Subagents), so "${request.label ?? request.prompt.slice(0, 40)}" was not started`);
+      throw new Error(`A workflow may start at most ${this.start.maxAgents} agents in all, counting every agent of the run and not only those at work at once (Settings → Subagents), so "${request.label ?? request.prompt.slice(0, 40)}" was not started`);
     }
     const n = ++this.started;
     const view: AgentView = { n, label: request.label ?? `Agent ${n}`, ...(request.phase ? { phase: request.phase } : {}), status: "queued" };

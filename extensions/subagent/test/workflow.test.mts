@@ -247,7 +247,7 @@ test('past the most agents a run may start, agent() throws, and in parallel() th
   const outcome = await run.finished;
   assert.deepEqual(outcome.value, ['done: t1', 'done: t2', null]);
   assert.equal(f.created.length, 2);
-  assert.ok(run.view.log.some((l) => /may start at most 2 agents \(Settings → Subagents\)/.test(l)));
+  assert.ok(run.view.log.some((l) => /may start at most 2 agents in all, counting every agent of the run and not only those at work at once \(Settings → Subagents\)/.test(l)));
 });
 
 test('a script that throws fails the run with its line, and what finished is kept to resume from', async () => {
@@ -394,7 +394,7 @@ test('the tool is off until switched on in a chat, is held as a delegation, and 
   assert.equal(tool.offByDefault, true);
   assert.deepEqual(tool.guard, { acts: ['delegate'] });
   assert.equal(tool.label, 'Swarm');
-  assert.match(tool.description, /At most 7 agents a run\. At most 2 agents run at once; the rest wait\. The call waits for the script's result\./);
+  assert.match(tool.description, /A run may start at most 7 agents in all, however they are batched\. At most 2 agents run at once; the rest wait\. The call waits for the script's result\./);
   assert.equal(describeWorkflow('background', 1, 20).includes('It runs in the background'), true);
   current = settingsOf({});
 });

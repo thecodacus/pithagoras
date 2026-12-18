@@ -48,7 +48,9 @@ test("a run's card is one line: a dot for each agent the script asked for, those
   await push(page, { type: 'workflows', runs: [finished, running] });
 
   const live = card(page, 'Sweep the docs');
-  await expect(live.locator('.wf-detail')).toHaveText(/^Running · 2 of 5 done · 2 working · \d+s$/);
+  await expect(live.locator('.wf-title')).toHaveText('Sweep the docs');
+  await expect(live.locator('.wf-detail')).toHaveText('2 of 5 done · 2 working');
+  await expect(live.locator('.wf-time')).toHaveText(/^\d+s$/);
   await expect(live.locator('.swarm-grid i')).toHaveCount(5);
   await expect(live.locator('.swarm-grid i.is-running')).toHaveCount(2);
   await expect(live.locator('.swarm-grid i.is-queued')).toHaveCount(1);
@@ -64,12 +66,13 @@ test("a run's card is one line: a dot for each agent the script asked for, those
   await expect(live.locator('.swarm-grid i')).toHaveCount(6);
 
   const over = card(page, 'Review the auth change');
-  await expect(over.locator('.wf-detail')).toHaveText(/^Finished · 2 agents · 20s$/);
+  await expect(over.locator('.wf-detail')).toHaveText('Finished · 2 agents');
+  await expect(over.locator('.wf-time')).toHaveText('20s');
   await expect(over.locator('.swarm-grid i.is-running')).toHaveCount(0);
   await expect(over.getByRole('button', { name: 'Stop' })).toHaveCount(0);
 });
 
-test('a click on a card opens its run in the Swarm panel: the grid and what it counts, the agents by phase, the log, what came back, and the script folded', async ({ page }) => {
+test('a click on a card opens its run in the Swarm panel: the grid and what it counts, the agents by phase, and folded what came back, the log and the script', async ({ page }) => {
   await page.setViewportSize({ width: 1300, height: 900 });
   await page.goto('/tests/chat.html?phase=workflow');
   await push(page, { type: 'workflows', runs: [finished, running] });
@@ -77,34 +80,64 @@ test('a click on a card opens its run in the Swarm panel: the grid and what it c
   await expect(page.locator('.chat-header').getByRole('button', { name: 'Swarm', exact: true })).toBeVisible();
 
   await card(page, 'Review the auth change').locator('.wf-open').click();
-  await expect(panel(page).locator('.sub-head-title')).toHaveText('Review the auth change');
-  await expect(panel(page).getByRole('tab')).toHaveText(['Review the auth change', 'Sweep the docs']);
-  await expect(panel(page).getByRole('tab', { name: 'Review the auth change' })).toHaveAttribute('aria-selected', 'true');
+  await expect(panel(page).locator('.wf-name')).toHaveText('Review the auth change');
+  await expect(panel(page).locator('.wf-state')).toHaveText('Finished · 20s');
+  // No tab for each run: a step to the one before and the one after.
+  await expect(panel(page).getByRole('tab')).toHaveCount(0);
+  await expect(panel(page).locator('.wf-nav')).toContainText('1 of 2');
+  await expect(panel(page).getByRole('button', { name: 'The run before' })).toBeDisabled();
   await expect(panel(page).locator('.wf-counts')).toHaveText('1 done1 reused');
-  await expect(panel(page).locator('.wf-phase')).toHaveText('Find');
-  await expect(panel(page).locator('.wf-agent')).toHaveText([/Look at login\s*done · 9s/, /Look at tokens\s*reused/]);
-  await expect(panel(page).locator('.wf-log')).toHaveText('2 files looked at');
-  await expect(panel(page).locator('.wf-section').filter({ hasText: 'What came back' })).toContainText('No bugs found.');
-  // The script and the args, folded until opened.
-  const script = panel(page).locator('details').filter({ hasText: 'Script' });
-  await expect(script.locator('summary')).toHaveText(/Script\s*2 lines/);
-  await expect(script).not.toHaveAttribute('open', '');
-  await script.locator('summary').click();
-  await expect(script).toContainText('Look for bugs in auth/');
-  await expect(panel(page).locator('details').filter({ hasText: 'Args' })).toBeAttached();
-  await expect(panel(page).locator('.wf-id')).toHaveText('Run wf-1');
+  await expect(panel(page).locator('.wf-phase')).toHaveText('Find2');
+  await expect(panel(page).locator('.wf-agent')).toHaveText([/Look at login\s*9s/, /Look at tokens\s*reused/]);
+  // What came back, the log, and the script with its args: folded until opened, each saying how much there is.
+  const fold = (name: string) => panel(page).locator('details.wf-fold').filter({ has: page.locator('summary', { hasText: name }) });
+  await expect(panel(page).locator('details.wf-fold summary')).toHaveText(['Result', /Log\s*1 line/, /Script\s*2 lines/]);
+  await expect(panel(page).locator('details.wf-fold[open]')).toHaveCount(0);
+  await fold('Result').locator('summary').click();
+  await expect(fold('Result').locator('.wf-result')).toHaveText('No bugs found.');
+  await fold('Log').locator('summary').click();
+  await expect(fold('Log').locator('.wf-log')).toHaveText('2 files looked at');
+  await fold('Script').locator('summary').click();
+  await expect(fold('Script')).toContainText('Look for bugs in auth/');
+  await expect(fold('Script').locator('.wf-args')).toHaveText('Args');
+  await expect(panel(page).locator('.wf-id')).toHaveText('wf-1');
 
-  // The other run, from its tab: still at work, with Stop, and nothing came back yet.
-  await panel(page).getByRole('tab', { name: 'Sweep the docs' }).click();
+  // The other run, a step on: still at work, with Stop, and nothing came back yet.
+  await panel(page).getByRole('button', { name: 'The run after' }).click();
+  await expect(panel(page).locator('.wf-name')).toHaveText('Sweep the docs');
+  await expect(panel(page).locator('.wf-nav')).toContainText('2 of 2');
+  await expect(panel(page).getByRole('button', { name: 'The run after' })).toBeDisabled();
   await expect(panel(page).locator('.wf-counts')).toHaveText('2 working2 done1 waiting');
-  await expect(panel(page).locator('.sub-head').getByRole('button', { name: 'Stop' })).toBeVisible();
-  await expect(panel(page).getByText('What came back')).toHaveCount(0);
+  await expect(panel(page).locator('.wf-top').getByRole('button', { name: 'Stop' })).toBeVisible();
+  await expect(panel(page).locator('details.wf-fold summary')).toHaveText([/Script/]);
 
   // An agent that has a chat opens in the Subagents panel, beside this one.
-  await panel(page).getByRole('tab', { name: 'Review the auth change' }).click();
+  await panel(page).getByRole('button', { name: 'The run before' }).click();
   await panel(page).getByRole('button', { name: /Look at login/ }).click();
   await expect(page.getByText('No subagents in this chat yet', { exact: false })).toBeVisible();
-  await expect(page.locator('.sub-head-title').filter({ hasText: 'Review the auth change' })).toBeVisible();
+  await expect(page.locator('.wf-name').filter({ hasText: 'Review the auth change' })).toBeVisible();
+});
+
+test("in the panel the grid fills the panel's width a row at a time, its blocks evenly spaced across and down", async ({ page }) => {
+  await page.setViewportSize({ width: 1300, height: 900 });
+  await page.goto('/tests/chat.html?phase=workflow');
+  const many = { ...running, agents: Array.from({ length: 60 }, (_, n) => ({ n, label: `file ${n}`, status: n < 20 ? 'done' : n < 26 ? 'running' : 'queued' })) };
+  await push(page, { type: 'workflows', runs: [finished, many] });
+  await card(page, 'Sweep the docs').locator('.wf-open').click();
+  const band = panel(page).locator('.swarm-grid');
+  const blocks = await band.locator('i').evaluateAll((els) => els.map((el) => el.getBoundingClientRect()).map((r) => ({ x: r.left, y: r.top, w: r.width, h: r.height, right: r.right })));
+  const box = (await band.boundingBox())!;
+  const rows = [...new Set(blocks.map((b) => Math.round(b.y)))];
+  const first = blocks.filter((b) => Math.round(b.y) === rows[0]);
+  // Square, as many rows as the width needs, the first row reaching to within a block of the band's far edge.
+  expect(blocks[0]!.w).toBe(blocks[0]!.h);
+  expect(rows.length).toBe(Math.ceil(60 / first.length));
+  expect(rows.length).toBeGreaterThan(1);
+  expect(box.x + box.width - first[first.length - 1]!.right).toBeLessThan(first[1]!.x - first[0]!.x);
+  // The same gap across as down.
+  const across = first[1]!.x - first[0]!.x;
+  expect(Math.abs(across - (rows[1]! - rows[0]!))).toBeLessThan(0.5);
+  expect(first.every((b, i) => i === 0 || Math.abs(b.x - first[i - 1]!.x - across) < 0.5)).toBe(true);
 });
 
 test('a chat that has had no run has no Swarm panel button', async ({ page }) => {
