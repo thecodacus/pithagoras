@@ -1,5 +1,5 @@
 import { type Page } from '@playwright/test';
-import { test, expect } from '../../../../tests/browser/portal-mock';
+import { test, expect, openPanels, panelTile, togglePanel } from '../../../../tests/browser/portal-mock';
 
 /**
  * A workflow's run (src/WorkflowCard.tsx, src/WorkflowPanel.tsx): its card in the conversation, one line with a dot
@@ -76,8 +76,10 @@ test('a click on a card opens its run in the Swarm panel: the grid and what it c
   await page.setViewportSize({ width: 1300, height: 900 });
   await page.goto('/tests/chat.html?phase=workflow');
   await push(page, { type: 'workflows', runs: [finished, running] });
-  // The panel's button is there once the chat has had a run.
-  await expect(page.locator('.chat-header').getByRole('button', { name: 'Swarm', exact: true })).toBeVisible();
+  // The panel is in the drawer once the chat has had a run.
+  await openPanels(page);
+  await expect(panelTile(page, 'Swarm')).toBeVisible();
+  await page.keyboard.press('Escape');
 
   await card(page, 'Review the auth change').locator('.wf-open').click();
   await expect(panel(page).locator('.wf-name')).toHaveText('Review the auth change');
@@ -167,7 +169,7 @@ test("a workflow's agents are not in the running tray, which has the chat's othe
   const tray = page.getByRole('group', { name: 'Running beside the conversation' });
   await expect(tray.getByRole('button', { name: /Deploy audit/ })).toBeVisible();
   await expect(tray.getByRole('button', { name: /c\.md/ })).toHaveCount(0);
-  await page.locator('.chat-header').getByRole('button', { name: 'Subagents', exact: true }).click();
+  await togglePanel(page, 'Subagents');
   await expect(page.locator('.sub-panel').getByRole('tab')).toHaveText([/c\.md/, /Deploy audit/]);
   // One a run lists is left out even where its call is not on the page, as after a reload of a long chat.
   await push(page, { type: 'workflow', run: { ...running, id: 'wf-9', toolCallId: 'wf-call-gone', agents: [{ n: 1, label: 'Deploy audit', status: 'running', id: 'sub1' }] } });
@@ -253,9 +255,10 @@ test("a run's phases divide its grid on its card, and are sections in the panel 
   await expect(panel(page).locator('.wf-agent:visible')).toHaveText([/Fix 1/]);
 });
 
-test('a chat that has had no run has no Swarm panel button', async ({ page }) => {
+test('a chat that has had no run has no Swarm panel in its drawer', async ({ page }) => {
   await page.goto('/tests/chat.html?phase=workflow');
   await push(page, { type: 'workflows', runs: [] });
   await expect(page.locator('.wf-card')).toHaveCount(0);
-  await expect(page.locator('.chat-header').getByRole('button', { name: 'Swarm', exact: true })).toHaveCount(0);
+  await openPanels(page);
+  await expect(panelTile(page, 'Swarm')).toHaveCount(0);
 });
