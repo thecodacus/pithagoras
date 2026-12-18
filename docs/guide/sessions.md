@@ -349,6 +349,12 @@ original question; it does not cancel a newer question that has replaced it.
 
 ## Sent messages
 
+Your messages are shown as you typed them, line breaks and all, except for
+code: text in backticks (`` `npm test` ``) is shown as code, and a block fenced
+with three backticks, or three tildes, is shown as the agent's code blocks are,
+with its language and a copy button. A long word, such as an address, breaks to
+fit the message.
+
 Hovering one of your messages gives it these actions:
 
 - **Copy** puts the text on the clipboard (a message that is only pictures has none to copy). The agent's replies have the same
