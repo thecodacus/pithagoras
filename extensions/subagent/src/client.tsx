@@ -1,24 +1,26 @@
 import { Suspense, useEffect } from "react";
 import type { ChatFeed, ChatProps, Portal, SlotMap } from "@pithagoras/extension-api";
 import { fetchChoice } from "./chat-model";
-import { AgentIcon, AgentsIcon } from "./icons";
+import { AgentIcon, AgentsIcon, SwarmIcon } from "./icons";
 import { ModelRow } from "./ModelRow";
 import { nameOf, SubagentPanel, useAgents } from "./Panel";
 import { msg, portal, setPortal, t } from "./portal";
 import { useAsking } from "./asking";
 import { agentsOf, type Subagent } from "./subagents";
 import { de } from "./de";
-import { hearRuns } from "./runs";
+import { hearRuns, useRuns } from "./runs";
 import { FetchSwarm, SwarmMark, SwarmRow } from "./Swarm";
 import { describeCall, WorkflowCard } from "./WorkflowCard";
+import { WorkflowPanel } from "./WorkflowPanel";
 import "./client.css";
 
 /**
  * The subagent extension's browser half. Beside a chat: the panel of its subagents, with its button in the chat's
  * header while it has any; a chip in the running tray for each one at work; Watch on the call that started one; and
  * the row in the chat's model menu that says what its subagents run on. Every subagent of the protocol is drawn, this
- * extension's and any other's. Swarm at the top of the chat's effort menu, with its mark after the effort pill
- * (Swarm.tsx), and the card of a workflow's run (WorkflowCard.tsx). In Settings, its page, where how a subagent runs
+ * extension's and any other's. Swarm at the bottom of the chat's effort menu, with its mark after the effort pill
+ * (Swarm.tsx), the card of a workflow's run (WorkflowCard.tsx), and the Swarm panel that shows a run in full
+ * (WorkflowPanel.tsx). In Settings, its page, where how a subagent runs
  * against the agent, the model it runs on, how many run at once and how many a workflow may start are set
  * (web/SubagentSettings.tsx). Its texts in German are in de.ts.
  */
@@ -52,6 +54,19 @@ export default function subagent(given: Portal) {
   // workflow's, whose card lists each of its agents to open.
   portal.slots.register("chat.tool.action", { id: "watch", head: true, tool: /^(?!workflow$)/, component: Watch });
 
+  // A workflow's run in full, opened from its card ("workflow"); its button is there once the chat has had a run.
+  portal.slots.register("chat.panel", {
+    id: "workflow",
+    name: "workflow",
+    title: msg("Swarm"),
+    icon: SwarmIcon,
+    component: WorkflowPanel,
+    useButton: ({ chat }) => {
+      portal.locale.use();
+      const runs = useRuns(chat.id);
+      return { hidden: runs.length === 0, live: runs.some((run) => run.status === "running"), title: t("The workflows this chat ran") };
+    },
+  });
   // A workflow's run, for the person to follow: drawn on its own, not folded with the agent's other steps.
   portal.slots.register("chat.tool", { id: "workflow", tool: "workflow", shows: true, describe: describeCall, component: WorkflowCard });
   // Swarm: the chat's switch for the workflow tool, beside how hard the agent works and apart from it.

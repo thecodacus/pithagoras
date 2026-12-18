@@ -1,10 +1,12 @@
-import { useEffect, useId, useState, type CSSProperties } from "react";
+import { useEffect, useId, useRef, useState, type CSSProperties } from "react";
+import { createPortal } from "react-dom";
 import type { Chat } from "@pithagoras/extension-api";
+import type { AgentView } from "./journal";
 import { msg, portal, t } from "./portal";
 import { fetchSwarm, setSwarm, useSwarm } from "./swarm-state";
 
 /**
- * Swarm, at the top of a chat's effort menu (`chat.effort.menu`): the switch that gives the chat's agent the `workflow`
+ * Swarm, at the bottom of a chat's effort menu (`chat.effort.menu`): the switch that gives the chat's agent the `workflow`
  * tool, apart from how hard it thinks. Its track is a field of dots that light up and twinkle while it is on, a swarm
  * of agents ready to work; "?" says what it does. While it is on, its mark sits after the effort pill.
  */
@@ -47,17 +49,49 @@ export function SwarmGlyph({ lit = true }: { lit?: boolean }) {
   );
 }
 
+/**
+ * How a run's grid is laid out for this many agents: in a card, at most five rows, the dots smaller as there are more,
+ * so it stays one line high; in the panel, about half again as wide as it is tall.
+ */
+function layoutOf(n: number, big: boolean): { rows: number; dot: number; gap: number } {
+  if (big) return { rows: Math.max(1, Math.round(Math.sqrt(n / 1.6))), dot: n > 100 ? 7 : 9, gap: n > 100 ? 4 : 5 };
+  if (n <= 4) return { rows: 1, dot: 6, gap: 3 };
+  if (n <= 12) return { rows: 2, dot: 6, gap: 3 };
+  if (n <= 36) return { rows: 3, dot: 6, gap: 3 };
+  if (n <= 80) return { rows: 4, dot: 4.5, gap: 2.5 };
+  return { rows: 5, dot: 3.5, gap: 2 };
+}
+
+/**
+ * A run's agents as a swarm: a dot for each the script has asked for (those waiting for a slot too), lit by how it
+ * stands, the ones at work glowing. Before the script has asked for any, three dots wait (and breathe while it runs).
+ */
+export function SwarmGrid({ agents, running, big = false }: { agents: readonly AgentView[]; running: boolean; big?: boolean }) {
+  const { rows, dot, gap } = layoutOf(agents.length, big);
+  const style = { "--rows": agents.length ? rows : 1, "--dot": `${dot}px`, "--gap": `${gap}px` } as CSSProperties;
+  return (
+    <span className={`swarm-grid${big ? " is-big" : ""}${running ? " is-running" : ""}`} style={style} aria-hidden>
+      {agents.length
+        ? agents.map((agent, i) => <i key={agent.n} className={`is-${agent.status}`} style={DOTS[i % DOTS.length]} />)
+        : DOTS.slice(0, 3).map((place, i) => <i key={i} className="is-starting" style={place} />)}
+    </span>
+  );
+}
+
 export function SwarmRow({ chat }: { chat: Chat }) {
   portal.locale.use();
   // Asked again as the menu opens: the chat's tools menu or Settings → Tools may have switched it meanwhile.
   useEffect(() => fetchSwarm(chat.id), [chat.id]);
   const state = useSwarm(chat.id);
   const tip = useId();
-  // Shown on hover and on focus, and by a tap where there is no hover.
-  const [help, setHelp] = useState(false);
+  const row = useRef<HTMLDivElement>(null);
+  // Shown on hover and on focus, and kept by a click (a tap, where there is no hover) until the "?" loses the focus.
+  const [hover, setHover] = useState(false);
+  const [pinned, setPinned] = useState(false);
   if (!state?.offered) return null;
+  const help = hover || pinned;
   return (
-    <div className="swarm-row">
+    <div className="swarm-row" ref={row}>
       <div className="swarm-label">
         <span className="swarm-name">{t("Swarm")}</span>
         <button
@@ -66,14 +100,22 @@ export function SwarmRow({ chat }: { chat: Chat }) {
           aria-label={t("What Swarm does")}
           aria-describedby={tip}
           aria-expanded={help}
-          onClick={() => setHelp(!help)}
-          onBlur={() => setHelp(false)}
+          onClick={() => setPinned(!pinned)}
+          onMouseEnter={() => setHover(true)}
+          onMouseLeave={() => setHover(false)}
+          onFocus={() => setHover(true)}
+          onBlur={() => {
+            setHover(false);
+            setPinned(false);
+          }}
         >
           ?
         </button>
-        <span role="tooltip" id={tip} className={`swarm-tip${help ? " is-open" : ""}`}>
+        {/* What the switch and "?" are described by, there while the tip is not. */}
+        <span id={tip} hidden>
           {t(SWARM_HELP)}
         </span>
+        {help && row.current && <SwarmTip by={row.current} />}
       </div>
       <button
         type="button"
@@ -98,6 +140,24 @@ export function SwarmRow({ chat }: { chat: Chat }) {
         </p>
       )}
     </div>
+  );
+}
+
+/**
+ * What Swarm does, over the page above its row (under it where there is no room above): the menu it is in cuts off
+ * what reaches out of it, and its row is at the menu's bottom.
+ */
+function SwarmTip({ by }: { by: HTMLElement }) {
+  const at = by.getBoundingClientRect();
+  const place: CSSProperties =
+    at.top > 160 ? { left: at.left, width: at.width, bottom: window.innerHeight - at.top + 8 } : { left: at.left, width: at.width, top: at.bottom + 8 };
+  return createPortal(
+    <div data-extension={portal.extension} style={{ display: "contents" }}>
+      <span role="tooltip" className="swarm-tip" style={place}>
+        {t(SWARM_HELP)}
+      </span>
+    </div>,
+    document.body,
   );
 }
 

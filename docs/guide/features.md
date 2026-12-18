@@ -245,8 +245,9 @@ line to you with `log(text)`, and returns one result to the agent. With a
 whose answer does not fit is asked once to fix it. Each agent is a subagent in
 its own chat, in the chat's folder, with its own tools and context.
 
-It is off in every chat until it is switched on: the **Swarm** switch at the top
-of the chat's effort menu (the pill under the message box), at any effort level.
+It is off in every chat until it is switched on: the **Swarm** switch at the
+bottom of the chat's effort menu (the pill under the message box), under the
+effort level and apart from it: it works at any level.
 It is the `workflow` tool's switch in that chat, so the chat's tools menu, a
 project or Settings → Tools can switch it as well. While it is on, **swarm** is
 shown after the effort pill. A subagent's own chat and a heartbeat have no

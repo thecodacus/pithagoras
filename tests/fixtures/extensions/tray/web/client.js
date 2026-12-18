@@ -5,7 +5,7 @@
  *
  *   chat.tray          a chip "Following" while a shell command of the chat's runs, counting from its start
  *   chat.model.menu    a row in the model menu that says the chat and how many models the menu lists
- *   chat.effort.menu   a switch "Replay slowly" at the top of the effort menu, kept per chat in the module, with a mark
+ *   chat.effort.menu   a switch "Replay slowly" at the bottom of the effort menu, kept per chat in the module, with a mark
  *                      "slow" after the effort pill while it is on
  *   chat.tool.action   "Follow" beside the head of a shell call's card (`head`)
  *   chat.panel         "Replay": the chat's own conversation drawn again with `ui.Transcript`, given the chat; "Bare replay":

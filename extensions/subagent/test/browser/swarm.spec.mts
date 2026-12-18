@@ -2,7 +2,7 @@ import { type Page } from '@playwright/test';
 import { test, expect } from '../../../../tests/browser/portal-mock';
 
 /**
- * Swarm (src/Swarm.tsx, src/swarm-state.ts): the `workflow` tool's switch in a chat, at the top of its effort menu, with
+ * Swarm (src/Swarm.tsx, src/swarm-state.ts): the `workflow` tool's switch in a chat, at the bottom of its effort menu, with
  * its mark after the effort pill while it is on. Read and set through the chat's own tool switches, on the portal's own
  * test page of a chat (core/web/tests/chat.html).
  */
@@ -32,7 +32,7 @@ async function chat(page: Page, { offered = true, listed = true, off = ['workflo
 const menu = (page: Page) => page.getByRole('group', { name: 'Effort' });
 const openMenu = (page: Page) => page.locator('.composer-settings').getByRole('button', { name: 'Effort: low' }).click();
 
-test('Swarm is at the top of the effort menu, off until switched on, and on at any level, with its mark after the pill', async ({ page }) => {
+test('Swarm is at the bottom of the effort menu, under the level, off until switched on, and on at any level, with its mark after the pill', async ({ page }) => {
   await levels(page);
   const puts = await chat(page, { off: ['codemode', 'workflow'] });
   await page.goto('/tests/chat.html?phase=model');
@@ -41,7 +41,7 @@ test('Swarm is at the top of the effort menu, off until switched on, and on at a
   const swarm = menu(page).getByRole('switch', { name: 'Swarm' });
   await expect(swarm).toHaveAttribute('aria-checked', 'false');
   const [row, slider] = await Promise.all([swarm.boundingBox(), menu(page).getByRole('slider', { name: 'Effort' }).boundingBox()]);
-  expect(row!.y).toBeLessThan(slider!.y);
+  expect(row!.y).toBeGreaterThan(slider!.y);
   await swarm.click();
   await expect(swarm).toHaveAttribute('aria-checked', 'true');
   // The chat's off list sent back whole, with only the tool taken out of it (the switch moves before it is answered).
@@ -62,27 +62,38 @@ test('Swarm is at the top of the effort menu, off until switched on, and on at a
   await expect(mark).toHaveCount(0);
 });
 
-test('its help says what Swarm does, on hover and on a click, inside the menu', async ({ page }) => {
+test('its help says what Swarm does, on hover and on a click, above its row and not cut off by the menu', async ({ page }) => {
   await levels(page);
   await chat(page);
   await page.goto('/tests/chat.html?phase=model');
   await openMenu(page);
   const help = menu(page).getByRole('button', { name: 'What Swarm does' });
-  const tip = menu(page).getByRole('tooltip');
-  await expect(tip).toBeHidden();
+  // Over the page, not in the menu, which cuts off what reaches out of it.
+  const tip = page.getByRole('tooltip');
+  await expect(tip).toHaveCount(0);
   await help.hover();
   await expect(tip).toBeVisible();
   await expect(tip).toContainText('split a big task across many agents');
   await page.mouse.move(0, 0);
-  await expect(tip).toBeHidden();
+  await expect(tip).toHaveCount(0);
   await help.click();
   await expect(help).toHaveAttribute('aria-expanded', 'true');
+  await page.mouse.move(0, 0);
   await expect(tip).toBeVisible();
-  // Not cut by the menu: all of it is inside the window.
-  const box = (await tip.boundingBox())!;
-  const view = page.viewportSize()!;
-  expect(box.y).toBeGreaterThanOrEqual(0);
-  expect(box.y + box.height).toBeLessThanOrEqual(view.height);
+  // Above the row, over the level, all of it in the window, and on top of the menu where they overlap.
+  const [box, row] = await Promise.all([tip.boundingBox(), menu(page).getByRole('switch', { name: 'Swarm' }).boundingBox()]);
+  expect(box!.y + box!.height).toBeLessThanOrEqual(row!.y);
+  expect(box!.y).toBeGreaterThanOrEqual(0);
+  const onTop = await tip.evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    el.style.pointerEvents = 'auto';
+    const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+    el.style.pointerEvents = '';
+    return !!hit && el.contains(hit);
+  });
+  expect(onTop).toBe(true);
+  // The switch is described by it whether it shows or not.
+  await expect(menu(page).getByRole('switch', { name: 'Swarm' })).toHaveAccessibleDescription(/split a big task across many agents/);
 });
 
 for (const [why, given] of [

@@ -37,3 +37,17 @@ export function hearRuns(): void {
 /** The run a call of the tool started, by the call's id: drawn again when it changes. */
 export const useRun = (chatId: string, callId: string | undefined): RunView | undefined =>
   useSyncExternalStore(watch, () => (callId ? [...(byChat.get(chatId)?.values() ?? [])].find((run) => run.toolCallId === callId) : undefined));
+
+/** Each chat's runs as a list, made again only when its runs changed: a hook's answer must stay the same until then. */
+const lists = new WeakMap<Map<string, RunView>, RunView[]>();
+const NONE: RunView[] = [];
+
+/** A chat's runs, the oldest first: drawn again when one of them changes. */
+export const useRuns = (chatId: string): RunView[] =>
+  useSyncExternalStore(watch, () => {
+    const runs = byChat.get(chatId);
+    if (!runs) return NONE;
+    let list = lists.get(runs);
+    if (!list) lists.set(runs, (list = [...runs.values()].sort((a, b) => a.since - b.since)));
+    return list;
+  });

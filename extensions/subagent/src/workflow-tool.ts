@@ -9,7 +9,7 @@ import { resultText, WorkflowRun } from "./workflow";
 
 /**
  * `workflow`: the agent hands a task to many agents at once, through a script it writes (workflow.ts). The person turns
- * it on per chat with Swarm, at the top of the effort menu (client.tsx), which is this tool's switch in the chat: it is
+ * it on per chat with Swarm, at the bottom of the effort menu (client.tsx), which is this tool's switch in the chat: it is
  * registered off until switched on (`offByDefault`), so it is in no chat's tools before the person asks for it.
  *
  * It runs as the settings' mode says, as a `subagent` call does: in interrupt mode the call waits for the script's

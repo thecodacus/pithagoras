@@ -54,3 +54,12 @@ export function OpenIcon(props: Props) {
     </svg>
   );
 }
+
+/** Swarm's panel on the chat's header: a grid of dots, some of them lit. */
+export function SwarmIcon(props: Props) {
+  return (
+    <svg viewBox="0 0 24 24" width="1em" height="1em" fill="currentColor" aria-hidden="true" className={props.className}>
+      {[5, 12, 19].flatMap((y) => [5, 12, 19].map((x) => <circle key={`${x}-${y}`} cx={x} cy={y} r={(x + y) % 14 === 10 ? 2.6 : 1.7} opacity={(x + y) % 14 === 10 ? 1 : 0.55} />))}
+    </svg>
+  );
+}

@@ -703,17 +703,8 @@ export function ComposerBar({
       {/* Effort */}
       {open === "effort" && effortMenu && (
         <div ref={menuRef} role="group" aria-label={t("Effort")} style={{ left: menuLeft }} className="composer-menu float-in absolute bottom-full left-0 z-20 mb-2 w-72 max-w-full rounded-xl border border-line bg-surface p-3 shadow-pop">
-          {effortRows.length > 0 && (
-            <div className={levels.length > 1 ? "mb-3 border-b border-line pb-3" : undefined}>
-              {effortRows.map((entry) => (
-                <ErrorBoundary key={entry.key} resetKey={`${entry.key}:${sessionId}`} fallback={() => null} onError={failedIn(entry.extension)}>
-                  <entry.component key={sessionId} chat={chat} />
-                </ErrorBoundary>
-              ))}
-            </div>
-          )}
           {levels.length <= 1 ? null : onOff ? (
-            // Reached through /effort, and by the pill where an extension has a row above it; otherwise the pill flips
+            // Reached through /effort, and by the pill where an extension has a row under it; otherwise the pill flips
             // the same switch directly.
             <button
               type="button"
@@ -761,6 +752,15 @@ export function ComposerBar({
                 ))}
               </div>
             </>
+          )}
+          {effortRows.length > 0 && (
+            <div className={levels.length > 1 ? "mt-3 border-t border-line pt-3" : undefined}>
+              {effortRows.map((entry) => (
+                <ErrorBoundary key={entry.key} resetKey={`${entry.key}:${sessionId}`} fallback={() => null} onError={failedIn(entry.extension)}>
+                  <entry.component key={sessionId} chat={chat} />
+                </ErrorBoundary>
+              ))}
+            </div>
           )}
         </div>
       )}

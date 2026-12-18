@@ -2,7 +2,7 @@ import { useSyncExternalStore } from "react";
 import { portal } from "./portal";
 
 /**
- * Swarm in a chat: the `workflow` tool's switch in that chat (workflow-tool.ts), shown at the top of its effort menu
+ * Swarm in a chat: the `workflow` tool's switch in that chat (workflow-tool.ts), shown at the bottom of its effort menu
  * (Swarm.tsx). `offered` where the chat can have it: the server half gives the tool to the chat (not to a subagent's
  * own chat, nor to a heartbeat), and the chat's tools list it (a portal that runs chats in containers has no
  * switches). Read and set through the portal's own switches (`/api/sessions/:id/tools`), so the chat's tools menu and

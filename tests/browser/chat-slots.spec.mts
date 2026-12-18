@@ -57,7 +57,7 @@ const levels = (page: import('@playwright/test').Page, levels: string[], level: 
     route.fulfill({ json: { live: true, stats: null, thinking: { levels }, state: { model: { id: 'Model A', name: 'Model A', provider: 'llama-server' }, thinkingLevel: level }, models: { models: [] } } }),
   );
 
-test("an extension's row is at the top of the effort menu, above the level, and its mark after the pill says what it set", async ({ page }) => {
+test("an extension's row is at the bottom of the effort menu, under the level, and its mark after the pill says what it set", async ({ page }) => {
   await levels(page, ['off', 'low', 'medium', 'high'], 'medium');
   await page.goto('/tests/chat.html?phase=model');
   await expect(page.getByTestId('effort-mark')).toHaveCount(0);
@@ -65,7 +65,7 @@ test("an extension's row is at the top of the effort menu, above the level, and 
   const menu = page.getByRole('group', { name: 'Effort' });
   const row = menu.getByRole('switch', { name: 'Replay preview slowly' });
   const [rowBox, sliderBox] = await Promise.all([row.boundingBox(), menu.getByRole('slider', { name: 'Effort' }).boundingBox()]);
-  expect(rowBox!.y).toBeLessThan(sliderBox!.y);
+  expect(rowBox!.y).toBeGreaterThan(sliderBox!.y);
   await row.click();
   await expect(row).toHaveAttribute('aria-checked', 'true');
   // Seen with the menu closed, just after the pill, and the level is as it was.
@@ -78,7 +78,7 @@ test("an extension's row is at the top of the effort menu, above the level, and 
   expect(markBox!.x).toBeGreaterThanOrEqual(pill!.x + pill!.width - 1);
 });
 
-test("with an extension's row, the pill of a model that only switches thinking opens the menu, its switch in it under the row", async ({ page }) => {
+test("with an extension's row, the pill of a model that only switches thinking opens the menu, its switch in it above the row", async ({ page }) => {
   await levels(page, ['off', 'medium'], 'medium');
   await page.goto('/tests/chat.html?phase=model');
   const pill = page.getByTitle('Thinking on / off');
@@ -89,7 +89,7 @@ test("with an extension's row, the pill of a model that only switches thinking o
   const menu = page.getByRole('group', { name: 'Effort' });
   const thinking = menu.getByRole('switch', { name: 'Thinking' });
   const [rowBox, thinkingBox] = await Promise.all([menu.getByTestId('effort-row').boundingBox(), thinking.boundingBox()]);
-  expect(rowBox!.y).toBeLessThan(thinkingBox!.y);
+  expect(rowBox!.y).toBeGreaterThan(thinkingBox!.y);
 });
 
 test("with an extension's row, the pill of a model with a single level opens the menu with the row alone", async ({ page }) => {

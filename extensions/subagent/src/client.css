@@ -45,7 +45,7 @@
 .sub-send svg { width: 17px; height: 17px; }
 
 /*
- * Swarm, at the top of a chat's effort menu (Swarm.tsx): a switch whose track is a field of dots. On, the light runs
+ * Swarm, at the bottom of a chat's effort menu (Swarm.tsx): a switch whose track is a field of dots. On, the light runs
  * along the field behind the knob, column by column, and each dot then twinkles at its own pace (--delay, --pace),
  * settling as bright as it is (--lit): a swarm, not a grid in step. Without motion it is lit and still.
  */
@@ -53,9 +53,9 @@
 .swarm-label { display: flex; align-items: center; gap: 6px; font-size: 14px; color: rgb(var(--fg-muted)); }
 .swarm-help { display: grid; place-items: center; width: 16px; height: 16px; border-radius: 50%; font-size: 10.5px; font-weight: 600; line-height: 1; color: rgb(var(--fg-subtle)); border: 1px solid rgb(var(--line)); transition: color .15s, border-color .15s; }
 .swarm-help:hover, .swarm-help:focus-visible, .swarm-help[aria-expanded="true"] { color: rgb(var(--fg)); border-color: rgb(var(--fg-faint)); outline: none; }
-/* Under the row, over the effort level: the menu's opening clips what reaches far outside it. */
-.swarm-tip { position: absolute; left: -4px; right: -4px; top: calc(100% + 6px); z-index: 30; padding: 8px 10px; border-radius: 10px; border: 1px solid rgb(var(--line)); background: rgb(var(--surface)); box-shadow: 0 10px 28px rgb(0 0 0 / .28); font-size: 11.5px; line-height: 1.5; color: rgb(var(--fg-muted)); opacity: 0; visibility: hidden; transform: translateY(-4px); transition: opacity .15s, transform .15s, visibility .15s; pointer-events: none; }
-.swarm-help:hover + .swarm-tip, .swarm-help:focus-visible + .swarm-tip, .swarm-tip.is-open { opacity: 1; visibility: visible; transform: none; }
+/* Over the page, above its row (SwarmTip): fixed where the row is as it opens. */
+.swarm-tip { position: fixed; z-index: 60; padding: 8px 10px; border-radius: 10px; border: 1px solid rgb(var(--line)); background: rgb(var(--surface)); box-shadow: 0 10px 28px rgb(0 0 0 / .32); font-size: 11.5px; line-height: 1.5; color: rgb(var(--fg-muted)); pointer-events: none; animation: swarm-tip-in .15s ease-out; }
+@keyframes swarm-tip-in { from { opacity: 0; transform: translateY(4px); } }
 
 .swarm-toggle { position: relative; display: flex; align-items: center; justify-content: center; width: 136px; height: 26px; flex-shrink: 0; border-radius: 999px; border: 1px solid rgb(var(--line)); background: rgb(var(--canvas)); transition: border-color .35s, background .35s, box-shadow .35s; }
 .swarm-toggle:hover { border-color: rgb(var(--fg-faint)); }
@@ -75,31 +75,72 @@
 .swarm-glyph { display: inline-grid; grid-template-columns: repeat(3, 3px); grid-auto-rows: 3px; gap: 2px; }
 .swarm-glyph.is-lit i { background: rgb(var(--accent)); box-shadow: 0 0 3px rgb(var(--accent) / .9); opacity: var(--lit); animation: swarm-twinkle var(--pace) ease-in-out var(--delay) infinite; }
 .swarm-glyph:not(.is-lit) i { background: rgb(var(--accent) / .75); }
+/*
+ * A run's agents as a swarm (SwarmGrid): a dot for each, filling its rows a column at a time. Waiting, a faint dot; at
+ * work, lit and glowing, each at its own pace; done, lit and still; reused, fainter; failed, red; stopped, a ring.
+ * Over, nothing glows.
+ */
+.swarm-grid { display: inline-grid; grid-template-rows: repeat(var(--rows), var(--dot)); grid-auto-flow: column; grid-auto-columns: var(--dot); gap: var(--gap); }
+.swarm-grid i { display: block; border-radius: 50%; background: rgb(var(--fg-faint) / .35); transition: background .3s, box-shadow .3s, opacity .3s; }
+.swarm-grid i.is-running { background: rgb(var(--accent)); box-shadow: 0 0 5px rgb(var(--accent) / .95), 0 0 10px rgb(var(--accent) / .4); animation: swarm-glow var(--pace) ease-in-out var(--delay) infinite; }
+.swarm-grid i.is-done { background: rgb(var(--accent) / .7); }
+.swarm-grid i.is-reused { background: rgb(var(--accent) / .35); }
+.swarm-grid i.is-error { background: rgb(var(--danger)); }
+.swarm-grid i.is-stopped { background: transparent; box-shadow: inset 0 0 0 1px rgb(var(--fg-faint) / .7); }
+.swarm-grid.is-running i.is-starting { animation: swarm-breathe 1.4s ease-in-out calc(var(--col) * .2s) infinite; }
+.swarm-grid.is-big i.is-running { box-shadow: 0 0 7px rgb(var(--accent) / .95), 0 0 16px rgb(var(--accent) / .45); }
+@keyframes swarm-glow { 0%, 100% { opacity: 1; } 50% { opacity: .55; } }
+@keyframes swarm-breathe { 0%, 100% { opacity: .3; } 50% { opacity: 1; } }
+
 @media (prefers-reduced-motion: reduce) {
-  .swarm-toggle[aria-checked="true"] .swarm-field i, .swarm-glyph.is-lit i { animation: none; transition-delay: 0s; }
+  .swarm-toggle[aria-checked="true"] .swarm-field i, .swarm-glyph.is-lit i, .swarm-grid i { animation: none; transition-delay: 0s; }
   .swarm-knob { transition: none; }
+  .swarm-tip { animation: none; }
 }
 
-/* A workflow's run in the conversation (WorkflowCard.tsx): its head, its agents by phase, its last log lines, and the portal's card under them. */
-.wf-card { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border-radius: 14px; border: 1px solid rgb(var(--line)); background: rgb(var(--raised) / .35); }
+/* A workflow's run in the conversation (WorkflowCard.tsx): one line, the whole of it a way to the Swarm panel. */
+.wf-card { display: flex; align-items: center; gap: 8px; padding: 4px 8px 4px 4px; border-radius: 12px; border: 1px solid rgb(var(--line)); background: rgb(var(--raised) / .3); transition: border-color .2s; }
 .wf-card.is-running { border-color: rgb(var(--accent) / .35); }
-.wf-head { display: flex; align-items: center; gap: 10px; }
-.wf-icon { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 9px; background: rgb(var(--accent) / .1); flex-shrink: 0; }
+.wf-card > .sub-error { flex-basis: 100%; padding: 0 8px 4px; }
+.wf-open { display: flex; flex: 1; min-width: 0; align-items: center; gap: 10px; padding: 4px 6px; border-radius: 9px; text-align: left; transition: background .15s; }
+.wf-open:hover { background: rgb(var(--fg) / .04); }
+.wf-open:focus-visible { outline: 2px solid rgb(var(--accent) / .6); outline-offset: 1px; }
+.wf-grid-box { display: grid; place-items: center; min-width: 46px; height: 30px; padding: 0 6px; border-radius: 8px; background: rgb(var(--canvas) / .55); flex-shrink: 0; }
+.wf-text-box { display: flex; flex-direction: column; min-width: 0; }
 .wf-title { font-size: 13px; font-weight: 600; color: rgb(var(--fg)); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.wf-detail { font-size: 11.5px; color: rgb(var(--fg-subtle)); }
-.wf-groups { display: flex; flex-direction: column; gap: 6px; max-height: 16rem; overflow-y: auto; }
-.wf-phase { margin: 2px 0 2px 6px; font-size: 10.5px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: rgb(var(--fg-faint)); }
-.wf-agent { display: flex; width: 100%; align-items: center; gap: 8px; padding: 3px 6px; border-radius: 7px; font-size: 12px; text-align: left; color: rgb(var(--fg-muted)); }
+.wf-detail { font-size: 11.5px; color: rgb(var(--fg-subtle)); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wf-card-error { font-size: 11.5px; color: rgb(var(--danger)); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* The Swarm panel (WorkflowPanel.tsx): the run's grid big, what it counts, its agents by phase, its log, what came back, its script. */
+.wf-body { display: flex; flex-direction: column; gap: 18px; }
+.wf-hero { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 18px 12px 14px; border-radius: 12px; background: rgb(var(--canvas) / .55); border: 1px solid rgb(var(--line)); }
+.wf-counts { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 12px; font-size: 11.5px; color: rgb(var(--fg-subtle)); }
+.wf-section h3 { margin: 0 0 6px; font-size: 10.5px; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; color: rgb(var(--fg-faint)); }
+.wf-section h3:not(:first-child) { margin-top: 12px; }
+.wf-group + .wf-group { margin-top: 6px; }
+.wf-phase { margin: 2px 0 2px 6px; font-size: 10.5px; font-weight: 600; letter-spacing: .04em; color: rgb(var(--fg-subtle)); }
+.wf-agent { display: flex; width: 100%; align-items: center; gap: 8px; padding: 4px 6px; border-radius: 7px; font-size: 12px; text-align: left; color: rgb(var(--fg-muted)); }
 button.wf-agent { transition: background .15s, color .15s; }
 button.wf-agent:hover { background: rgb(var(--fg) / .05); color: rgb(var(--fg)); }
 .wf-agent-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wf-agent-state { flex-shrink: 0; font-size: 11px; color: rgb(var(--fg-faint)); }
 .wf-agent .wf-ring { width: 11px; height: 11px; flex-shrink: 0; }
-.wf-dot { flex-shrink: 0; width: 7px; height: 7px; margin: 0 2px; border-radius: 50%; background: rgb(var(--fg-faint) / .6); }
-.wf-agent.is-done .wf-dot { background: rgb(var(--ok)); }
-.wf-agent.is-reused .wf-dot { background: rgb(var(--ok) / .45); }
+.wf-dot { flex-shrink: 0; width: 7px; height: 7px; margin: 0 2px; border-radius: 50%; background: rgb(var(--fg-faint) / .45); }
+.wf-agent.is-done .wf-dot { background: rgb(var(--accent) / .7); }
+.wf-agent.is-reused .wf-dot { background: rgb(var(--accent) / .35); }
 .wf-agent.is-error .wf-dot { background: rgb(var(--danger)); }
+.wf-agent.is-stopped .wf-dot { background: transparent; box-shadow: inset 0 0 0 1px rgb(var(--fg-faint) / .8); }
 .wf-agent.is-error .wf-agent-state { color: rgb(var(--danger)); }
-.wf-log { padding: 6px 8px; border-radius: 8px; background: rgb(var(--canvas) / .6); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; color: rgb(var(--fg-subtle)); }
-.wf-log div { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.wf-error { font-size: 12px; color: rgb(var(--danger)); }
+.wf-log { padding: 8px 10px; border-radius: 8px; background: rgb(var(--canvas) / .6); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; line-height: 1.6; color: rgb(var(--fg-subtle)); max-height: 14rem; overflow-y: auto; }
+.wf-log div { white-space: pre-wrap; overflow-wrap: anywhere; }
+.wf-error { margin: 0; padding: 8px 10px; border-radius: 8px; background: rgb(var(--danger) / .08); font-size: 12px; color: rgb(var(--danger)); }
+.wf-text { font-size: 12px; }
+.wf-fold summary { display: flex; align-items: center; gap: 6px; cursor: pointer; list-style: none; font-size: 10.5px; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; color: rgb(var(--fg-faint)); }
+.wf-fold summary::-webkit-details-marker { display: none; }
+.wf-fold summary::before { content: ""; width: 5px; height: 5px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(-45deg); transition: transform .15s; }
+.wf-fold[open] summary::before { transform: rotate(45deg); }
+.wf-fold summary:hover { color: rgb(var(--fg-subtle)); }
+.wf-fold summary span { font-weight: 400; letter-spacing: 0; text-transform: none; }
+.wf-fold[open] summary { margin-bottom: 6px; }
+.wf-note { margin: 0; font-size: 12px; color: rgb(var(--fg-subtle)); }
+.wf-id { margin: 0; font-size: 11px; color: rgb(var(--fg-faint)); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
