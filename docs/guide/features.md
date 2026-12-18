@@ -232,6 +232,72 @@ a busy one at its next step, and one with a subagent still working in the
 background once that is done. The limit is enforced live all the same, so a
 chat that has not yet taken the change never runs more than the settings say.
 
+
+### Swarm: workflows of many agents
+
+**Swarm** lets the agent split a big task across many agents. It writes a short
+JavaScript script as the plan, and the extension runs it: the script starts
+agents with `agent(prompt, { label, phase, schema, model })`, runs several at
+once with `parallel([...])` or item by item through stages with
+`pipeline(items, stage1, stage2, ...)`, groups them with `phase(title)`, shows a
+line to you with `log(text)`, and returns one result to the agent. With a
+`schema` (a JSON Schema), an agent's answer is checked against it, and an agent
+whose answer does not fit is asked once to fix it. Each agent is a subagent in
+its own chat, in the chat's folder, with its own tools and context.
+
+A script may begin, as a Claude Code workflow does, with
+`export const meta = { name, phases: [{ title, detail }] }`: a plain object
+that names the run (where the call gives no name) and lists its phases in
+order, so every phase shows from the start, one no agent has started in yet as
+a faint block. The agents of a phase are a group of their own, however the
+script goes: a script that goes back to an earlier phase (a review again after
+a fix, until the review finds nothing) adds the new agents to that phase's
+group. A `meta` that cannot be read is left out, with a line in the run's log.
+
+It is off in every chat until it is switched on: the **Swarm** switch at the
+bottom of the chat's effort menu (the pill under the message box), under the
+effort level and apart from it: it works at any level.
+It is the `workflow` tool's switch in that chat, so the chat's tools menu, a
+project or Settings → Tools can switch it as well. While it is on, **swarm** is
+shown after the effort pill. A subagent's own chat and a heartbeat have no
+Swarm.
+
+The script runs in a sandbox (QuickJS in WebAssembly, in a thread of its own):
+it has no files, network, timers or `require`. The agents do that work.
+**Most agents in one workflow** (default 20, at most 200) is how many agents one
+run may start. How many work at once is **Subagents at once**, shared with the
+`subagent` tool.
+
+A workflow runs in the background, whatever **Mode** says of a subagent: the
+call returns at once, so the chat stays free while the agents work and you can
+go on talking to the agent. The result arrives as a message, which starts a
+turn, or waits for the one going on. The chat's Stop leaves a workflow in the
+background running: stop it from its card or the Swarm panel. With **Workflows
+in the background** off, the call waits for the result instead, and the chat's
+Stop stops it. A message you send meanwhile then waits for the whole workflow,
+as it goes in after the step the agent is on.
+
+The call's card in the conversation is one line: a grid with a square block for
+each agent the script has asked for, a group for each phase side by side (those
+at work glow, those done stay lit, dimmer, a failed one is red and a stopped one
+an outline), the run's name, how far it is ("4 of 9 done · 3 working"), its
+time, and **Stop** while it runs. A click on it opens the run in the **Swarm**
+panel beside the chat (its button in the chat's head shows once the chat has had
+a run). At its top are how the run stands, its id, the latest `log()` line and
+the script with its args, folded until opened. Under them is a section for each
+phase: a bar with the phase's title and how many of its agents are done of how
+many, then its agents with each one's time. A click on the bar folds the section
+up to its blocks, on a row in the bar. At the bottom, folded, are what came back
+and the whole log. Each agent of a phase has a name of its own: one the script
+gives again is numbered ("fix", "fix 2"). The chat's other runs are a step away
+(‹ 2 of 3 ›). A click on an agent opens it in the Subagents panel, where it can be
+watched, told something or stopped on its own (the script then gets `null` for
+it). Each run is kept in the extension's data folder
+(`extension-data/pithagoras-subagent/workflows/`, the last 20 of each chat), so
+a run cut off by a restart says so, and the agent can run it again with `resume`
+and the run's id: every call that asks the same as before (the same prompt,
+schema and model) gets its earlier answer at once, and only the rest run.
+
 ## Image generation
 
 **Settings → Extension settings → Media**, **Image model.** The image endpoints. Each one is a group of its own that

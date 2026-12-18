@@ -201,11 +201,63 @@
 .md p { @apply my-1.5 leading-relaxed; }
 .md ul, .md ol { @apply my-1.5 ml-5 list-disc space-y-1; }
 .md code { @apply rounded bg-raised px-1 py-0.5 text-[0.85em] text-fg-muted; }
-.md pre { @apply my-2 overflow-x-auto rounded-lg bg-raised p-3; }
-.md pre code { @apply bg-transparent p-0 text-fg; }
 .md h1, .md h2, .md h3 { @apply mb-1 mt-3 font-semibold; }
 .md a { @apply text-accent hover:underline; }
 .md blockquote { @apply my-2 border-l-2 border-line pl-3 text-fg-muted; }
+
+/*
+ * A code block or a diagram, as Streamdown draws them in every markdown of the portal: one surface. Streamdown makes
+ * each a bordered frame with a header strip for the language and a second bordered box inside for the code; here the
+ * frame is the only box, and its language and buttons are one small chip in its top right corner, over the code. A
+ * pointer shows the chip as it comes over the block (or focus does, inside it); on a screen with no pointer it is
+ * always there. On a long block the chip stays in view as the conversation scrolls, as Streamdown's bar did.
+ * The selectors are Streamdown's own: its data attributes, and the order it draws the parts in (the label first,
+ * then the buttons, then the code), since a diagram's label and body have no attribute of their own. The surface is
+ * the raised colour, unless what the markdown sits on is that colour already and sets `--code-surface` (a whole colour).
+ */
+:is([data-streamdown="code-block"], [data-streamdown="mermaid-block"]) {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 0;
+  padding: 0; border: 0; border-radius: 12px; background: var(--code-surface, rgb(var(--raised)));
+}
+/* Every part in the one row: the code fills it, and the label and the buttons lie over its top right. */
+:is([data-streamdown="code-block"], [data-streamdown="mermaid-block"]) > * { grid-row: 1; grid-column: 1 / -1; min-width: 0; }
+:is([data-streamdown="code-block-header"], [data-streamdown="mermaid-block"] > :first-child) {
+  grid-column: 2; align-self: start; position: sticky; top: 6px; z-index: 10; height: 26px; margin-top: 6px; padding: 0 4px 0 8px;
+  border-radius: 7px 0 0 7px; background: var(--code-surface, rgb(var(--raised))); color: rgb(var(--fg-faint)); font-size: 11px; line-height: 1;
+}
+:is([data-streamdown="code-block-header"], [data-streamdown="mermaid-block"] > :first-child) > span { margin: 0; }
+/* A fence that names no language has nothing to say there. */
+[data-streamdown="code-block-header"][data-language=""] { display: none; }
+:is([data-streamdown="code-block"], [data-streamdown="mermaid-block"]) > :has(> [data-streamdown$="-actions"]) {
+  grid-column: 3; align-self: start; top: 6px; height: 26px; margin-top: 6px;
+}
+/* The buttons reach the block's right edge, so that a long first line does not show on both sides of them; the corner
+   is the block's own curve. Scoped to the block so that it outweighs Streamdown's `supports-[backdrop-filter]:`
+   classes, which Tailwind puts last. */
+:is([data-streamdown="code-block"], [data-streamdown="mermaid-block"]) [data-streamdown$="-actions"] {
+  height: 26px; gap: 2px; padding: 0 6px 0 3px; border: 0; border-radius: 0 6px 0 0; background: var(--code-surface, rgb(var(--raised))); backdrop-filter: none;
+}
+/* The buttons on the chip, not the rows of the menu a diagram's Download opens under its own (one more box down). */
+:is([data-streamdown$="-actions"] > button, [data-streamdown$="-actions"] > * > button) { display: grid; place-items: center; width: 24px; height: 24px; padding: 0; border-radius: 6px; color: rgb(var(--fg-subtle)); }
+:is([data-streamdown$="-actions"] > button, [data-streamdown$="-actions"] > * > button):hover { color: rgb(var(--fg)); background: rgb(var(--fg) / .08); }
+/* The code: no box of its own, and no `pre` box either. It scrolls sideways when a line is wider than the block. */
+[data-streamdown="code-block-body"] {
+  padding: 12px 16px; border: 0; border-radius: inherit; background: transparent; font-size: .85em; line-height: 1.6;
+}
+[data-streamdown="code-block-body"] > pre { margin: 0; padding: 0; border-radius: 0; background: transparent; }
+[data-streamdown="code-block-body"] code { padding: 0; border-radius: 0; background: none; font-size: inherit; color: rgb(var(--fg)); }
+/* A diagram's: no frame inside the frame, and its zoom buttons flat on the same surface. */
+[data-streamdown="mermaid-block"] > :has(> [data-streamdown="mermaid"]) { border: 0; border-radius: inherit; background: transparent; }
+[data-streamdown="mermaid-block"] [data-streamdown="mermaid"] > * > :has(> button) { border: 0; background: var(--code-surface, rgb(var(--raised))); backdrop-filter: none; }
+@media (hover: hover) {
+  :is([data-streamdown="code-block-header"], [data-streamdown="mermaid-block"] > :first-child),
+  :is([data-streamdown="code-block"], [data-streamdown="mermaid-block"]) > :has(> [data-streamdown$="-actions"]),
+  [data-streamdown="mermaid-block"] [data-streamdown="mermaid"] > * > :has(> button) { opacity: 0; transition: opacity .15s; }
+  :is([data-streamdown="code-block"], [data-streamdown="mermaid-block"]):is(:hover, :focus-within) :is(
+    [data-streamdown="code-block-header"], [data-streamdown="mermaid-block"] > :first-child, :has(> [data-streamdown$="-actions"]),
+    [data-streamdown="mermaid"] > * > :has(> button)
+  ) { opacity: 1; }
+}
 
 /* A single composer surface, with controls anchored inside its lower edge. */
 .prompt-shell {

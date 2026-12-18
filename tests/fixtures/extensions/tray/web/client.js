@@ -5,6 +5,8 @@
  *
  *   chat.tray          a chip "Following" while a shell command of the chat's runs, counting from its start
  *   chat.model.menu    a row in the model menu that says the chat and how many models the menu lists
+ *   chat.effort.menu   a switch "Replay slowly" at the bottom of the effort menu, kept per chat in the module, with a mark
+ *                      "slow" after the effort pill while it is on
  *   chat.tool.action   "Follow" beside the head of a shell call's card (`head`)
  *   chat.panel         "Replay": the chat's own conversation drawn again with `ui.Transcript`, given the chat; "Bare replay":
  *                      the same without it
@@ -38,6 +40,29 @@ export default function (portal) {
   portal.slots.register("chat.model.menu", {
     id: "row",
     component: ({ chat, models }) => h("p", { "data-testid": "menu-row", className: "px-3 py-1.5 text-xs" }, `Replays of ${chat.id} run on one of ${models.length} models`),
+  });
+
+  // Per chat, in the module: the row and the mark read and change the same value, and both are drawn again on a change.
+  const slow = new Map();
+  const watchers = new Set();
+  const useSlow = (chatId) => {
+    const [, redraw] = React.useReducer((n) => n + 1, 0);
+    React.useEffect(() => {
+      watchers.add(redraw);
+      return () => watchers.delete(redraw);
+    }, []);
+    return [slow.get(chatId) === true, (on) => { slow.set(chatId, on); watchers.forEach((w) => w()); }];
+  };
+  portal.slots.register("chat.effort.menu", {
+    id: "slow",
+    component: ({ chat }) => {
+      const [on, set] = useSlow(chat.id);
+      return h("button", { type: "button", role: "switch", "aria-checked": on, "data-testid": "effort-row", onClick: () => set(!on) }, `Replay ${chat.id} slowly`);
+    },
+    mark: ({ chat }) => {
+      const [on] = useSlow(chat.id);
+      return on ? h("span", { "data-testid": "effort-mark" }, "slow") : null;
+    },
   });
 
   portal.slots.register("chat.tool.action", {

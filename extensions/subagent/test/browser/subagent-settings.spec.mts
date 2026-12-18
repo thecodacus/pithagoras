@@ -3,8 +3,8 @@ import { test, expect, mockPortal, reply } from '../../../../tests/browser/porta
 
 /**
  * The subagent extension's page in Settings (src/web/SubagentSettings.tsx), over what its server half would answer: how
- * a subagent runs against the agent, how many run at once, the model, whether their chats are kept, and whether they work
- * in their chat's mode, each saved as it is chosen.
+ * a subagent runs against the agent, how many run at once, the model, whether their chats are kept, whether they work
+ * in their chat's mode, and whether a workflow runs in the background, each saved as it is chosen.
  */
 test.use({ installed: ['extensions/subagent'] });
 
@@ -14,7 +14,7 @@ const BASE = '/api/x/pithagoras-subagent';
 async function portal(page: Page, { down = false } = {}) {
   const sent: unknown[] = [];
   const failing = { down };
-  const state = { mode: 'interrupt', maxParallel: 1, maxParallelLimit: 16, model: 'auto', keep: false, inheritMode: true };
+  const state = { mode: 'interrupt', maxParallel: 1, maxParallelLimit: 16, model: 'auto', keep: false, inheritMode: true, maxWorkflowAgents: 20, maxWorkflowAgentsLimit: 200, workflowBackground: true };
   await mockPortal(page, ({ path, method, json }) => {
     // Settings lists the extension as the portal has it installed.
     if (path === '/api/extensions' && method === 'GET') return { settingsPath: '/a/settings.json', extensions: [{ spec: 'extensions/subagent', name: 'pithagoras-subagent', version: '0.2.0', settings: [] }] };
@@ -132,4 +132,21 @@ test("subagents work in the chat's mode unless switched off here", async ({ page
   await inherit.click();
   await expect(inherit).toBeChecked();
   expect(sent).toEqual([{ inheritMode: false }, { inheritMode: true }]);
+});
+
+test('workflows run in the background, whatever the mode, unless switched off here', async ({ page }) => {
+  const { sent } = await portal(page);
+  await page.goto('/settings/x/pithagoras-subagent');
+  // The mode is a subagent's: Interrupt is chosen, and a workflow still runs in the background.
+  await expect(settings(page).getByRole('radio', { name: /Interrupt/ })).toBeChecked();
+  const background = settings(page).getByRole('switch', { name: 'Workflows in the background' });
+  await expect(background).toBeChecked();
+  await expect(settings(page).getByText(/Off, the agent waits for the workflow's result, and the chat's Stop stops it/)).toBeVisible();
+  // The switch moves before its save is sent: the saves are waited for.
+  await background.click();
+  await expect(background).not.toBeChecked();
+  await expect.poll(() => sent).toEqual([{ workflowBackground: false }]);
+  await background.click();
+  await expect(background).toBeChecked();
+  await expect.poll(() => sent).toEqual([{ workflowBackground: false }, { workflowBackground: true }]);
 });
