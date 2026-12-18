@@ -192,7 +192,7 @@ export function SubagentSettings() {
             </button>
           </div>
         </div>
-        <div data-setting={t("Keep subagent chats")} className="rounded-xl border border-line bg-raised/40 p-3">
+        <div data-setting={t("Keep subagent chats")}>
           <ui.SwitchRow
             title={t("Keep subagent chats")}
             detail={t("Each subagent's chat is listed under its chat as a sub-chat, and the agent can give it a further task by its id. Off, it is only opened from the agents panel, and is not given more. Either way it is deleted with its chat.")}
@@ -201,7 +201,7 @@ export function SubagentSettings() {
             onChange={(keep) => void change({ keep })}
           />
         </div>
-        <div data-setting={t("Subagents work in the chat's mode")} className="rounded-xl border border-line bg-raised/40 p-3">
+        <div data-setting={t("Subagents work in the chat's mode")}>
           <ui.SwitchRow
             title={t("Subagents work in the chat's mode")}
             detail={t("A subagent's chat is made in the mode of the chat it works for — code mode, a mode you made, an extension's — with that mode's tools and instructions. Off, it works in Standard mode, without the code tool and the instructions, but never with a tool the mode switched off. One kept keeps the mode it was made in.")}
@@ -219,7 +219,7 @@ export function SubagentSettings() {
           </div>
           <AgentsField value={s.maxWorkflowAgents} limit={s.maxWorkflowAgentsLimit} disabled={busy} onChange={(maxWorkflowAgents) => void change({ maxWorkflowAgents })} />
         </div>
-        <div data-setting={t("Workflows in the background")} className="rounded-xl border border-line bg-raised/40 p-3">
+        <div data-setting={t("Workflows in the background")}>
           <ui.SwitchRow
             title={t("Workflows in the background")}
             detail={t("A workflow's call returns at once, whatever the mode above: the chat stays free while its agents work, you can go on talking to the agent, and the result arrives as a message. Stop it from its card or the Swarm panel. Off, the agent waits for the workflow's result, and the chat's Stop stops it. In the background the agent and the workflow's agents can run at once: on local hosting that is several model calls at the same time.")}
