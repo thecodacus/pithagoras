@@ -88,9 +88,14 @@ test("where the browser keeps nothing, what was pinned and opened lasts as long 
     pinPanel("full/a", true, all);
     assert.deepEqual(pinPanel("full/b", true, all), ["full/a", "full/b"]);
     assert.deepEqual(pinnedPanels(), ["full/a", "full/b"]);
+    // Another tab that writes one the browser keeps: that is what there is, not what this page could not keep.
+    (globalThis as any).localStorage = { getItem: () => JSON.stringify(["other/x"]), setItem: () => { throw new Error("full"); }, removeItem: () => {} };
+    assert.deepEqual(pinnedPanels(), ["other/x"]);
     // Blocked: nothing can be read or written.
     Object.defineProperty(globalThis, "localStorage", { configurable: true, get: () => { throw new Error("blocked"); } });
-    assert.deepEqual(pinPanel("full/a", false, all), ["full/b"]);
+    pinPanel("blocked/a", true, all);
+    assert.deepEqual(pinPanel("blocked/b", true, all), ["blocked/a", "blocked/b"]);
+    assert.deepEqual(pinPanel("blocked/a", false, all), ["blocked/b"]);
     rememberPanel("blocked/a");
     rememberPanel("blocked/b");
     assert.deepEqual(recentPanels(), ["blocked/b", "blocked/a"]);

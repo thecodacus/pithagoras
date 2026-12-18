@@ -16,16 +16,17 @@ export function recentPanels(): string[] {
 }
 
 /**
- * The lists this page wrote that the browser did not keep (its storage blocked, or full): they last as long as the
- * page does, instead of each change starting again from what was there before. One the browser kept is read from it,
- * as another tab may have changed it since.
+ * The lists this page wrote that the browser did not keep (its storage blocked, or full), with what the browser had
+ * then (`was`): they last as long as the page does, instead of each change starting again from what was there before,
+ * until another tab writes one the browser keeps. One the browser kept is read from it, as another tab may change it.
  */
-const unkept = new Map<string, string[]>();
+const unkept = new Map<string, { keys: string[]; was: string | null }>();
 
 /** A list of panels' keys kept under `name`. What cannot be read is none. */
 function readKeys(name: string): string[] {
   const mine = unkept.get(name);
-  if (mine) return mine;
+  if (mine && local.get(name) === mine.was) return mine.keys;
+  unkept.delete(name);
   try {
     const kept = JSON.parse(local.get(name) ?? "[]");
     return Array.isArray(kept) ? kept.filter((key): key is string => typeof key === "string") : [];
@@ -36,9 +37,10 @@ function readKeys(name: string): string[] {
 
 function writeKeys(name: string, keys: string[]): string[] {
   const text = JSON.stringify(keys);
+  const was = local.get(name);
   local.set(name, text);
   if (local.get(name) === text) unkept.delete(name);
-  else unkept.set(name, keys);
+  else unkept.set(name, { keys, was });
   return keys;
 }
 

@@ -60,9 +60,10 @@ export function PanelDrawer({
   const [pins, setPins] = useState(pinnedPanels);
   // Its panel is there: its extension has said of it. One loading, failed or taken out is not, and its pin waits.
   const there = (key: string) => entries.some((entry) => entry.key === key && says[key]);
-  // Pinned, with a place in the header: the first four of those there.
+  // With a place in the header: the first four of those there. Pinned, on its tile and to be unpinned, is any the
+  // person pinned, one waiting for a place too.
   const pinned = activePins(pins, there);
-  const isPinned = (key: string) => pinned.includes(key);
+  const isPinned = (key: string) => pins.includes(key);
   const full = pinned.length >= PIN_LIMIT;
   // Shown, as its button was before the drawer: what its extension has said of, and not hidden unless open. One whose
   // hook failed said nothing.

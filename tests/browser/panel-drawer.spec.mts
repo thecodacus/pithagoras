@@ -220,7 +220,8 @@ test("a pin waits for its extension, and one pinned while it loads waits behind 
   await expect.poll(() => pinnedNames(page)).toEqual(['Metrics', 'Logs', 'Database', 'Calendar']);
   await openPanels(page);
   await expect(panelDrawer(page).getByRole('status')).toHaveText('4 of 4 pinned. Unpin one to pin another.');
-  await expect(pinOf(page, 'Console')).toHaveAttribute('aria-disabled', 'true');
+  // Waiting, it is pinned still, and can be unpinned.
+  await expect(unpinOf(page, 'Console')).not.toHaveAttribute('aria-disabled', 'true');
   // One unpinned, it has its place.
   await unpinOf(page, 'Metrics').click();
   await expect.poll(() => pinnedNames(page)).toEqual(['Logs', 'Database', 'Calendar', 'Console']);

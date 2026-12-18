@@ -208,7 +208,8 @@ first. Up to four panels can be pinned; a phone's header shows the first two,
 and the drawer lists them all, marked. With four pinned, the pin on the others
 says to unpin one first. Pins are kept in this browser, in the order you pinned
 them. A pinned panel that its extension hides in a chat (Subagents, before the
-chat has any) stays in the drawer there, marked, with no button in the header.
+chat has any) stays in the drawer there, marked, with no button in the header,
+and keeps its place among the four for the chats where it is shown.
 One whose extension is still loading, failed to load or was taken out waits for
 it, without holding one of the four places; if four others were pinned in the
 meantime, it waits until one of them is unpinned.
