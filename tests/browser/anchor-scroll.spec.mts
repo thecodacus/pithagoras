@@ -45,10 +45,10 @@ test("scrolled up and back down to the end while an answer grows, it is not take
   expect(lowest).toBeGreaterThanOrEqual(atEnd - 2);
 });
 
-test("an answer that starts with reasoning and a tool call is held at the start of its steps", async ({ page }) => {
+for (const [kind, start] of [["thinks", "reasoning and a tool call"], ["tools", "a message that only calls a tool"]]) test(`an answer that starts with ${start} is held at the start of its steps`, async ({ page }) => {
   await page.setViewportSize({ width: 900, height: 600 });
   await page.addInitScript(() => localStorage.setItem("pithagoras.anchorFollow", "1"));
-  await page.goto("/tests/chat.html?phase=model&answers=thinks");
+  await page.goto(`/tests/chat.html?phase=model&answers=${kind}`);
   const box = page.getByRole("textbox").last();
   await box.click();
   await box.fill("Eine Frage");
@@ -62,4 +62,32 @@ test("an answer that starts with reasoning and a tool call is held at the start 
   });
   await expect.poll(stepsFromTop).toBeLessThanOrEqual(2);
   expect(await left(page)).toBeGreaterThan(100);
+});
+
+test("a message held back as queued mid-run does not take the view to the answer before; once taken in, its answer is held", async ({ page }) => {
+  await page.setViewportSize({ width: 900, height: 600 });
+  await page.addInitScript(() => localStorage.setItem("pithagoras.anchorFollow", "1"));
+  await page.goto("/tests/chat.html?phase=turns&answers=queued");
+  const box = page.getByRole("textbox").last();
+  await box.click();
+  await box.fill("Eine Frage");
+  const before = await scroller(page).evaluate((el) => el.scrollTop);
+  // Every frame while it waits as queued: the view does not go up.
+  const lowest = scroller(page).evaluate((el) => new Promise<number>((done) => {
+    let low = el.scrollTop;
+    const t0 = performance.now();
+    const tick = () => {
+      low = Math.min(low, el.scrollTop);
+      if (performance.now() - t0 > 700) done(low); else requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  }));
+  await box.press("Enter");
+  expect(await lowest).toBeGreaterThanOrEqual(before - 2);
+  await expect(page.getByText("Line 12 of the new answer")).toBeVisible();
+  const startFromTop = () => scroller(page).evaluate((el) => {
+    const row = [...el.querySelectorAll<HTMLElement>("[data-key]")].find((r) => r.textContent?.includes("Line 1 of the new answer"));
+    return row ? Math.abs(row.getBoundingClientRect().top - el.getBoundingClientRect().top) : Infinity;
+  });
+  await expect.poll(startFromTop).toBeLessThanOrEqual(2);
 });

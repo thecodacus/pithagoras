@@ -837,7 +837,12 @@ export function Chat({
   // pending is set when sending — as the setting is then, turned in Settings
   // while this chat stayed drawn behind it — and placed once the first row of
   // the answer is drawn.
-  const pendingAnchor = useRef(false);
+  // Pending: which send it is (to be let go by that send only), in which chat,
+  // and the last thing said before it — the anchor waits for something said
+  // after that, so a message held back as queued mid-run does not put it on
+  // the answer before.
+  const pendingAnchor = useRef<{ chat: string; after: string | undefined } | null>(null);
+  // The row held, by its `data-key`.
   const anchorFor = useRef<string | null>(null);
   const lastSpoken = useRef<string | null>(null);
   // Interrupted or failed, the process is gone: nothing it started is still going.
@@ -905,12 +910,12 @@ export function Chat({
     }
     return undefined;
   }, [items]);
-  // The entry following the last thing said: the start of the answer that
-  // the anchor follow puts at the top edge (see use-anchor-follow).
-  const anchorId = useMemo(() => {
-    if (!lastSaid) return undefined;
+  // The entries following the last thing said: the answer whose start the
+  // anchor follow puts at the top edge (see use-anchor-follow).
+  const answerIds = useMemo(() => {
+    if (!lastSaid) return [];
     const i = items.findIndex((it) => it.id === lastSaid);
-    return i >= 0 && i + 1 < items.length ? items[i + 1].id : undefined;
+    return i >= 0 ? items.slice(i + 1).map((it) => it.id) : [];
   }, [items, lastSaid]);
   // A switch to another version, by the message clicked: until the chat has
   // loaded again without it, a second click would ask about a message that is
@@ -1014,7 +1019,7 @@ export function Chat({
   // view to the end from wherever it was being read.
   useEffect(() => {
     setShown(PAGE);
-    pendingAnchor.current = false;
+    pendingAnchor.current = null;
     anchorFor.current = null;
   }, [session.id]);
   // Added above without moving what is being read.
@@ -1280,20 +1285,26 @@ export function Chat({
     const box = scroller.ref.current;
     const rows = list.current;
     if (!box || !rows || !box.clientHeight) return;
-    // The answer's first entry is its own row — or, reasoning or a tool call,
-    // a step in a group, the row being the group named after its first step
-    // (see groupSteps); a step's own row has no `data-key`.
-    const row = (id: string) =>
-      rows.querySelector<HTMLElement>(`[data-key="${CSS.escape(id)}"], [data-key="${CSS.escape(`steps:${id}`)}"]`);
+    const keyed = (key: string) => rows.querySelector<HTMLElement>(`[data-key="${CSS.escape(key)}"]`);
     let placing = false;
-    if (pendingAnchor.current && anchorId && row(anchorId)) {
-      pendingAnchor.current = false;
-      anchorFor.current = anchorId;
-      placing = true;
+    const pending = pendingAnchor.current;
+    if (pending && pending.chat === session.id && lastSaid !== pending.after) {
+      // The answer's start is the first of its entries that is a row: its own,
+      // or — reasoning or a tool call — the group of steps named after the first
+      // (see groupSteps). An entry may be no row at all: a message that only
+      // called a tool, whose call is then the group's first step.
+      for (const id of answerIds) {
+        const key = keyed(id) ? id : keyed(`steps:${id}`) ? `steps:${id}` : null;
+        if (!key) continue;
+        pendingAnchor.current = null;
+        anchorFor.current = key;
+        placing = true;
+        break;
+      }
     }
-    const id = anchorFor.current;
-    if (!id) return;
-    const el = row(id);
+    const key = anchorFor.current;
+    if (!key) return;
+    const el = keyed(key);
     if (!el) return;
     // Placed the first time where the chat was following (or held at the last
     // answer's start); after that, only while it is still held.
@@ -1302,7 +1313,7 @@ export function Chat({
       return;
     }
     scroller.anchorTo(box, el.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop);
-  }, [items, anchorId, voiceMode]);
+  }, [items, answerIds, voiceMode]);
 
   useEffect(() => () => resizeCleanupRef.current?.(), []);
 
@@ -1363,6 +1374,7 @@ export function Chat({
         changeInput("");
       } else clearBox();
     }
+    const anchor = anchorFollow() ? { chat: sent, after: lastSaid } : null;
     const run = async () => {
       try {
         let listed = commands;
@@ -1382,7 +1394,8 @@ export function Chat({
           return;
         }
         setSendingIn((l) => [...l, sent]);
-        pendingAnchor.current = anchorFollow();
+        // Not for a chat left while the commands were waited for.
+        if (currentSession.current === sent) pendingAnchor.current = anchor;
         try {
           // Mid-run, typed words steer the run — taken in after the step it is on
           // — rather than waiting for it to finish, which on a long run looked
@@ -1398,9 +1411,9 @@ export function Chat({
           setSendingIn((l) => without(l, sent));
         }
       } catch (e) {
-        // Not sent, so no answer is coming: nothing to hold, and the anchor
-        // would otherwise land on the last answer with the next event.
-        pendingAnchor.current = false;
+        // Not sent, so no answer is coming: nothing to hold. Only this send's
+        // anchor: another chat's, sent since, still waits for its answer.
+        if (anchor && pendingAnchor.current === anchor) pendingAnchor.current = null;
         if (fromBox) putBack(sent, msg, images);
         throw e;
       }
