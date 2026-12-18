@@ -68,11 +68,12 @@ export type MarkdownProps = Omit<StreamdownProps, "animated" | "plugins" | "shik
  * Every markdown the portal draws: a reply, a note, a pull request, a
  * subagent's report. One place for what they have in common — the pictures
  * that may load (see `foreignPictureHost`) and Streamdown's own props, which it
- * memoises by identity and so must not be made anew with each draw. Its code
- * theme is its default, which is also the one the portal wants.
+ * memoises by identity and so must not be made anew with each draw. A code
+ * block has no line numbers unless a caller asks for them; how it looks is
+ * index.css's (one surface, its language and buttons in a corner of it).
  */
 export const Markdown = memo(function Markdown({ animated, diagram, components, ...props }: MarkdownProps) {
   const plugins = useMemo(() => (diagram ? { mermaid: diagram } : undefined), [diagram]);
   const own = useMemo(() => (components ? { ...components, ...GUARDS } : GUARDS), [components]);
-  return <Streamdown {...props} animated={animated ? ANIMATED : undefined} plugins={plugins} components={own} />;
+  return <Streamdown lineNumbers={false} {...props} animated={animated ? ANIMATED : undefined} plugins={plugins} components={own} />;
 });
