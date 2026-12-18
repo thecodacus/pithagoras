@@ -1,7 +1,7 @@
 import { fileURLToPath } from 'node:url';
 import { type Page } from '@playwright/test';
 import { buildExtension } from '../../packages/extension-api/build.mjs';
-import { test, expect, mockPortal, extensionOnDisk, DONE } from './portal-mock';
+import { test, expect, mockPortal, extensionOnDisk, DONE, togglePanel } from './portal-mock';
 
 /**
  * An extension written in TypeScript and JSX, bundled with
@@ -38,7 +38,7 @@ test('a bundled extension draws with the portal\'s React, its own stylesheet, an
   });
   await portal(page);
   await page.goto('/s/a');
-  await page.getByRole('button', { name: 'Bundled', exact: true }).click();
+  await togglePanel(page, 'Bundled');
   const panel = page.locator('.bundled-sample');
   // useState, imported from "react" by the bundle, keeps its count: the hooks are the portal's.
   await panel.getByRole('button', { name: 'Count 0' }).click();

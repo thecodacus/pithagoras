@@ -164,6 +164,8 @@ test('an extension\'s panel is opened from the chat\'s header, talks to its exte
   const { said, hears } = await portal(page, undefined, undefined, ['tests/fixtures/extensions/console', 'tests/fixtures/extensions/viewer']);
   await page.goto('/s/a');
   // The extension's own control in the header is the size of the panel drawer's button beside it.
+  await expect(header(page).getByRole('button', { name: "Pin the agent's last reply to Notes", exact: true })).toBeVisible();
+  await expect(panelsButton(page)).toBeVisible();
   const sizes = await header(page).getByRole('button').evaluateAll((items) => Object.fromEntries(items.map((b) => [b.getAttribute('aria-label'), [b.getBoundingClientRect().height, b.querySelector('svg')?.getBoundingClientRect().width]])));
   expect(sizes["Pin the agent's last reply to Notes"]).toEqual(sizes.Panels);
   // Its panel is in the drawer, shut.
