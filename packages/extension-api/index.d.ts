@@ -185,10 +185,12 @@ export interface AvatarProps {
 export interface SlotMap {
   /**
    * A panel beside the conversation, docked, floated and sized like the
-   * portal's own. The chat's header has its button. `header` is drawn in its
-   * head in place of its title (tabs, a count), `actions` before its close
-   * button. `useButton` is a hook, called as the chat's header is drawn: how
-   * its button is for this chat. `name` is a name of its own that
+   * portal's own. It is listed in the chat's panel drawer, the + in its
+   * header. `header` is drawn in its head in place of its title (tabs, a
+   * count), `actions` before its close button. `useButton` is a hook, called
+   * as the chat's header is drawn: how its tile in the drawer is for this chat
+   * (`hidden` leaves it out until it is open, `live` puts a dot on it and on
+   * the drawer's button). `name` is a name of its own that
    * `portal.panels.open(name, params)` reaches it by, from anywhere: the
    * subagent extension's goes by "agents", the terminal's by "terminal".
    * Of two extensions that name a panel alike, the one first in the slot's
@@ -208,7 +210,7 @@ export interface SlotMap {
     };
     props: PanelProps;
   };
-  /** A control in the chat's header, before the panels' buttons. */
+  /** A control in the chat's header, before the button of its panel drawer. */
   "chat.header.action": { entry: {}; props: ChatProps };
   /** There for as long as the chat is on screen, drawing nothing: it listens, and opens a panel when there is something to see. */
   "chat.background": { entry: {}; props: ChatProps };

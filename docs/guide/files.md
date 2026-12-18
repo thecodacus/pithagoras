@@ -1,6 +1,6 @@
 # Files
 
-The folder icon in a chat's header opens **Files**: the folder the chat works
+**Files** in a chat's [panel drawer](#panels) opens the folder the chat works
 in, beside the conversation, where the browser and the terminal open. It is the
 same folder the agent reads and writes, so what it produces can be looked at,
 changed or taken away without a shell on the host.
@@ -187,6 +187,18 @@ the agent from the start, and an edit that is not saved in the chat's Files stay
 with the chat until voice mode is over.
 
 ## Panels
+
+A chat's panels are in its panel drawer: the **+** at the right of the chat's
+header. It opens under the button with a search box at the top, a row of the
+panels you opened from it last, and under that every panel the installed
+extensions bring, Files, Git, the terminal and the rest, which scrolls when
+there are many. Typing narrows it to the panels whose name has what you typed;
+the arrow keys move through what it found and <kbd>Enter</kbd> opens one
+(<kbd>Enter</kbd> in the search box opens the first). A panel that is open is
+marked, and choosing it closes it. A dot on the **+**, and on a panel's tile,
+says something in a closed panel is at work. <kbd>Esc</kbd>, a click outside it
+and opening a panel close the drawer. The row of recent panels is kept in this
+browser, and is not shown while you search.
 
 At most two panels are open beside the conversation. Opening a third closes the
 one that has been open longest — unless Files has an edit that is not saved, in

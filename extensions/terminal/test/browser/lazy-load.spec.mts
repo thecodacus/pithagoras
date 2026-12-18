@@ -1,5 +1,5 @@
 import { type Page } from '@playwright/test';
-import { test, expect, mockPortal } from '../../../../tests/browser/portal-mock';
+import { test, expect, mockPortal, togglePanel, openPanels, panelTile } from '../../../../tests/browser/portal-mock';
 
 test.use({ installed: ['extensions/terminal'] });
 
@@ -30,7 +30,8 @@ test('the first draw of a chat does not fetch the terminal emulator', async ({ p
   const files = await portal(page);
   await page.goto('/s/a');
   // The terminal is there, and its shell is not fetched.
-  await expect(page.getByRole('button', { name: 'Terminal', exact: true })).toBeVisible();
+  await openPanels(page);
+  await expect(panelTile(page, 'Terminal')).toBeVisible();
   expect(files.filter((f) => SHELL.test(f) || /@xterm/.test(f))).toEqual([]);
 });
 
@@ -38,7 +39,7 @@ test("a terminal whose file cannot be fetched is said so in its own tab, and the
   await portal(page);
   await page.route(SHELL, (route) => route.fulfill({ status: 404, body: 'not found' }));
   await page.goto('/s/a');
-  await page.getByRole('button', { name: 'Terminal', exact: true }).click();
+  await togglePanel(page, 'Terminal');
   await page.getByRole('tab', { name: 'Your shell' }).click();
   const note = page.getByRole('alert').filter({ hasText: 'could not be loaded' });
   await expect(note).toBeVisible();

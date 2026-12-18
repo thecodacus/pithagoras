@@ -1,4 +1,4 @@
-import { test, expect } from '../../../../tests/browser/portal-mock';
+import { test, expect, togglePanel } from '../../../../tests/browser/portal-mock';
 
 // Files, as a portal that ships it has it.
 test.use({ installed: ['extensions/files'] });
@@ -21,7 +21,7 @@ test('the size of a file in Files goes up to gigabytes', async ({ page }) => {
   );
   await page.setViewportSize({ width: 1300, height: 800 });
   await page.goto('/tests/chat.html?phase=tools');
-  await page.getByRole('button', { name: 'Files', exact: true }).click();
+  await togglePanel(page, 'Files');
   const row = (name: string) => page.getByRole('button', { name: new RegExp(`^${name}`) });
   await expect(row('tiny.txt')).toContainText('700 B');
   await expect(row('small.txt')).toContainText('1.5 KB');

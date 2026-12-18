@@ -1,4 +1,4 @@
-import { test, expect } from '../../../../tests/browser/portal-mock';
+import { test, expect, togglePanel } from '../../../../tests/browser/portal-mock';
 
 // Files, as a portal that ships it has it.
 test.use({ installed: ['extensions/files'] });
@@ -13,7 +13,7 @@ test("a chat's full path is not drawn under its title, and the Files panel shows
   // The chat's header does not carry the path. (The sidebar is mounted only by the full app: hidden-paths.spec and mobile.spec check it.)
   await expect(page.getByText('/workspaces/pithagoras', { exact: true })).toHaveCount(0);
 
-  await page.getByRole('button', { name: 'Files', exact: true }).click();
+  await togglePanel(page, 'Files');
   await expect(page.getByRole('button', { name: 'notes.md 4 B' })).toBeVisible();
   await expect(page.getByTestId('files-full-path')).toHaveCount(0);
 

@@ -62,8 +62,8 @@ What the extension draws beside a chat, for every subagent of the
 [subagent protocol](/guide/extensions#the-subagent-protocol) — its own and
 any other extension's:
 
-- **The Subagents panel** (its button in the chat's header, there once the chat
-  has had one, with a dot while one is working): a tab for each subagent, what
+- **The Subagents panel** (in the chat's panel drawer once the chat has had
+  one, with a dot while one is working): a tab for each subagent, what
   it was asked, its replies and tool calls drawn as the chat draws its own (read
   from its own chat), how long it has run, **Open as chat**, a box to tell it
   something while it works, and **Stop**.

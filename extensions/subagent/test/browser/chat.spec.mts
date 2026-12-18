@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { type Page } from '@playwright/test';
-import { test, expect, extensionOnDisk, openSteps } from '../../../../tests/browser/portal-mock';
+import { test, expect, extensionOnDisk, openSteps, togglePanel, openPanels, panelsButton, panelTile } from '../../../../tests/browser/portal-mock';
 
 /**
  * What the subagent extension draws beside a chat (src/client.tsx, src/Panel.tsx, src/ModelRow.tsx), on the portal's
@@ -19,8 +19,10 @@ test('every subagent of the protocol is in the panel beside the chat, a running 
   await page.goto('/tests/chat.html?phase=agents');
   // The calls are one run of steps, which shows its newest until it is opened.
   await openSteps(page);
-  // The header's button, while the chat has any; the tray, only the one at work.
-  await expect(page.locator('.chat-header').getByRole('button', { name: 'Subagents', exact: true })).toBeVisible();
+  // In the panel drawer, while the chat has any; the tray, only the one at work.
+  await openPanels(page);
+  await expect(panelTile(page, 'Subagents')).toBeVisible();
+  await page.keyboard.press('Escape');
   await expect(tray(page).getByRole('button', { name: /Deploy audit/ })).toBeVisible();
   await expect(tray(page).getByRole('button', { name: /Changelog/ })).toHaveCount(0);
   // Watch while it runs, Open once it is over, without opening the card; nothing on a tool that only reports as it runs.
@@ -243,7 +245,7 @@ test('the stream of a child chat is closed with the panel that draws it, and ope
   await expect(panel(page).getByText('Answered')).toBeVisible();
   // The body of a stream here ends at once, so an open one reconnects every few seconds.
   await connected(2);
-  await page.locator('.chat-header').getByRole('button', { name: 'Subagents', exact: true }).click();
+  await togglePanel(page, 'Subagents');
   await expect(panel(page)).toHaveCount(0);
   const before = connects.length;
   for (let i = 0; i < 4; i++) await page.clock.runFor(5000);
@@ -280,7 +282,7 @@ test.describe('without the extension', () => {
     // What the tray has besides, the chat's jobs and statuses, is there all the same.
     await expect(tray(page).getByText('npm run dev -- --port 5173')).toBeVisible();
     await expect(tray(page).getByRole('button', { name: /Deploy audit/ })).toHaveCount(0);
-    await expect(page.locator('.chat-header').getByRole('button', { name: 'Subagents', exact: true })).toHaveCount(0);
+    await expect(panelsButton(page)).toHaveCount(0);
     await expect(card(page, 'subagent').getByRole('button', { name: 'Watch' })).toHaveCount(0);
   });
 });
