@@ -4,7 +4,7 @@ import { failedIn } from "../extensions/loader";
 import { titleOf, type ChatProps, type Registered } from "../extensions/slots";
 import { t } from "../i18n";
 import { useLeaveRef } from "../motion";
-import { matchPanels, pinnedPanels, pinPanel, PIN_LIMIT, PINS_ON_A_PHONE, recentPanels, rememberPanel } from "../panel-drawer";
+import { activePins, matchPanels, pinnedPanels, pinPanel, PIN_LIMIT, PINS_ON_A_PHONE, recentPanels, rememberPanel } from "../panel-drawer";
 import { useDismiss } from "../use-dismiss";
 import { ErrorBoundary } from "./ErrorBoundary";
 
@@ -58,23 +58,28 @@ export function PanelDrawer({
     [],
   );
   const [pins, setPins] = useState(pinnedPanels);
-  const isPinned = (key: string) => pins.includes(key);
+  // Its panel is there: its extension has said of it. One loading, failed or taken out is not, and its pin waits.
+  const there = (key: string) => entries.some((entry) => entry.key === key && says[key]);
+  // Pinned, with a place in the header: the first four of those there.
+  const pinned = activePins(pins, there);
+  const isPinned = (key: string) => pinned.includes(key);
+  const full = pinned.length >= PIN_LIMIT;
   // Shown, as its button was before the drawer: what its extension has said of, and not hidden unless open. One whose
   // hook failed said nothing.
   const shown = (entry: Entry) => Boolean(says[entry.key]) && (!says[entry.key].hidden || opened.includes(entry.key));
   // Listed in the drawer: those shown, and one pinned that its extension hides in this chat, so that it can be let go.
   const listed = entries.filter((entry) => shown(entry) || (says[entry.key] && isPinned(entry.key)));
   const live = listed.some((entry) => says[entry.key].live && !opened.includes(entry.key));
+  const pin = (entry: Entry) => {
+    const unpinning = isPinned(entry.key);
+    setPins(pinPanel(entry.key, !unpinning, there));
+    // Hidden here, its tile leaves the drawer with its pin: the focus goes to the search, not out of the drawer.
+    if (unpinning && !shown(entry)) search.current?.focus();
+  };
 
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [recents, setRecents] = useState(recentPanels);
-  // Those in the drawer hold a place: one whose extension is loading, failed or was taken out holds none, and its pin
-  // stays for when it comes again.
-  const there = (key: string) => listed.some((entry) => entry.key === key);
-  const pinned = pins.filter(there);
-  const full = pinned.length >= PIN_LIMIT;
-  const pin = (entry: Entry) => setPins(pinPanel(entry.key, !isPinned(entry.key), there));
   /** The tile the Tab key comes to in the drawer: the last one the focus was on. */
   const [current, setCurrent] = useState("");
   const [inSearch, setInSearch] = useState(false);

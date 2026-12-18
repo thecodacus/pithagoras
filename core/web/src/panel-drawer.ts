@@ -63,13 +63,21 @@ export function pinnedPanels(): string[] {
 }
 
 /**
+ * The pins that have a place in the header: the first `PIN_LIMIT`, in the order they were pinned, of those whose panel
+ * is `there`. One whose panel is not (its extension loading, failed, or taken out) holds no place, and is kept: it is
+ * the person's to take back, and its panel may come again. One pinned while it was away waits behind the others.
+ */
+export function activePins(pins: readonly string[], there: (key: string) => boolean): string[] {
+  return pins.filter(there).slice(0, PIN_LIMIT);
+}
+
+/**
  * `key` pinned (`pin`), last, or unpinned. Returns the list as it is now: one pinned already keeps its place, and one
- * more than `PIN_LIMIT` of those `there` is not pinned. A pin whose panel is not there (its extension loading, failed,
- * or taken out) holds no place, and is kept: it is the person's to take back, and its panel may come again.
+ * more while `PIN_LIMIT` have a place (`activePins`) is not pinned.
  */
 export function pinPanel(key: string, pin: boolean, there: (key: string) => boolean): string[] {
   const was = pinnedPanels();
-  return writeKeys(PINS, !pin ? was.filter((k) => k !== key) : was.includes(key) || was.filter(there).length >= PIN_LIMIT ? was : [...was, key]);
+  return writeKeys(PINS, !pin ? was.filter((k) => k !== key) : was.includes(key) || activePins(was, there).length >= PIN_LIMIT ? was : [...was, key]);
 }
 
 /**

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { matchPanels, pinnedPanels, pinPanel, PIN_LIMIT, recentPanels, rememberPanel } from "../core/web/src/panel-drawer.ts";
+import { activePins, matchPanels, pinnedPanels, pinPanel, PIN_LIMIT, recentPanels, rememberPanel } from "../core/web/src/panel-drawer.ts";
 
 const NAMES = ["Console", "Logs", "Metrics", "Database", "Translator", "Weather", "Timer", "Session canvases", "Café notes"];
 const find = (query: string) => matchPanels(NAMES, query, (name) => name);
@@ -69,6 +69,12 @@ test("panels are pinned in the order they were, no more than the limit, and one 
     // Back, it holds its place again: four, and the next is refused.
     there.add("a/1");
     assert.deepEqual(pinPanel("a/3", true, present), ["a/1", "a/2", "a/4", "a/5"]);
+    // One pinned while another was away waits behind the four when it is back, and moves up when one goes.
+    there.delete("a/2");
+    assert.deepEqual(pinPanel("a/3", true, present), ["a/1", "a/2", "a/4", "a/5", "a/3"]);
+    there.add("a/2");
+    assert.deepEqual(activePins(pinnedPanels(), present), ["a/1", "a/2", "a/4", "a/5"]);
+    assert.deepEqual(activePins(pinPanel("a/4", false, present), present), ["a/1", "a/2", "a/5", "a/3"]);
   } finally {
     delete (globalThis as any).localStorage;
   }

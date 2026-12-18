@@ -210,7 +210,8 @@ says to unpin one first. Pins are kept in this browser, in the order you pinned
 them. A pinned panel that its extension hides in a chat (Subagents, before the
 chat has any) stays in the drawer there, marked, with no button in the header.
 One whose extension is still loading, failed to load or was taken out waits for
-it, without holding one of the four places.
+it, without holding one of the four places; if four others were pinned in the
+meantime, it waits until one of them is unpinned.
 
 At most two panels are open beside the conversation. Opening a third closes the
 one that has been open longest — unless Files has an edit that is not saved, in
