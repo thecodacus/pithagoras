@@ -367,6 +367,7 @@ puts it before entries with a higher one, or none.
 | `chat.composer.above` | Above the message box | | `chat`, `channel`, `panels` |
 | `chat.tray` | The running tray above the message box, before the chat's jobs and statuses: chips for what you have going in the chat | | `chat`, `channel`, `panels` |
 | `chat.model.menu` | A row in the chat's model menu, under the models | | `chat`, `models` (those the menu lists, each `{ provider, id, name? }`) |
+| `chat.effort.menu` | A row at the top of the chat's effort menu, above the thinking level | `mark?` (drawn just after the effort pill, given `chat`) | `chat` |
 | `chat.overlay` | Over the chat, placed by you | | `chat`, `channel`, `panels` |
 | `chat.background` | Nowhere: there while the chat is on screen, drawing nothing | | `chat`, `channel`, `panels` |
 | `voice.window` | A window in voice mode, placed and sized like the portal's own | `title`, `icon?`, `place?`, `maximizable?`, `keepLoaded?`, `useAutoOpen?`, `useButton?`, `opensFor?`, `describe?` | `chat`, `channel`, `panels`, `close()`, `opened`, `maximized`, `maximize()`, `restore()` |
@@ -569,6 +570,15 @@ models: something else of the chat's that runs on a model. It is given the
 chat and the models the menu lists. The menu draws it as it opens, so fetch
 what it shows with the chat (a [`chat.background`](#a-part-that-only-listens)
 entry), not then: a row that arrives a moment later pushes the menu about.
+
+**The effort menu** (`chat.effort.menu`) has a row of yours at its top, above
+the thinking level: something of the chat's that is set beside how hard it
+works, and apart from it, as the subagent extension's Swarm is. Its `mark` is
+drawn just after the effort pill, so that what the row set is seen with the
+menu closed; it draws nothing while there is nothing to say. With a row of
+anyone's there, the pill opens the menu for every model: one that only switches
+thinking on or off has that switch in the menu, under the rows, and one with a
+single level has the rows alone.
 
 `ui.Transcript` draws a conversation from its events as the chat draws its own
 — what was asked, the replies and their thinking, each call on its card,

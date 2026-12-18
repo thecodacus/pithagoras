@@ -2,7 +2,8 @@ import { test, expect, openSteps } from './portal-mock';
 
 /**
  * What an extension draws beside the conversation besides a panel: chips in the running tray (`chat.tray`, with
- * `ui.TrayChip`), a row in the model menu (`chat.model.menu`), a link beside a call card's head (`chat.tool.action`
+ * `ui.TrayChip`), a row in the model menu (`chat.model.menu`), a row at the top of the effort menu with its mark after
+ * the effort pill (`chat.effort.menu`), a link beside a call card's head (`chat.tool.action`
  * with `head`), and a conversation drawn as the chat draws its own (`ui.Transcript`). Over the portal's tests' stand-in
  * for such an extension (tests/fixtures/extensions/tray), so that none of these needs the subagent extension the portal
  * ships.
@@ -48,6 +49,59 @@ test("an extension's row in the model menu is drawn under the models, told the c
   // Under the models, above the way to the providers.
   const [row, providers] = await Promise.all([menu.getByTestId('menu-row').boundingBox(), menu.getByRole('button', { name: 'Add or change providers…' }).boundingBox()]);
   expect(row!.y).toBeLessThan(providers!.y);
+});
+
+/** The chat's model, with the levels it has, as the composer's pills ask for them. */
+const levels = (page: import('@playwright/test').Page, levels: string[], level: string) =>
+  page.route(/\/api\/sessions\/preview\/(config|models)$/, (route) =>
+    route.fulfill({ json: { live: true, stats: null, thinking: { levels }, state: { model: { id: 'Model A', name: 'Model A', provider: 'llama-server' }, thinkingLevel: level }, models: { models: [] } } }),
+  );
+
+test("an extension's row is at the top of the effort menu, above the level, and its mark after the pill says what it set", async ({ page }) => {
+  await levels(page, ['off', 'low', 'medium', 'high'], 'medium');
+  await page.goto('/tests/chat.html?phase=model');
+  await expect(page.getByTestId('effort-mark')).toHaveCount(0);
+  await page.locator('.composer-settings').getByRole('button', { name: 'Effort: medium' }).click();
+  const menu = page.getByRole('group', { name: 'Effort' });
+  const row = menu.getByRole('switch', { name: 'Replay preview slowly' });
+  const [rowBox, sliderBox] = await Promise.all([row.boundingBox(), menu.getByRole('slider', { name: 'Effort' }).boundingBox()]);
+  expect(rowBox!.y).toBeLessThan(sliderBox!.y);
+  await row.click();
+  await expect(row).toHaveAttribute('aria-checked', 'true');
+  // Seen with the menu closed, just after the pill, and the level is as it was.
+  await page.keyboard.press('Escape');
+  await expect(menu).toHaveCount(0);
+  const mark = page.locator('.composer-settings').getByTestId('effort-mark');
+  await expect(mark).toHaveText('slow');
+  await expect(page.getByTitle('Effort / thinking level')).toHaveText('medium');
+  const [pill, markBox] = await Promise.all([page.getByTitle('Effort / thinking level').boundingBox(), mark.boundingBox()]);
+  expect(markBox!.x).toBeGreaterThanOrEqual(pill!.x + pill!.width - 1);
+});
+
+test("with an extension's row, the pill of a model that only switches thinking opens the menu, its switch in it under the row", async ({ page }) => {
+  await levels(page, ['off', 'medium'], 'medium');
+  await page.goto('/tests/chat.html?phase=model');
+  const pill = page.getByTitle('Thinking on / off');
+  await expect(pill).toHaveText('thinking on');
+  await pill.click();
+  // Opened, not flipped.
+  await expect(pill).toHaveText('thinking on');
+  const menu = page.getByRole('group', { name: 'Effort' });
+  const thinking = menu.getByRole('switch', { name: 'Thinking' });
+  const [rowBox, thinkingBox] = await Promise.all([menu.getByTestId('effort-row').boundingBox(), thinking.boundingBox()]);
+  expect(rowBox!.y).toBeLessThan(thinkingBox!.y);
+});
+
+test("with an extension's row, the pill of a model with a single level opens the menu with the row alone", async ({ page }) => {
+  await levels(page, ['medium'], 'medium');
+  await page.goto('/tests/chat.html?phase=model');
+  const pill = page.getByTitle('This model has a single thinking level');
+  await expect(pill).toBeEnabled();
+  await pill.click();
+  const menu = page.getByRole('group', { name: 'Effort' });
+  await expect(menu.getByTestId('effort-row')).toBeVisible();
+  await expect(menu.getByRole('slider')).toHaveCount(0);
+  await expect(menu.getByRole('switch', { name: 'Thinking' })).toHaveCount(0);
 });
 
 test("an extension's link beside a call card's head is there with the card folded, on the calls it is for", async ({ page }) => {
