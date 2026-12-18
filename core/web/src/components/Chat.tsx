@@ -1292,9 +1292,10 @@ export function Chat({
       // The answer's start is the first of its entries that is a row: its own,
       // or — reasoning or a tool call — the group of steps named after the first
       // (see groupSteps). An entry may be no row at all: a message that only
-      // called a tool, whose call is then the group's first step.
+      // called a tool, whose call is then the group's first step. Of one with
+      // both, the group is drawn first, above the words: the first in the page.
       for (const id of answerIds) {
-        const key = keyed(id) ? id : keyed(`steps:${id}`) ? `steps:${id}` : null;
+        const key = rows.querySelector<HTMLElement>(`[data-key="${CSS.escape(id)}"], [data-key="${CSS.escape(`steps:${id}`)}"]`)?.dataset.key;
         if (!key) continue;
         pendingAnchor.current = null;
         anchorFor.current = key;
@@ -1332,6 +1333,25 @@ export function Chat({
       resizeCleanupRef.current = null;
       persistComposerHeight(box.current?.getBoundingClientRect().height ?? composerHeight);
     });
+  };
+
+  /**
+   * A message on its way, by any of the ways one is sent — typed, sent again,
+   * spoken in voice mode: with anchor follow on, its answer is held at its
+   * start (see the placement above). The pending anchor is this send's own:
+   * one that fails lets go only its own, not that of another chat sent to
+   * since, and none is set for a chat left before the message went.
+   */
+  const sendAnchored = async (chat: string, send: () => Promise<void>) => {
+    const anchor = anchorFollow() ? { chat, after: lastSaid } : null;
+    if (currentSession.current === chat) pendingAnchor.current = anchor;
+    try {
+      await send();
+    } catch (e) {
+      // Not sent, so no answer is coming: nothing to hold.
+      if (anchor && pendingAnchor.current === anchor) pendingAnchor.current = null;
+      throw e;
+    }
   };
 
   /**
@@ -1374,7 +1394,6 @@ export function Chat({
         changeInput("");
       } else clearBox();
     }
-    const anchor = anchorFollow() ? { chat: sent, after: lastSaid } : null;
     const run = async () => {
       try {
         let listed = commands;
@@ -1394,26 +1413,21 @@ export function Chat({
           return;
         }
         setSendingIn((l) => [...l, sent]);
-        // Not for a chat left while the commands were waited for.
-        if (currentSession.current === sent) pendingAnchor.current = anchor;
         try {
           // Mid-run, typed words steer the run — taken in after the step it is on
           // — rather than waiting for it to finish, which on a long run looked
           // like the message had gone nowhere. Voice mode has its own switch.
           const steer = running && !voiceMode;
-          await onSend(
+          await sendAnchored(sent, () => onSend(
             known ? known.wire : msg,
             voiceMode || images.length || steer
               ? { voice: voiceMode || undefined, images: images.length ? images : undefined, steer: steer || undefined }
               : undefined,
-          );
+          ));
         } finally {
           setSendingIn((l) => without(l, sent));
         }
       } catch (e) {
-        // Not sent, so no answer is coming: nothing to hold. Only this send's
-        // anchor: another chat's, sent since, still waits for its answer.
-        if (anchor && pendingAnchor.current === anchor) pendingAnchor.current = null;
         if (fromBox) putBack(sent, msg, images);
         throw e;
       }
@@ -1452,7 +1466,7 @@ export function Chat({
     );
     // Into a run that is going, the same as typing it again would.
     const steer = running && !voiceMode;
-    await onSend(text, images.length || steer ? { images: images.length ? images : undefined, steer: steer || undefined } : undefined);
+    await sendAnchored(session.id, () => onSend(text, images.length || steer ? { images: images.length ? images : undefined, steer: steer || undefined } : undefined));
   };
 
   /** The latest message that waits for the agent to read it, back in the box for rewriting; sent again, it takes the place of the one that waited. */
@@ -2371,7 +2385,7 @@ export function Chat({
                 <LuPaperclip aria-hidden className="h-4 w-4" />
               </button>
               <DictationButton dictation={dictation} />
-              <VoiceControl folder={session.workspace} key={session.id} sessionId={session.id} items={items} running={running} work={phase} onSend={onSend} onAbort={onAbort} stageTarget={voiceHost} onModeChange={setVoiceMode} title={session.title} toolEvents={events} />
+              <VoiceControl folder={session.workspace} key={session.id} sessionId={session.id} items={items} running={running} work={phase} onSend={(text, options) => sendAnchored(session.id, () => onSend(text, options))} onAbort={onAbort} stageTarget={voiceHost} onModeChange={setVoiceMode} title={session.title} toolEvents={events} />
               {/* Mid-run, Stop stays while a message is written: it is the
                   moment the agent is seen going the wrong way, and whether to
                   steer it or stop it is still open. */}

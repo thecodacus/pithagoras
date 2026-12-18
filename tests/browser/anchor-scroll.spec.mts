@@ -45,7 +45,7 @@ test("scrolled up and back down to the end while an answer grows, it is not take
   expect(lowest).toBeGreaterThanOrEqual(atEnd - 2);
 });
 
-for (const [kind, start] of [["thinks", "reasoning and a tool call"], ["tools", "a message that only calls a tool"]]) test(`an answer that starts with ${start} is held at the start of its steps`, async ({ page }) => {
+for (const [kind, start] of [["thinks", "reasoning and a tool call"], ["tools", "a message that only calls a tool"], ["both", "reasoning and words that arrive together"]]) test(`an answer that starts with ${start} is held at the start of its steps`, async ({ page }) => {
   await page.setViewportSize({ width: 900, height: 600 });
   await page.addInitScript(() => localStorage.setItem("pithagoras.anchorFollow", "1"));
   await page.goto(`/tests/chat.html?phase=model&answers=${kind}`);
@@ -84,6 +84,21 @@ test("a message held back as queued mid-run does not take the view to the answer
   }));
   await box.press("Enter");
   expect(await lowest).toBeGreaterThanOrEqual(before - 2);
+  await expect(page.getByText("Line 12 of the new answer")).toBeVisible();
+  const startFromTop = () => scroller(page).evaluate((el) => {
+    const row = [...el.querySelectorAll<HTMLElement>("[data-key]")].find((r) => r.textContent?.includes("Line 1 of the new answer"));
+    return row ? Math.abs(row.getBoundingClientRect().top - el.getBoundingClientRect().top) : Infinity;
+  });
+  await expect.poll(startFromTop).toBeLessThanOrEqual(2);
+});
+
+test("a message sent again from the conversation has its answer held at its start too", async ({ page }) => {
+  await page.setViewportSize({ width: 900, height: 600 });
+  await page.addInitScript(() => localStorage.setItem("pithagoras.anchorFollow", "1"));
+  await page.goto("/tests/chat.html?phase=turns&answers");
+  const again = page.getByRole("button", { name: "Send again as a new message" }).last();
+  await again.locator("xpath=ancestor::*[@data-key][1]").hover();
+  await again.click();
   await expect(page.getByText("Line 12 of the new answer")).toBeVisible();
   const startFromTop = () => scroller(page).evaluate((el) => {
     const row = [...el.querySelectorAll<HTMLElement>("[data-key]")].find((r) => r.textContent?.includes("Line 1 of the new answer"));

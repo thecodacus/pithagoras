@@ -4,22 +4,25 @@ import { local } from "./safe-storage";
 const KEY = "pithagoras.anchorFollow";
 const CHANGED = "anchor-follow-changed";
 
-// As switched in this page: what counts where storage is blocked or full and
-// keeps nothing, until it is switched in another tab.
+// As switched in this page, or in another tab since: it counts before what
+// storage says, which may be blocked or full and keep nothing, or still hold
+// the old value it could neither overwrite nor remove.
 let switched: boolean | undefined;
 
 /** Whether anchor follow is on in this browser: off until turned on in Settings. */
 export function anchorFollow(): boolean {
-  const kept = local.get(KEY);
-  return kept !== null ? kept === "1" : switched ?? false;
+  return switched ?? local.get(KEY) === "1";
 }
 
 export function setAnchorFollow(on: boolean): void {
   switched = on;
   local.set(KEY, on ? "1" : "0");
-  // Not kept (storage refused it): this page goes by what was switched.
-  if (local.get(KEY) !== (on ? "1" : "0")) local.remove(KEY);
   window.dispatchEvent(new Event(CHANGED));
+}
+
+/** Switched in another tab (its `storage` event): that holds here too. */
+export function heardAnchorFollow(key: string | null, value: string | null): void {
+  if (key === KEY || key === null) switched = value === null ? undefined : value === "1";
 }
 
 /**
@@ -37,7 +40,7 @@ export function useAnchorFollow(): [boolean, (on: boolean) => void] {
   useEffect(() => {
     const update = (e: Event) => {
       // Switched in another tab: that is what holds here too.
-      if (e instanceof StorageEvent && e.key === KEY && e.newValue !== null) switched = e.newValue === "1";
+      if (e instanceof StorageEvent) heardAnchorFollow(e.key, e.newValue);
       setOn(anchorFollow());
     };
     window.addEventListener(CHANGED, update);
