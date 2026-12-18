@@ -279,16 +279,18 @@ as it goes in after the step the agent is on.
 
 The call's card in the conversation is one line: a grid with a square block for
 each agent the script has asked for, a group for each phase side by side (those
-at work glow, those done stay lit, a failed one is red and a stopped one an
-outline), the run's name, how far it is
-("4 of 9 done · 3 working"), its time, and **Stop** while it runs. A click on it
-opens the run in the **Swarm** panel beside the chat (its button in the chat's
-head shows once the chat has had a run): how it stands and the latest `log()`
-line, the grid across the panel's width with a lane for each phase, its title
-beside its blocks, and what it counts, the agents by phase
-with each one's time, and folded until opened, what came back, the whole log,
-and the script with its args. The chat's other runs are a step away (‹ 2 of 3
-›). A click on an agent opens it in the Subagents panel, where it can be
+at work glow, those done stay lit, dimmer, a failed one is red and a stopped one
+an outline), the run's name, how far it is ("4 of 9 done · 3 working"), its
+time, and **Stop** while it runs. A click on it opens the run in the **Swarm**
+panel beside the chat (its button in the chat's head shows once the chat has had
+a run). At its top are how the run stands, its id, the latest `log()` line and
+the script with its args, folded until opened. Under them is a section for each
+phase: a bar with the phase's title and how many of its agents are done of how
+many, then its agents with each one's time. A click on the bar folds the section
+up to its blocks, on a row in the bar. At the bottom, folded, are what came back
+and the whole log. Each agent of a phase has a name of its own: one the script
+gives again is numbered ("fix", "fix 2"). The chat's other runs are a step away
+(‹ 2 of 3 ›). A click on an agent opens it in the Subagents panel, where it can be
 watched, told something or stopped on its own (the script then gets `null` for
 it). Each run is kept in the extension's data folder
 (`extension-data/pithagoras-subagent/workflows/`, the last 20 of each chat), so

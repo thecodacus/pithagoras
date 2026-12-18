@@ -85,19 +85,14 @@
 .swarm-group { display: inline-grid; grid-template-rows: repeat(var(--rows), var(--dot)); grid-auto-flow: column; grid-auto-columns: var(--dot); gap: var(--gap); }
 .swarm-grid i { display: block; border-radius: 1px; background: rgb(var(--fg-faint) / .35); transition: background .3s, box-shadow .3s, opacity .3s; }
 .swarm-grid i.is-running { background: rgb(var(--accent)); box-shadow: 0 0 5px rgb(var(--accent) / .95), 0 0 10px rgb(var(--accent) / .4); animation: swarm-glow var(--pace) ease-in-out var(--delay) infinite; }
-.swarm-grid i.is-done { background: rgb(var(--accent) / .7); }
-.swarm-grid i.is-reused { background: rgb(var(--accent) / .35); }
+.swarm-grid i.is-done { background: rgb(var(--accent) / .45); }
+.swarm-grid i.is-reused { background: rgb(var(--accent) / .25); }
 .swarm-grid i.is-error { background: rgb(var(--danger)); }
 .swarm-grid i.is-stopped { background: transparent; box-shadow: inset 0 0 0 1px rgb(var(--fg-faint) / .7); }
 .swarm-grid i.is-pending { background: rgb(var(--fg-faint) / .14); }
 .swarm-grid.is-running i.is-starting { animation: swarm-breathe 1.4s ease-in-out calc(var(--col) * .2s) infinite; }
-/* In the Swarm panel, a lane for each phase, its title beside its blocks; they run in rows across the rest of the width, filled a row at a time, the same gap between every two blocks, across and down. */
-.swarm-lanes { display: grid; grid-template-columns: fit-content(40%) minmax(0, 1fr); row-gap: 12px; width: 100%; }
-.swarm-lane { display: contents; }
-.swarm-lane-name { min-width: 0; margin-top: calc((var(--dot) - 16px) / 2); font-size: 11.5px; line-height: 16px; color: rgb(var(--fg-subtle)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.swarm-lane-name:not(:empty) { padding-right: 14px; }
-.swarm-grid.is-big { display: grid; align-items: stretch; width: 100%; gap: var(--gap); grid-template-columns: repeat(auto-fill, var(--dot)); grid-auto-rows: var(--dot); }
-.swarm-grid.is-big i.is-running { box-shadow: 0 0 7px rgb(var(--accent) / .95), 0 0 16px rgb(var(--accent) / .45); }
+/* A phase's blocks in the Swarm panel (PhaseDots): rows across the width, filled a row at a time, the same gap between every two blocks, across and down. */
+.swarm-grid.is-row { display: grid; align-items: stretch; width: 100%; gap: var(--gap); grid-template-columns: repeat(auto-fill, var(--dot)); grid-auto-rows: var(--dot); }
 @keyframes swarm-glow { 0%, 100% { opacity: 1; } 50% { opacity: .55; } }
 @keyframes swarm-breathe { 0%, 100% { opacity: .3; } 50% { opacity: 1; } }
 
@@ -138,26 +133,38 @@
 .wf-nav button:disabled { opacity: .3; }
 .wf-nav svg { width: 13px; height: 13px; }
 
-.wf-swarm { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; padding: 0 2px; }
-.wf-counts { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 11.5px; color: rgb(var(--fg-subtle)); }
-.wf-counts span { display: inline-flex; align-items: center; gap: 6px; }
-/* A count's dot, and an agent's: as the grid draws that state. */
-.wf-counts i, .wf-dot { flex-shrink: 0; width: 6px; height: 6px; border-radius: 1px; background: rgb(var(--fg-faint) / .35); }
-.wf-counts i.is-running, .wf-dot.is-running { background: rgb(var(--accent)); box-shadow: 0 0 6px rgb(var(--accent) / .8); }
+/* An agent's block in its row: as the grid draws that state. */
+.wf-dot { flex-shrink: 0; width: 6px; height: 6px; border-radius: 1px; background: rgb(var(--fg-faint) / .35); }
+.wf-dot.is-running { background: rgb(var(--accent)); box-shadow: 0 0 6px rgb(var(--accent) / .8); }
 .wf-dot.is-running { animation: swarm-glow 1.6s ease-in-out infinite; }
-.wf-counts i.is-done, .wf-dot.is-done { background: rgb(var(--accent) / .7); }
-.wf-counts i.is-reused, .wf-dot.is-reused { background: rgb(var(--accent) / .35); }
-.wf-counts i.is-error, .wf-dot.is-error { background: rgb(var(--danger)); }
-.wf-counts i.is-stopped, .wf-dot.is-stopped { background: transparent; box-shadow: inset 0 0 0 1px rgb(var(--fg-faint) / .8); }
+.wf-dot.is-done { background: rgb(var(--accent) / .45); }
+.wf-dot.is-reused { background: rgb(var(--accent) / .25); }
+.wf-dot.is-error { background: rgb(var(--danger)); }
+.wf-dot.is-stopped { background: transparent; box-shadow: inset 0 0 0 1px rgb(var(--fg-faint) / .8); }
 
-.wf-agents { display: flex; flex-direction: column; gap: 14px; }
-.wf-phase { display: flex; align-items: baseline; gap: 6px; padding: 0 8px 4px; font-size: 11.5px; font-weight: 500; color: rgb(var(--fg-muted)); }
-.wf-phase span { font-size: 11px; font-weight: 400; color: rgb(var(--fg-faint)); }
-.wf-agent { display: flex; width: 100%; align-items: center; gap: 10px; padding: 5px 8px; border-radius: 8px; font-size: 12.5px; text-align: left; color: rgb(var(--fg-muted)); }
+/* The agents by phase: a phase's head is a tinted bar that opens and folds it; folded, its blocks are in the bar on a row of their own under its title. */
+.wf-agents { display: flex; flex-direction: column; gap: 2px; }
+.wf-phase { display: flex; align-items: flex-start; gap: 8px; padding: 7px 10px; border-radius: 8px; background: rgb(var(--fg) / .045); cursor: pointer; list-style: none; font-size: 11.5px; font-weight: 500; color: rgb(var(--fg-muted)); transition: background .15s, color .15s; }
+.wf-phase::-webkit-details-marker { display: none; }
+.wf-phase::before { content: ""; flex-shrink: 0; box-sizing: border-box; width: 5px; height: 5px; margin: 5px 1px 0 0; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(-45deg); transition: transform .15s; opacity: .7; }
+.wf-group[open] > .wf-phase::before { transform: rotate(45deg); }
+.wf-phase:hover { background: rgb(var(--fg) / .075); color: rgb(var(--fg)); }
+.wf-phase-main { display: flex; flex: 1; min-width: 0; flex-direction: column; gap: 8px; }
+.wf-phase-line { display: flex; align-items: center; gap: 8px; line-height: 16px; }
+.wf-phase-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wf-phase-count { flex-shrink: 0; font-size: 11px; font-weight: 400; color: rgb(var(--fg-faint)); font-variant-numeric: tabular-nums; }
+.wf-group[open] > .wf-phase .swarm-grid { display: none; }
+.wf-group[open] > .wf-phase { margin-bottom: 2px; }
+/* A phase's agents are indented under its head: each row's block where the title starts (10px in, the chevron's 5px and 1px after it, then 8px). */
+.wf-group > .wf-agent { padding-left: 24px; }
+.wf-group[open] { padding-bottom: 2px; }
+.wf-agent { display: flex; width: 100%; align-items: center; gap: 10px; padding: 4px 8px; border-radius: 8px; font-size: 12.5px; text-align: left; color: rgb(var(--fg-muted)); }
 button.wf-agent { transition: background .15s, color .15s; }
 button.wf-agent:hover { background: rgb(var(--fg) / .045); color: rgb(var(--fg)); }
 .wf-agent.is-running { color: rgb(var(--fg)); }
 .wf-agent.is-queued { color: rgb(var(--fg-faint)); }
+/* Done ones step back, so those at work stand out. */
+.wf-agent.is-done, .wf-agent.is-reused { color: rgb(var(--fg-subtle)); }
 .wf-agent-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wf-agent-state { flex-shrink: 0; font-size: 11.5px; color: rgb(var(--fg-faint)); font-variant-numeric: tabular-nums; }
 .wf-agent.is-error .wf-agent-state { color: rgb(var(--danger)); }
@@ -176,4 +183,4 @@ button.wf-agent:hover { background: rgb(var(--fg) / .045); color: rgb(var(--fg))
 .wf-args { margin: 10px 0 6px; padding: 0 8px; font-size: 11.5px; color: rgb(var(--fg-subtle)); }
 .wf-result { padding: 0 8px; font-size: 13px; line-height: 1.6; color: rgb(var(--fg-muted)); }
 .wf-note { margin: 0; padding: 0 8px; font-size: 12px; color: rgb(var(--fg-subtle)); }
-.wf-id { margin: -8px 0 0; padding: 0 8px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10.5px; color: rgb(var(--fg-faint)); }
+.wf-id { margin: 3px 0 0; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10.5px; color: rgb(var(--fg-faint)); }

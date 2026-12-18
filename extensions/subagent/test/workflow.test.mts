@@ -230,6 +230,12 @@ return found;`,
   assert.deepEqual(run.view.agents.map((a) => a.phase), ['Review', 'Fix', 'Review', 'Fix', 'Review']);
 });
 
+test('a name given again in a phase is numbered, so its agents are told apart; another phase may have it too', async () => {
+  const { run } = start(`for (let i = 0; i < 3; i++) await agent("fix " + i, { label: "fix", phase: "Fix" }); await agent("look", { label: "fix", phase: "Review" }); await agent("a"); await agent("b", { label: "Agent 5" }); return 1;`);
+  await run.finished;
+  assert.deepEqual(run.view.agents.map((a) => `${a.phase ?? '-'}:${a.label}`), ['Fix:fix', 'Fix:fix 2', 'Fix:fix 3', 'Review:fix', '-:Agent 5', '-:Agent 5 2']);
+});
+
 test('a meta that cannot be read is left out with a line in the log, and the run goes on', async () => {
   const { run } = start(`export const meta = { phases: ["Find"] };\nawait agent("a", { phase: "Find" });\nreturn 1;`);
   const outcome = await run.finished;

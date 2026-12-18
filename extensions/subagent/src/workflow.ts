@@ -353,6 +353,14 @@ export class WorkflowRun {
     this.deps.changed(this, false);
   }
 
+  /** A name no other agent of the phase has, so each is told apart in its list: one given again gets the next number ("fix", "fix 2"). */
+  private labelOf(wanted: string, phase: string | undefined): string {
+    const taken = new Set(this.view.agents.filter((a) => a.phase === phase).map((a) => a.label));
+    let label = wanted;
+    for (let i = 2; taken.has(label); i++) label = `${wanted} ${i}`;
+    return label;
+  }
+
   /** `agent()`: its answer, a reused one at once, or null where it failed or was stopped. */
   private async agent(raw: unknown, signal: AbortSignal): Promise<{ value: unknown }> {
     const request = checkRequest(raw);
@@ -360,7 +368,7 @@ export class WorkflowRun {
       throw new Error(`A workflow may start at most ${this.start.maxAgents} agents in all, counting every agent of the run and not only those at work at once (Settings → Subagents), so "${request.label ?? request.prompt.slice(0, 40)}" was not started`);
     }
     const n = ++this.started;
-    const view: AgentView = { n, label: request.label ?? `Agent ${n}`, ...(request.phase ? { phase: request.phase } : {}), status: "queued" };
+    const view: AgentView = { n, label: this.labelOf(request.label ?? `Agent ${n}`, request.phase), ...(request.phase ? { phase: request.phase } : {}), status: "queued" };
     if (request.phase && !this.view.phases.some((p) => p.title === request.phase)) this.view.phases.push({ title: request.phase });
     this.view.agents.push(view);
     const key = keyOf(request);
