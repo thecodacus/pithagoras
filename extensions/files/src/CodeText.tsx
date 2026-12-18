@@ -53,12 +53,15 @@ export function CodeText({ value, language, className, ...box }: ComponentProps<
     let live = true;
     const timer = setTimeout(
       () =>
-        void import("./highlight").then(async ({ loadLanguage, highlightLines }) => {
-          await loadLanguage(language);
-          if (!live) return;
-          once.current = true;
-          setColoured({ text: value, lines: highlightLines(value, language) });
-        }),
+        void import("./highlight")
+          .then(async ({ loadLanguage, highlightLines }) => {
+            await loadLanguage(language);
+            if (!live) return;
+            once.current = true;
+            setColoured({ text: value, lines: highlightLines(value, language) });
+          })
+          // Not fetched (offline, or a newer build has replaced it): the text stays drawn plain, as it is until it is coloured.
+          .catch(() => {}),
       once.current ? PAUSE_MS : 0,
     );
     return () => {

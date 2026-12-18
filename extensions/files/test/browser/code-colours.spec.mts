@@ -26,14 +26,21 @@ async function open(page: Page, name: string) {
     'big.ts': tooLong,
     'notes.txt': 'just words\n',
   };
+  // When each file last changed: a save changes it, and what is read after it is what was saved.
+  const mtimes: Record<string, number> = {};
   await page.route('**/api/x/pithagoras-files/chats/*/file*', (route) => {
     const url = new URL(route.request().url());
     if (url.pathname.endsWith('/files')) {
-      return route.fulfill({ json: { path: '', entries: Object.entries(disk).map(([n, c]) => ({ name: n, type: 'file', size: c.length, mtime: 1 })), truncated: false } });
+      return route.fulfill({ json: { path: '', entries: Object.entries(disk).map(([n, c]) => ({ name: n, type: 'file', size: c.length, mtime: mtimes[n] ?? 1 })), truncated: false } });
     }
-    if (route.request().method() === 'PUT') return route.fulfill({ json: { ok: true, size: 1, mtime: 2 } });
-    const content = disk[url.searchParams.get('path') ?? ''];
-    return route.fulfill({ json: { content, binary: false, size: content.length, mtime: 1 } });
+    const path = url.searchParams.get('path') ?? '';
+    if (route.request().method() === 'PUT') {
+      disk[path] = (route.request().postDataJSON() as { content: string }).content;
+      mtimes[path] = (mtimes[path] ?? 1) + 1;
+      return route.fulfill({ json: { ok: true, size: disk[path].length, mtime: mtimes[path] } });
+    }
+    const content = disk[path];
+    return route.fulfill({ json: { content, binary: false, size: content.length, mtime: mtimes[path] ?? 1 } });
   });
   await page.setViewportSize({ width: 1300, height: 800 });
   await page.goto('/tests/chat.html?phase=switch');
@@ -152,4 +159,18 @@ test('where it is typed stays in view as the text grows too long to colour, and 
   // In colour again: the frame scrolls, to where the text was taken out.
   const frame = page.locator('.files-code');
   expect(await frame.evaluate((el) => el.scrollHeight > el.clientHeight * 2 && el.scrollTop + el.clientHeight >= el.scrollHeight - 40)).toBe(true);
+});
+
+test('a language that cannot be fetched leaves the text plain, and still typed in, with no error', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.route('**/chunks/typescript-*.js', (route) => route.abort());
+  const box = await open(page, 'app.ts');
+  await expect(drawn(page)).toContainText('greet');
+  await box.fill(`${code}let more = 1;\n`);
+  await expect(drawn(page)).toContainText('let more = 1;');
+  // Past the pause, when it would have been coloured again.
+  await page.waitForTimeout(500);
+  await expect(drawn(page).locator('.hljs-keyword')).toHaveCount(0);
+  expect(errors).toEqual([]);
 });
