@@ -1,6 +1,6 @@
 import { memo, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import { LuPin, LuPlus, LuPuzzle, LuSearch } from "react-icons/lu";
-import { failedIn } from "../extensions/loader";
+import { failedIn, useExtensions } from "../extensions/loader";
 import { titleOf, type ChatProps, type Registered } from "../extensions/slots";
 import { t } from "../i18n";
 import { useLeaveRef } from "../motion";
@@ -66,10 +66,13 @@ export function PanelDrawer({
   const [recents, setRecents] = useState(recentPanels);
   const [pins, setPins] = useState(pinnedPanels);
   const isPinned = (key: string) => pins.includes(key);
-  // Those of an extension still installed: one taken out holds no place.
-  const pinned = pins.filter((key) => entries.some((entry) => entry.key === key));
+  // A pin holds its place while its panel is there, until the extensions have all been gone through, and while its
+  // extension failed to load: that is not the person's choice undone. One whose extension is gone holds none.
+  const { settled, failures } = useExtensions();
+  const kept = (key: string) => !settled || entries.some((entry) => entry.key === key) || Object.keys(failures).some((name) => key.startsWith(`${name}/`));
+  const pinned = pins.filter(kept);
   const full = pinned.length >= PIN_LIMIT;
-  const pin = (entry: Entry) => setPins(pinPanel(entry.key, !isPinned(entry.key), (key) => entries.some((e) => e.key === key)));
+  const pin = (entry: Entry) => setPins(pinPanel(entry.key, !isPinned(entry.key), kept));
   /** The tile the Tab key comes to in the drawer: the last one the focus was on. */
   const [current, setCurrent] = useState("");
   const [inSearch, setInSearch] = useState(false);

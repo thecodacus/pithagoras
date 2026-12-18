@@ -15,21 +15,33 @@ export function recentPanels(): string[] {
   return readKeys(KEY);
 }
 
+/**
+ * The lists as this page last wrote them: where the browser keeps nothing (storage blocked), they last as long as the
+ * page does, instead of each change starting again from none.
+ */
+const written = new Map<string, string[]>();
+
 /** A list of panels' keys kept under `name`. What cannot be read is none. */
 function readKeys(name: string): string[] {
+  const stored = local.get(name);
+  if (stored === null) return written.get(name) ?? [];
   try {
-    const kept = JSON.parse(local.get(name) ?? "[]");
+    const kept = JSON.parse(stored);
     return Array.isArray(kept) ? kept.filter((key): key is string => typeof key === "string") : [];
   } catch {
     return [];
   }
 }
 
+function writeKeys(name: string, keys: string[]): string[] {
+  written.set(name, keys);
+  local.set(name, JSON.stringify(keys));
+  return keys;
+}
+
 /** `key` opened from the drawer: first, once. Returns the list as it is now. */
 export function rememberPanel(key: string): string[] {
-  const now = [key, ...recentPanels().filter((k) => k !== key)].slice(0, KEPT);
-  local.set(KEY, JSON.stringify(now));
-  return now;
+  return writeKeys(KEY, [key, ...recentPanels().filter((k) => k !== key)].slice(0, KEPT));
 }
 
 /**
@@ -48,15 +60,13 @@ export function pinnedPanels(): string[] {
 }
 
 /**
- * `key` pinned (`pin`), last, or unpinned. `present` is what may stay pinned: a panel whose extension is gone is let
+ * `key` pinned (`pin`), last, or unpinned. `kept` is what may stay pinned: a panel whose extension is gone is let
  * go, so it does not hold a place. Returns the list as it is now: one pinned already keeps its place, and one more
  * than `PIN_LIMIT` is not pinned.
  */
-export function pinPanel(key: string, pin: boolean, present: (key: string) => boolean): string[] {
-  const was = pinnedPanels().filter(present);
-  const now = !pin ? was.filter((k) => k !== key) : was.includes(key) || was.length >= PIN_LIMIT ? was : [...was, key];
-  local.set(PINS, JSON.stringify(now));
-  return now;
+export function pinPanel(key: string, pin: boolean, kept: (key: string) => boolean): string[] {
+  const was = pinnedPanels().filter(kept);
+  return writeKeys(PINS, !pin ? was.filter((k) => k !== key) : was.includes(key) || was.length >= PIN_LIMIT ? was : [...was, key]);
 }
 
 /**

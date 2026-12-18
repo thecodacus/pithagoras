@@ -114,7 +114,7 @@ test('the panels opened from the drawer come first in it, newest first, from one
   await togglePanel(page, 'Weather');
   await togglePanel(page, 'Console');
   await openPanels(page);
-  expect(await recent()).toEqual(['Console', 'Weather']);
+  await expect.poll(recent).toEqual(['Console', 'Weather']);
   // Open, a recent one is marked as one in the list is.
   await expect(recents(page).getByRole('button', { name: 'Console' })).toHaveAttribute('aria-pressed', 'true');
   // While the search has something in it, what it found is all there is.
@@ -124,15 +124,15 @@ test('the panels opened from the drawer come first in it, newest first, from one
   // Kept in this browser: after a reload, with no panel open, they are first still, and open from there.
   await page.reload();
   await openPanels(page);
-  expect(await recent()).toEqual(['Console', 'Weather']);
+  await expect.poll(recent).toEqual(['Console', 'Weather']);
   await recents(page).getByRole('button', { name: 'Weather' }).click();
   await expect(page.locator('[data-many-panels="weather"]')).toBeVisible();
   await openPanels(page);
-  expect(await recent()).toEqual(['Weather', 'Console']);
+  await expect.poll(recent).toEqual(['Weather', 'Console']);
   // Closing one is not opening it: the order stays.
   await panelTile(page, 'Weather').click();
   await openPanels(page);
-  expect(await recent()).toEqual(['Weather', 'Console']);
+  await expect.poll(recent).toEqual(['Weather', 'Console']);
 });
 
 test('Escape, a press outside and Tab away each close the drawer', async ({ page }) => {
@@ -181,7 +181,7 @@ test('a panel pinned from the drawer has a button of its own in the header, whic
   await openPanels(page);
   await pinOf(page, 'Timer').click();
   await page.keyboard.press('Escape');
-  expect(await pinnedNames(page)).toEqual(['Metrics', 'Timer']);
+  await expect.poll(() => pinnedNames(page)).toEqual(['Metrics', 'Timer']);
   await expect(pinnedButton(page, 'Timer').locator('.header-live-dot')).toHaveCount(1);
   const [metrics, plus] = [await button.boundingBox(), await panelsButton(page).boundingBox()];
   expect(metrics!.x).toBeLessThan(plus!.x);
@@ -189,7 +189,7 @@ test('a panel pinned from the drawer has a button of its own in the header, whic
   // Kept in this browser, in their order.
   await page.reload();
   await expect(pinnedButton(page, 'Metrics')).toBeVisible();
-  expect(await pinnedNames(page)).toEqual(['Metrics', 'Timer']);
+  await expect.poll(() => pinnedNames(page)).toEqual(['Metrics', 'Timer']);
 
   // Unpinned, it is gone from the header and stays in the drawer, after a reload too.
   await openPanels(page);
@@ -198,13 +198,30 @@ test('a panel pinned from the drawer has a button of its own in the header, whic
   await expect(panelTile(page, 'Metrics')).toBeVisible();
   await page.reload();
   await expect(panelsButton(page)).toBeVisible();
-  expect(await pinnedNames(page)).toEqual(['Timer']);
+  await expect.poll(() => pinnedNames(page)).toEqual(['Timer']);
+});
+
+test("a pin waits for its extension: pinning another while it loads keeps it, and its button comes with it", async ({ page }) => {
+  await openPanels(page);
+  await pinOf(page, 'Metrics').click();
+  await expect(pinnedButton(page, 'Metrics')).toBeVisible();
+  // Reloaded with the many-panels stand-in late: only the console's panel is there yet.
+  let arrive!: () => void;
+  const late = new Promise<void>((resolve) => { arrive = resolve; });
+  await page.route('**/api/extension-ui/test-many-panels/client.js*', async (route) => { await late; await route.fallback(); });
+  await page.reload();
+  await openPanels(page);
+  await expect(panelTile(page, 'Console')).toBeVisible();
+  await expect(panelTile(page, 'Metrics')).toHaveCount(0);
+  await pinOf(page, 'Console').click();
+  arrive();
+  await expect.poll(() => pinnedNames(page)).toEqual(['Metrics', 'Console']);
 });
 
 test('four panels at most are pinned: the next pin says why it is not, and unpinning one makes room again', async ({ page }) => {
   await openPanels(page);
   for (const name of ['Logs', 'Metrics', 'Database', 'Calendar']) await pinOf(page, name).click();
-  expect(await pinnedNames(page)).toEqual(['Logs', 'Metrics', 'Database', 'Calendar']);
+  await expect.poll(() => pinnedNames(page)).toEqual(['Logs', 'Metrics', 'Database', 'Calendar']);
   await expect(panelDrawer(page).getByRole('status')).toHaveText('4 of 4 pinned. Unpin one to pin another.');
 
   // Refused, and says why: nothing is pinned, and none of the four is pushed out.
@@ -213,7 +230,7 @@ test('four panels at most are pinned: the next pin says why it is not, and unpin
   await expect(mail).toHaveAttribute('title', 'Unpin one to pin another');
   await mail.click({ force: true });
   await expect(mail).toHaveAttribute('aria-pressed', 'false');
-  expect(await pinnedNames(page)).toEqual(['Logs', 'Metrics', 'Database', 'Calendar']);
+  await expect.poll(() => pinnedNames(page)).toEqual(['Logs', 'Metrics', 'Database', 'Calendar']);
   // A pinned one can still be unpinned.
   await expect(unpinOf(page, 'Logs')).not.toHaveAttribute('aria-disabled', 'true');
 
@@ -221,7 +238,7 @@ test('four panels at most are pinned: the next pin says why it is not, and unpin
   await expect(panelDrawer(page).getByRole('status')).toHaveCount(0);
   await expect(mail).not.toHaveAttribute('aria-disabled', 'true');
   await mail.click();
-  expect(await pinnedNames(page)).toEqual(['Logs', 'Database', 'Calendar', 'Mail']);
+  await expect.poll(() => pinnedNames(page)).toEqual(['Logs', 'Database', 'Calendar', 'Mail']);
 });
 
 test('on a phone the header shows the first two pinned panels, and the drawer has the others', async ({ page }) => {

@@ -67,3 +67,18 @@ test("panels are pinned in the order they were, no more than the limit, and one 
     delete (globalThis as any).localStorage;
   }
 });
+
+test("where the browser keeps nothing, what was pinned and opened lasts as long as the page", () => {
+  Object.defineProperty(globalThis, "localStorage", { configurable: true, get: () => { throw new Error("blocked"); } });
+  const mine = (key: string) => key.startsWith("blocked/");
+  try {
+    pinPanel("blocked/a", true, mine);
+    assert.deepEqual(pinPanel("blocked/b", true, mine), ["blocked/a", "blocked/b"]);
+    assert.deepEqual(pinnedPanels(), ["blocked/a", "blocked/b"]);
+    rememberPanel("blocked/a");
+    rememberPanel("blocked/b");
+    assert.deepEqual(recentPanels().slice(0, 2), ["blocked/b", "blocked/a"]);
+  } finally {
+    delete (globalThis as any).localStorage;
+  }
+});
