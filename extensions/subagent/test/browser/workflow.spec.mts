@@ -25,7 +25,7 @@ const running = {
   agents: [
     { n: 0, label: 'a.md', status: 'done', since: now - 19_000, until: now - 10_000 },
     { n: 1, label: 'b.md', status: 'done', since: now - 19_000, until: now - 9_000 },
-    { n: 2, label: 'c.md', status: 'running', since: now - 9_000 },
+    { n: 2, label: 'c.md', status: 'running', id: 'wf-kid', since: now - 9_000 },
     { n: 3, label: 'd.md', status: 'running', since: now - 8_000 },
     { n: 4, label: 'e.md', status: 'queued' },
   ],
@@ -111,11 +111,10 @@ test('a click on a card opens its run in the Swarm panel: the grid and what it c
   await expect(panel(page).locator('.wf-top').getByRole('button', { name: 'Stop' })).toBeVisible();
   await expect(panel(page).locator('details.wf-fold summary')).toHaveText([/Script/]);
 
-  // An agent that has a chat opens in the Subagents panel, beside this one.
-  await panel(page).getByRole('button', { name: 'The run before' }).click();
-  await panel(page).getByRole('button', { name: /Look at login/ }).click();
-  await expect(page.getByText('No subagents in this chat yet', { exact: false })).toBeVisible();
-  await expect(page.locator('.wf-name').filter({ hasText: 'Review the auth change' })).toBeVisible();
+  // An agent that has a chat opens in the Subagents panel, beside this one, on that agent.
+  await panel(page).getByRole('button', { name: /c\.md/ }).click();
+  await expect(page.locator('.sub-panel').getByRole('tab', { name: /c\.md/ })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.locator('.wf-name').filter({ hasText: 'Sweep the docs' })).toBeVisible();
 });
 
 test("in the panel the grid fills the panel's width a row at a time, its blocks evenly spaced across and down", async ({ page }) => {
@@ -138,6 +137,16 @@ test("in the panel the grid fills the panel's width a row at a time, its blocks 
   const across = first[1]!.x - first[0]!.x;
   expect(Math.abs(across - (rows[1]! - rows[0]!))).toBeLessThan(0.5);
   expect(first.every((b, i) => i === 0 || Math.abs(b.x - first[i - 1]!.x - across) < 0.5)).toBe(true);
+});
+
+test("a workflow's agents are not in the running tray, which has the chat's other subagents; the Subagents panel has them all", async ({ page }) => {
+  await page.goto('/tests/chat.html?phase=workflow');
+  await push(page, { type: 'workflows', runs: [finished, running] });
+  const tray = page.getByRole('group', { name: 'Running beside the conversation' });
+  await expect(tray.getByRole('button', { name: /Deploy audit/ })).toBeVisible();
+  await expect(tray.getByRole('button', { name: /c\.md/ })).toHaveCount(0);
+  await page.locator('.chat-header').getByRole('button', { name: 'Subagents', exact: true }).click();
+  await expect(page.locator('.sub-panel').getByRole('tab')).toHaveText([/c\.md/, /Deploy audit/]);
 });
 
 test('a chat that has had no run has no Swarm panel button', async ({ page }) => {

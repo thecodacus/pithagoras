@@ -212,6 +212,11 @@ if (phase === 'workflow') {
     ev('tool_execution_start', { toolCallId: 'wf-call-1', toolName: 'workflow', args: { name: 'Review the auth change', script: 'phase("Find");\nreturn await agent("Look for bugs in auth/");', args: { dir: 'auth' } } }, 60),
     ev('tool_execution_end', { toolCallId: 'wf-call-1', toolName: 'workflow', result: { content: [{ type: 'text', text: 'Workflow "Review the auth change" finished (run wf-1, 2 agents: 2 finished).\n\nResult:\nNo bugs found.' }] } }, 40),
     ev('tool_execution_start', { toolCallId: 'wf-call-2', toolName: 'workflow', args: { name: 'Sweep the docs', script: 'return await parallel(args.map((f) => () => agent(f)));' } }, 20),
+    // One of the running workflow's agents, on the subagent protocol as its server half announces them, and a subagent
+    // of the `subagent` tool beside it.
+    ev('portal_subagent', { op: 'start', id: 'wf-kid', label: 'c.md', toolCallId: 'wf-call-2', input: true, stop: true }, 15),
+    ev('tool_execution_start', { toolCallId: 'sa', toolName: 'subagent', args: { task: 'Audit the deploy script', label: 'Deploy audit' } }, 10),
+    ev('portal_subagent', { op: 'start', id: 'sub1', label: 'Deploy audit', toolCallId: 'sa', input: true, stop: true }, 10),
   );
 }
 // A subagent that works in a child chat, as the subagent extension's do: its run is that chat's own transcript, which

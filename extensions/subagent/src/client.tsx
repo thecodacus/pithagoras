@@ -3,13 +3,14 @@ import type { ChatFeed, ChatProps, Portal, SlotMap } from "@pithagoras/extension
 import { fetchChoice } from "./chat-model";
 import { AgentIcon, AgentsIcon, SwarmIcon } from "./icons";
 import { ModelRow } from "./ModelRow";
-import { nameOf, SubagentPanel, useAgents } from "./Panel";
+import { nameOf, SubagentPanel } from "./Panel";
 import { msg, portal, setPortal, t } from "./portal";
 import { useAsking } from "./asking";
 import { agentsOf, type Subagent } from "./subagents";
 import { de } from "./de";
 import { hearRuns, useRuns } from "./runs";
 import { FetchSwarm, SwarmMark, SwarmRow } from "./Swarm";
+import { SWARM_TOOL } from "./swarm-state";
 import { describeCall, WorkflowCard } from "./WorkflowCard";
 import { WorkflowPanel } from "./WorkflowPanel";
 import "./client.css";
@@ -100,10 +101,20 @@ export default function subagent(given: Portal) {
   });
 }
 
-/** A chip in the running tray for each subagent at work, which opens it in the panel. */
+/** The same subagents, each the object it was: a chip is drawn again only when its agent has changed. */
+const sameAgents = (a: Subagent[], b: Subagent[]) => a.length === b.length && a.every((agent, i) => agent === b[i]);
+
+/**
+ * A chip in the running tray for each subagent at work, which opens it in the panel. Not a workflow's agents (those a
+ * `workflow` call started): they are on its call's card and in the Swarm panel.
+ */
 function Running({ chat, panels }: ChatProps) {
   portal.locale.use();
-  const running = useAgents(chat.id).filter((a) => a.status === "running");
+  const running = portal.chats.use(
+    chat.id,
+    (feed: ChatFeed) => agentsOf(chat.id, feed).filter((a) => a.status === "running" && !(a.toolCallId && feed.call(a.toolCallId)?.name === SWARM_TOOL)),
+    sameAgents,
+  );
   return (
     <>
       {running.map((a) => (
