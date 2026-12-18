@@ -237,8 +237,9 @@
 :is([data-streamdown="code-block"], [data-streamdown="mermaid-block"]) [data-streamdown$="-actions"] {
   height: 26px; gap: 2px; padding: 0 6px 0 3px; border: 0; border-radius: 0 6px 0 0; background: var(--code-surface, rgb(var(--raised))); backdrop-filter: none;
 }
-[data-streamdown$="-actions"] button { display: grid; place-items: center; width: 24px; height: 24px; padding: 0; border-radius: 6px; color: rgb(var(--fg-subtle)); }
-[data-streamdown$="-actions"] button:hover { color: rgb(var(--fg)); background: rgb(var(--fg) / .08); }
+/* The buttons on the chip, not the rows of the menu a diagram's Download opens under its own (one more box down). */
+:is([data-streamdown$="-actions"] > button, [data-streamdown$="-actions"] > * > button) { display: grid; place-items: center; width: 24px; height: 24px; padding: 0; border-radius: 6px; color: rgb(var(--fg-subtle)); }
+:is([data-streamdown$="-actions"] > button, [data-streamdown$="-actions"] > * > button):hover { color: rgb(var(--fg)); background: rgb(var(--fg) / .08); }
 /* The code: no box of its own, and no `pre` box either. It scrolls sideways when a line is wider than the block. */
 [data-streamdown="code-block-body"] {
   padding: 12px 16px; border: 0; border-radius: inherit; background: transparent; font-size: .85em; line-height: 1.6;
