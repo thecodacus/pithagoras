@@ -4,3 +4,47 @@
   .files-row-actions > a,
   .files-row-actions > button { padding: 7px; }
 }
+
+/*
+ * A code file's colours (see CodeText): highlight.js's kinds of words, in GitHub's colours for a dark page and for a
+ * light one. A word of no kind is the page's own text colour.
+ */
+.files-code .hljs-doctag, .files-code .hljs-keyword, .files-code .hljs-meta .hljs-keyword, .files-code .hljs-template-tag,
+.files-code .hljs-template-variable, .files-code .hljs-type, .files-code .hljs-variable.language_ { color: #ff7b72; }
+.files-code .hljs-title, .files-code .hljs-title.class_, .files-code .hljs-title.class_.inherited__, .files-code .hljs-title.function_ { color: #d2a8ff; }
+.files-code .hljs-attr, .files-code .hljs-attribute, .files-code .hljs-literal, .files-code .hljs-meta, .files-code .hljs-number,
+.files-code .hljs-operator, .files-code .hljs-variable, .files-code .hljs-selector-attr, .files-code .hljs-selector-class,
+.files-code .hljs-selector-id { color: #79c0ff; }
+.files-code .hljs-regexp, .files-code .hljs-string, .files-code .hljs-meta .hljs-string { color: #a5d6ff; }
+.files-code .hljs-built_in, .files-code .hljs-symbol { color: #ffa657; }
+.files-code .hljs-comment, .files-code .hljs-code, .files-code .hljs-formula { color: #8b949e; }
+.files-code .hljs-name, .files-code .hljs-quote, .files-code .hljs-selector-tag, .files-code .hljs-selector-pseudo { color: #7ee787; }
+.files-code .hljs-section { color: #1f6feb; font-weight: bold; }
+.files-code .hljs-bullet { color: #f2cc60; }
+.files-code .hljs-emphasis { font-style: italic; }
+.files-code .hljs-strong { font-weight: bold; }
+.files-code .hljs-addition { color: #aff5b4; background-color: #033a16; }
+.files-code .hljs-deletion { color: #ffdcd7; background-color: #67060c; }
+
+html[data-theme="light"] .files-code .hljs-doctag, html[data-theme="light"] .files-code .hljs-keyword,
+html[data-theme="light"] .files-code .hljs-meta .hljs-keyword, html[data-theme="light"] .files-code .hljs-template-tag,
+html[data-theme="light"] .files-code .hljs-template-variable, html[data-theme="light"] .files-code .hljs-type,
+html[data-theme="light"] .files-code .hljs-variable.language_ { color: #d73a49; }
+html[data-theme="light"] .files-code .hljs-title, html[data-theme="light"] .files-code .hljs-title.class_,
+html[data-theme="light"] .files-code .hljs-title.class_.inherited__, html[data-theme="light"] .files-code .hljs-title.function_ { color: #6f42c1; }
+html[data-theme="light"] .files-code .hljs-attr, html[data-theme="light"] .files-code .hljs-attribute,
+html[data-theme="light"] .files-code .hljs-literal, html[data-theme="light"] .files-code .hljs-meta,
+html[data-theme="light"] .files-code .hljs-number, html[data-theme="light"] .files-code .hljs-operator,
+html[data-theme="light"] .files-code .hljs-variable, html[data-theme="light"] .files-code .hljs-selector-attr,
+html[data-theme="light"] .files-code .hljs-selector-class, html[data-theme="light"] .files-code .hljs-selector-id { color: #005cc5; }
+html[data-theme="light"] .files-code .hljs-regexp, html[data-theme="light"] .files-code .hljs-string,
+html[data-theme="light"] .files-code .hljs-meta .hljs-string { color: #032f62; }
+html[data-theme="light"] .files-code .hljs-built_in, html[data-theme="light"] .files-code .hljs-symbol { color: #e36209; }
+html[data-theme="light"] .files-code .hljs-comment, html[data-theme="light"] .files-code .hljs-code,
+html[data-theme="light"] .files-code .hljs-formula { color: #6a737d; }
+html[data-theme="light"] .files-code .hljs-name, html[data-theme="light"] .files-code .hljs-quote,
+html[data-theme="light"] .files-code .hljs-selector-tag, html[data-theme="light"] .files-code .hljs-selector-pseudo { color: #22863a; }
+html[data-theme="light"] .files-code .hljs-section { color: #005cc5; }
+html[data-theme="light"] .files-code .hljs-bullet { color: #735c0f; }
+html[data-theme="light"] .files-code .hljs-addition { color: #22863a; background-color: #f0fff4; }
+html[data-theme="light"] .files-code .hljs-deletion { color: #b31d28; background-color: #ffeef0; }
