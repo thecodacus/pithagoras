@@ -62,8 +62,8 @@ What the extension draws beside a chat, for every subagent of the
 [subagent protocol](/guide/extensions#the-subagent-protocol) — its own and
 any other extension's:
 
-- **The Subagents panel** (its button in the chat's header, there once the chat
-  has had one, with a dot while one is working): a tab for each subagent, what
+- **The Subagents panel** (in the chat's panel drawer once the chat has had
+  one, with a dot while one is working): a tab for each subagent, what
   it was asked, its replies and tool calls drawn as the chat draws its own (read
   from its own chat), how long it has run, **Open as chat**, a box to tell it
   something while it works, and **Stop**.
@@ -282,8 +282,8 @@ each agent the script has asked for, a group for each phase side by side (those
 at work glow, those done stay lit, dimmer, a failed one is red and a stopped one
 an outline), the run's name, how far it is ("4 of 9 done · 3 working"), its
 time, and **Stop** while it runs. A click on it opens the run in the **Swarm**
-panel beside the chat (its button in the chat's head shows once the chat has had
-a run). At its top are how the run stands, its id, the latest `log()` line and
+panel beside the chat (in the chat's panel drawer once the chat has had a
+run). At its top are how the run stands, its id, the latest `log()` line and
 the script with its args, folded until opened. Under them is a section for each
 phase: a bar with the phase's title and how many of its agents are done of how
 many, then its agents with each one's time. A click on the bar folds the section

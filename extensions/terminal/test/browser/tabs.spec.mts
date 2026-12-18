@@ -1,5 +1,5 @@
 import { type Page } from '@playwright/test';
-import { test, expect } from '../../../../tests/browser/portal-mock';
+import { test, expect, togglePanel } from '../../../../tests/browser/portal-mock';
 
 test.use({ installed: ['extensions/terminal'] });
 
@@ -11,7 +11,7 @@ const settled = (page: Page) =>
 async function chat(page: Page) {
   await page.setViewportSize({ width: 1300, height: 800 });
   await page.goto('/tests/chat.html?phase=tools');
-  await page.getByRole('button', { name: 'Terminal', exact: true }).click();
+  await togglePanel(page, 'Terminal');
   await expect(page.locator('.chat-aside').first()).toBeVisible();
   await settled(page);
 }

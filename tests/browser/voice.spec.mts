@@ -1,4 +1,4 @@
-import { test, expect } from './portal-mock';
+import { test, expect, openPanels, panelTile } from './portal-mock';
 import { settled } from './settled';
 import { readFileSync } from 'node:fs';
 
@@ -378,7 +378,7 @@ test('prompt and compaction progress remain visible in chat and voice',async({pa
  await page.getByRole('button',{name:'End voice mode'}).click();
 });
 
-test('composer offers send beside stop for a follow-up, and an extension\'s panel has its button in the header',async({page})=>{
+test('composer offers send beside stop for a follow-up, and an extension\'s panel is in the header\'s panel drawer',async({page})=>{
  await page.goto('/tests/voice.html');
  const input=page.locator('textarea').first();
  await expect(page.getByRole('button',{name:'Send message',exact:true})).toBeDisabled();
@@ -394,7 +394,8 @@ test('composer offers send beside stop for a follow-up, and an extension\'s pane
  await input.fill('   ');
  await page.getByRole('button',{name:'Stop generation',exact:true}).click();
  await expect(page.getByTestId('aborted')).toHaveText('1');
- await expect(page.locator('.session-workspace > header').getByRole('button',{name:'Console',exact:true})).toBeVisible();
+ await openPanels(page);
+ await expect(panelTile(page,'Console')).toBeVisible();
 });
 
 test('without speech synthesis voice mode is not offered, because it speaks its replies, and dictation, which only listens, is', async ({ page }) => {

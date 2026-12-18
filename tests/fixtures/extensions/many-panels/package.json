@@ -1,0 +1,10 @@
+{
+  "name": "test-many-panels",
+  "version": "0.1.0",
+  "description": "The portal's tests' stand-in for a portal with many extensions installed: a dozen panels, one of them at work and one hidden, for the chat's panel drawer",
+  "type": "module",
+  "keywords": ["pi-package"],
+  "pi": {},
+  "pithagoras": { "client": "./web/client.js" },
+  "license": "Apache-2.0"
+}

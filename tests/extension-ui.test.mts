@@ -238,6 +238,9 @@ test('what cannot be drawn is refused where it is registered, with why', () => {
   assert.throws(() => register('ext', 'chat.sidebar' as any, { id: 'x', component: Nothing } as any), /no slot called "chat\.sidebar".*chat\.panel/);
   assert.throws(() => register('ext', 'chat.panel', { id: '', title: 'X', component: Nothing }), /needs an id and a component/);
   assert.throws(() => register('ext', 'chat.panel', { id: 'x', title: 'X' } as any), /needs an id and a component/);
+  // A panel is searched by its title in the chat's panel drawer.
+  assert.throws(() => register('ext', 'chat.panel', { id: 'x', component: Nothing } as any), /needs a title/);
+  assert.throws(() => register('ext', 'chat.panel', { id: 'x', title: 3, component: Nothing } as any), /needs a title/);
   const off = register('ext', 'chat.panel', { id: 'x', title: 'X', component: Nothing });
   assert.throws(() => register('ext', 'chat.panel', { id: 'x', title: 'Again', component: Nothing }), /already has an entry called "x"/);
   const other = register('other', 'chat.panel', { id: 'x', title: 'Another extension\'s', component: Nothing });

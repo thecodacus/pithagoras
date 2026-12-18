@@ -80,7 +80,7 @@ what is there now.
 
 ## Beside a chat
 
-**Board** in a chat's header opens the board in a panel beside the
+**Board** in a chat's [panel drawer](/guide/files#panels) opens the board in a panel beside the
 conversation, docked, floated and sized like Files and Git. It opens on the
 board this chat's agent last worked on with a kanban tool, or else the one you
 last opened on the Boards page, or the first. Narrow, its columns are one under

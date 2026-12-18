@@ -1,4 +1,4 @@
-import { test, expect, mockPortal } from '../../../../tests/browser/portal-mock';
+import { test, expect, mockPortal, togglePanel } from '../../../../tests/browser/portal-mock';
 
 test.use({ installed: ['extensions/terminal'] });
 
@@ -22,7 +22,7 @@ async function portal(page: import('@playwright/test').Page) {
 test('the shell tab of the terminal panel does not draw the chat\'s path', async ({ page }) => {
   await portal(page);
   await page.goto('/s/s1');
-  await page.getByRole('button', { name: 'Terminal', exact: true }).click();
+  await togglePanel(page, 'Terminal');
   await page.getByRole('tab', { name: 'Shell' }).click();
   await expect(page.locator('.xterm')).toBeVisible();
   await expect(page.locator('.chat-aside-head')).not.toContainText('/w/site');

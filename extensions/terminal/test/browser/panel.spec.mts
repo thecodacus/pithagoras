@@ -1,5 +1,5 @@
 import { type Page } from '@playwright/test';
-import { test, expect, mockPortal, reply, DONE } from '../../../../tests/browser/portal-mock';
+import { test, expect, mockPortal, reply, DONE, togglePanel } from '../../../../tests/browser/portal-mock';
 
 test.use({ installed: ['extensions/terminal'] });
 
@@ -22,7 +22,7 @@ async function shell(page: Page, fails: (n: number, route: import('@playwright/t
   }, { streams: 'open', settings: true });
   await page.setViewportSize({ width: 1300, height: 800 });
   await page.goto('/s/a');
-  await page.getByRole('button', { name: 'Terminal', exact: true }).click();
+  await togglePanel(page, 'Terminal');
   await page.getByRole('tab', { name: 'Shell' }).click();
   await expect(page.locator('.xterm')).toBeVisible();
   // The shell's own stream, as the page keeps it.

@@ -1,5 +1,5 @@
 import { type Page, type Route } from '@playwright/test';
-import { test, expect } from '../../../../tests/browser/portal-mock';
+import { test, expect, togglePanel } from '../../../../tests/browser/portal-mock';
 
 // Files, as a portal that ships it has it.
 test.use({ installed: ['extensions/files'] });
@@ -39,7 +39,7 @@ async function files(page: Page, put: (n: number) => Parameters<Route['fulfill']
   }
   await page.setViewportSize({ width: 1300, height: 800 });
   await page.goto('/tests/chat.html?phase=switch');
-  await page.getByRole('button', { name: 'Files', exact: true }).click();
+  await togglePanel(page, 'Files');
   await row(page).click();
   if (shown === 'source') await expect(box(page)).toHaveValue('one\n');
   return { saves, disk };
@@ -108,12 +108,12 @@ test('an edit that is not saved is still there when the chat is left and come ba
 test('an edit given up with "Discard" is not brought back', async ({ page }) => {
   await files(page);
   await box(page).fill('two\n');
-  await page.getByRole('button', { name: 'Files', exact: true }).click();
+  await togglePanel(page, 'Files');
   await page.getByRole('alertdialog').getByRole('button', { name: 'Discard' }).click();
   await expect(box(page)).toHaveCount(0);
   await second(page);
   await first(page);
-  await page.getByRole('button', { name: 'Files', exact: true }).click();
+  await togglePanel(page, 'Files');
   await expect(row(page)).toBeVisible();
   await expect(box(page)).toHaveCount(0);
 });
@@ -140,7 +140,7 @@ test('an edit survives a reload of the page', async ({ page }) => {
   // Reloading with an edit asks first; the answer here is yes.
   page.on('dialog', (d) => void d.accept());
   await page.reload();
-  await page.getByRole('button', { name: 'Files', exact: true }).click();
+  await togglePanel(page, 'Files');
   await expect(box(page)).toHaveValue('two\n');
   await expect(page.getByTitle('Not saved')).toBeVisible();
 });
@@ -159,7 +159,7 @@ test('a markdown file can be shown as a page and back, following what is typed, 
   await save(page).click();
   await expect(save(page)).toBeDisabled();
   await page.reload();
-  await page.getByRole('button', { name: 'Files', exact: true }).click();
+  await togglePanel(page, 'Files');
   await row(page).click();
   await expect(page.getByRole('region', { name: 'Rendered notes.md' })).toBeVisible();
   await page.getByRole('button', { name: 'Show the source' }).click();
@@ -174,7 +174,7 @@ test('a markdown file nobody chose a view for opens as a page, and the source, o
   await page.getByRole('button', { name: 'Show the source' }).click();
   await expect(box(page)).toHaveValue('one\n');
   await page.reload();
-  await page.getByRole('button', { name: 'Files', exact: true }).click();
+  await togglePanel(page, 'Files');
   await row(page).click();
   await expect(box(page)).toHaveValue('one\n');
   await expect(shown).toHaveCount(0);
@@ -197,7 +197,7 @@ test('a kept edit of an empty markdown file comes back as the source, and the sa
   await box(page).fill('# Typed\n');
   await second(page);
   await first(page);
-  await page.getByRole('button', { name: 'Files', exact: true }).click();
+  await togglePanel(page, 'Files');
   await expect(box(page)).toHaveValue('# Typed\n');
   await expect(page.getByRole('region', { name: 'Rendered notes.md' })).toHaveCount(0);
   // Coming back is not a choice either: nothing is saved, so the next file with text is still a page.
@@ -205,7 +205,7 @@ test('a kept edit of an empty markdown file comes back as the source, and the sa
   // The same after a reload of the page.
   page.on('dialog', (d) => void d.accept());
   await page.reload();
-  await page.getByRole('button', { name: 'Files', exact: true }).click();
+  await togglePanel(page, 'Files');
   await expect(box(page)).toHaveValue('# Typed\n');
   expect(await page.evaluate(() => localStorage.getItem('filesMarkdownRendered'))).toBeNull();
   // Saved with text, then edited again: still the file that was written in, so it comes back as the source too.
@@ -216,12 +216,12 @@ test('a kept edit of an empty markdown file comes back as the source, and the sa
   await expect(page.getByTitle('Not saved')).toBeVisible();
   await second(page);
   await first(page);
-  await page.getByRole('button', { name: 'Files', exact: true }).click();
+  await togglePanel(page, 'Files');
   await expect(box(page)).toHaveValue('# a\nsecond\n');
   await expect(page.getByRole('region', { name: 'Rendered notes.md' })).toHaveCount(0);
   expect(await page.evaluate(() => localStorage.getItem('filesMarkdownRendered'))).toBeNull();
   await page.reload();
-  await page.getByRole('button', { name: 'Files', exact: true }).click();
+  await togglePanel(page, 'Files');
   await expect(box(page)).toHaveValue('# a\nsecond\n');
   expect(await page.evaluate(() => localStorage.getItem('filesMarkdownRendered'))).toBeNull();
 });

@@ -1,4 +1,4 @@
-import { test, expect, openSteps } from './portal-mock';
+import { test, expect, openPanels, openSteps, panelTile, togglePanel } from './portal-mock';
 
 /**
  * What an extension draws beside the conversation besides a panel: chips in the running tray (`chat.tray`, with
@@ -32,7 +32,9 @@ test('a tray whose extensions draw nothing now, with no job or status in it, is 
   await page.goto('/tests/chat.html?phase=stream');
   await expect(page.getByText('The last step')).toBeVisible();
   // The stand-in is in the page, its chip in the tray with nothing to draw.
-  await expect(page.getByRole('button', { name: 'Replay', exact: true })).toBeVisible();
+  await openPanels(page);
+  await expect(panelTile(page, 'Replay')).toBeVisible();
+  await page.keyboard.press('Escape');
   await expect(page.locator('.running-tray')).toBeAttached();
   await expect(page.locator('.running-tray')).toBeHidden();
   await expect(tray(page)).toHaveCount(0);
@@ -124,7 +126,7 @@ test("an extension's link beside a call card's head is there with the card folde
 test('ui.Transcript draws a conversation from its events as the chat draws its own', async ({ page }) => {
   await page.setViewportSize({ width: 1300, height: 800 });
   await page.goto('/tests/chat.html?phase=tools');
-  await page.getByRole('button', { name: 'Replay', exact: true }).click();
+  await togglePanel(page, 'Replay');
   const replay = page.getByTestId('replay');
   await expect(replay.locator('.side-transcript-prompt')).toHaveText('Find out why the build fails and fix it.');
   await expect(replay.getByText('Let me run the build first.')).toBeVisible();
@@ -137,14 +139,14 @@ test('ui.Transcript draws a conversation from its events as the chat draws its o
 test("ui.Transcript draws an extension's card for a call where it is given the chat, and the portal's where it is not", async ({ page }) => {
   await page.setViewportSize({ width: 1300, height: 800 });
   await page.goto('/tests/chat.html?phase=tools');
-  await page.getByRole('button', { name: 'Replay', exact: true }).click();
+  await togglePanel(page, 'Replay');
   const replay = page.getByTestId('replay');
   // The stand-in marks the cards of the three shell calls (the fourth is a read): each marker has the portal's card in it.
   await expect(replay.locator('.chat-tool')).toHaveCount(4);
   await expect(replay.getByTestId('tool-card')).toHaveCount(3);
   await expect(replay.getByTestId('tool-card').first().locator('.chat-tool')).toHaveCount(1);
 
-  await page.getByRole('button', { name: 'Bare replay', exact: true }).click();
+  await togglePanel(page, 'Bare replay');
   const bare = page.getByTestId('bare');
   await expect(bare.locator('.chat-tool')).toHaveCount(4);
   await expect(bare.getByTestId('tool-card')).toHaveCount(0);

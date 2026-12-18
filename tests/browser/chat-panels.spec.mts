@@ -1,5 +1,5 @@
 import { type Page } from '@playwright/test';
-import { test, expect } from './portal-mock';
+import { test, expect, togglePanel } from './portal-mock';
 
 // Two extensions' panels: the portal's tests' stand-ins for them.
 test.use({ installed: ['tests/fixtures/extensions/console', 'tests/fixtures/extensions/viewer'] });
@@ -64,7 +64,7 @@ const settled = (page: Page) =>
 const floating = (page: Page, panel?: Panel) => (panel ? placeAt(page, 'float').filter({ has: head(page, panel) }) : placeAt(page, 'float'));
 const reopen = async (page: Page, ...which: Panel[]) => {
   await page.reload();
-  for (const panel of which) await page.getByRole('button', { name: panel, exact: true }).click();
+  for (const panel of which) await togglePanel(page, panel);
   await expect(panels(page).first()).toBeVisible();
   await settled(page);
 };
@@ -72,8 +72,8 @@ const reopen = async (page: Page, ...which: Panel[]) => {
 test.beforeEach(async ({ page }) => {
   await page.setViewportSize({ width: 1300, height: 800 });
   await page.goto('/tests/chat.html?phase=tools');
-  await page.getByRole('button', { name: 'Console', exact: true }).click();
-  await page.getByRole('button', { name: 'Viewer', exact: true }).click();
+  await togglePanel(page, 'Console');
+  await togglePanel(page, 'Viewer');
   await expect(panels(page)).toBeVisible();
   await settled(page);
 });
@@ -171,7 +171,7 @@ test('the conversation slides over to stay in the middle when a panel docks at a
   await expect.poll(slides).toEqual([]);
   const alone = await middle();
   // Docked at the right: it starts where it was, and slides left into the middle of what is left.
-  await page.getByRole('button', { name: 'Viewer', exact: true }).click();
+  await togglePanel(page, 'Viewer');
   const [opening] = await slides();
   expect(from(opening)).toBeGreaterThan(50);
   await expect.poll(slides).toEqual([]);
@@ -204,7 +204,7 @@ test('the conversation slides over to stay in the middle when a panel docks at a
   expect(Math.abs((await middle()) - alone)).toBeLessThan(2);
   // With reduced motion it is where it goes at once.
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  await page.getByRole('button', { name: 'Viewer', exact: true }).click();
+  await togglePanel(page, 'Viewer');
   await expect(panels(page)).toHaveCount(1);
   expect(await slides()).toEqual([]);
 });
@@ -253,7 +253,7 @@ test('floating, a panel is a window carried by its header, sized by its corner, 
 
   // Where it was put and how large, kept.
   await page.reload();
-  await page.getByRole('button', { name: 'Console', exact: true }).click();
+  await togglePanel(page, 'Console');
   // Rising into place, not coming in from the right as the docked panels do.
   expect(await panels(page).evaluate((e) => getComputedStyle(e).animationName)).toBe('aside-up');
   await settled(page);
@@ -349,7 +349,7 @@ test('a height or width kept from before that is too small to draw opens at the 
   for (const height of ['40', '-40']) {
     await page.evaluate((h) => { localStorage.setItem('panelDock', 'bottom'); localStorage.setItem('panelHeight', h); }, height);
     await page.reload();
-    await page.getByRole('button', { name: 'Console', exact: true }).click();
+    await togglePanel(page, 'Console');
     await settled(page);
     expect((await panels(page).boundingBox())!.height).toBeGreaterThanOrEqual(159);
   }
@@ -420,7 +420,7 @@ test('a floating window nudged by the right end of its header moves, rather than
   // Floating where it first goes, at the top right: its header's right end is within the right edge's reach.
   await page.evaluate(() => { localStorage.setItem('panelDock', 'float'); localStorage.removeItem('panelFloat'); localStorage.removeItem('panelFloats'); });
   await page.reload();
-  await page.getByRole('button', { name: 'Console', exact: true }).click();
+  await togglePanel(page, 'Console');
   await settled(page);
   const head = (await page.locator('.chat-aside-head').first().boundingBox())!, b = await body(page);
   const x = head.x + head.width - 60, y = head.y + head.height / 2;
@@ -449,7 +449,7 @@ test('a floating window nudged by the right end of its header moves, rather than
 test('floating where it first goes, the window leaves Stop and Send uncovered', async ({ page }) => {
   await page.evaluate(() => { localStorage.setItem('panelDock', 'float'); localStorage.removeItem('panelFloat'); localStorage.removeItem('panelFloats'); });
   await page.reload();
-  await page.getByRole('button', { name: 'Console', exact: true }).click();
+  await togglePanel(page, 'Console');
   await settled(page);
   // It reached down over the composer's right end, where Stop and Send are.
   const w = (await panels(page).boundingBox())!, c = await box(page, '.prompt-shell');
@@ -587,7 +587,7 @@ test('a place keeps the size it was made, whichever panels are opened in it', as
   await page.mouse.up();
   const made = (await panels(page).boundingBox())!.width;
   // The viewer, opened again beside the console: the place keeps its size.
-  await page.getByRole('button', { name: 'Viewer', exact: true }).click();
+  await togglePanel(page, 'Viewer');
   await expect(page.locator('.chat-aside-panel')).toHaveCount(2);
   expect((await panels(page).boundingBox())!.width).toBeCloseTo(made, 0);
 });

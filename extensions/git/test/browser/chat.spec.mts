@@ -1,4 +1,4 @@
-import { test, expect } from '../../../../tests/browser/portal-mock';
+import { test, expect, togglePanel, openPanels, panelTile } from '../../../../tests/browser/portal-mock';
 
 // Git, Files to open a file in, and a third panel to open beside them: the portal's tests' stand-in.
 test.use({ installed: ['extensions/git', 'extensions/files', 'tests/fixtures/extensions/console'] });
@@ -18,7 +18,7 @@ test.beforeEach(async ({ page }) => {
 });
 
 test('Git is a panel of its own beside the chat, with its tabs in its header, and a file opens from it in Files', async ({ page }) => {
-  await page.getByRole('button', { name: 'Git', exact: true }).click();
+  await togglePanel(page, 'Git');
   const panels = page.getByRole('complementary', { name: 'Panels' });
   const tabs = panels.getByRole('tablist', { name: 'Git' });
   await expect(tabs.getByRole('tab')).toHaveText(['Changes2', 'History', 'Branches', 'Pull requests']);
@@ -30,7 +30,7 @@ test('Git is a panel of its own beside the chat, with its tabs in its header, an
   await expect(tabs).toBeVisible();
   // Asked once: Files closed and opened again shows the folder, not the file again.
   await panels.getByRole('button', { name: 'Close Files' }).click();
-  await page.getByRole('button', { name: 'Files', exact: true }).click();
+  await togglePanel(page, 'Files');
   await expect(panels.getByRole('button', { name: /README\.md/ }).first()).toBeVisible();
   await expect(panels.getByRole('textbox', { name: 'Contents of README.md' })).toHaveCount(0);
 
@@ -41,8 +41,8 @@ test('Git is a panel of its own beside the chat, with its tabs in its header, an
 });
 
 test('a file opened in Files from Git leaves Git open: the other panel makes room', async ({ page }) => {
-  await page.getByRole('button', { name: 'Git', exact: true }).click();
-  await page.getByRole('button', { name: 'Console', exact: true }).click();
+  await togglePanel(page, 'Git');
+  await togglePanel(page, 'Console');
   const panels = page.getByRole('complementary', { name: 'Panels' });
   await expect(panels.getByRole('tablist', { name: 'Consoles' })).toBeVisible();
   await panels.getByRole('button', { name: 'Open README.md in Files' }).click();
@@ -52,13 +52,13 @@ test('a file opened in Files from Git leaves Git open: the other panel makes roo
 });
 
 test('an edit not saved in Files outweighs keeping Git open: a third panel closes Git, not the edit', async ({ page }) => {
-  await page.getByRole('button', { name: 'Files', exact: true }).click();
-  await page.getByRole('button', { name: 'Git', exact: true }).click();
+  await togglePanel(page, 'Files');
+  await togglePanel(page, 'Git');
   const panels = page.getByRole('complementary', { name: 'Panels' });
   await panels.getByRole('button', { name: 'Open README.md in Files' }).click();
   const text = panels.getByRole('textbox', { name: 'Contents of README.md' });
   await text.fill('# Pithagoras\nnot saved yet\n');
-  await page.getByRole('button', { name: 'Console', exact: true }).click();
+  await togglePanel(page, 'Console');
   await expect(text).toHaveValue('# Pithagoras\nnot saved yet\n');
   await expect(panels.getByRole('tablist', { name: 'Git' })).toHaveCount(0);
   await expect(panels.getByRole('tablist', { name: 'Consoles' })).toBeVisible();
@@ -69,10 +69,12 @@ test.describe('without Files', () => {
   test.use({ installed: ['extensions/git'] });
 
   test('Git offers no way to open a file in Files', async ({ page }) => {
-    await page.getByRole('button', { name: 'Git', exact: true }).click();
+    await togglePanel(page, 'Git');
     const panels = page.getByRole('complementary', { name: 'Panels' });
     await expect(panels.getByText('notes.txt')).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Files', exact: true })).toHaveCount(0);
+    await openPanels(page);
+    await expect(panelTile(page, 'Files')).toHaveCount(0);
+    await page.keyboard.press('Escape');
     await expect(panels.getByRole('button', { name: /in Files/ })).toHaveCount(0);
   });
 });

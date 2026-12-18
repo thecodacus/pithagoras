@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { type Page } from '@playwright/test';
-import { test, expect, mockPortal, reply, DONE } from '../../../../tests/browser/portal-mock';
+import { test, expect, mockPortal, reply, DONE, togglePanel } from '../../../../tests/browser/portal-mock';
 import { clickIntoText } from './caret';
 
 /**
@@ -361,7 +361,7 @@ test('the panel beside a chat renames and deletes as the page does', async ({ pa
   const shelf = new Shelf();
   await portal(page, shelf);
   await page.goto('/s/a');
-  await page.locator('.panel-toggle[aria-label="Documents"]').click();
+  await togglePanel(page, 'Documents');
   const panels = page.getByRole('complementary', { name: 'Panels' });
   await expect(panels.getByRole('listitem')).toHaveCount(3);
   await panels.getByRole('button', { name: 'Rename release.md' }).click();

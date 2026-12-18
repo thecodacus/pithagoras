@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { type Page } from '@playwright/test';
-import { test, expect } from '../../../../tests/browser/portal-mock';
+import { test, expect, togglePanel } from '../../../../tests/browser/portal-mock';
 
 // Files, as a portal that ships it has it.
 test.use({ installed: ['extensions/files'] });
@@ -68,7 +68,7 @@ async function files(page: Page, { failing = [] as string[], taken = [] as strin
   });
   await page.setViewportSize({ width: 1300, height: 800 });
   await page.goto('/tests/chat.html?phase=switch');
-  await page.getByRole('button', { name: 'Files', exact: true }).click();
+  await togglePanel(page, 'Files');
   await expect(page.getByTestId('files-list')).toBeVisible();
   const tree = (node: Node = root, prefix = ''): string[] =>
     node.dir ? [...node.kids].flatMap(([name, n]) => (n.dir ? [`${prefix}${name}/`, ...tree(n, `${prefix}${name}/`)] : [`${prefix}${name}`])) : [];

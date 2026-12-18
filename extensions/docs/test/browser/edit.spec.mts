@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { type Locator, type Page } from '@playwright/test';
-import { test, expect, mockPortal, reply, DONE } from '../../../../tests/browser/portal-mock';
+import { test, expect, mockPortal, reply, DONE, togglePanel } from '../../../../tests/browser/portal-mock';
 import { clickIntoText } from './caret';
 
 /**
@@ -122,7 +122,7 @@ async function open(page: Page, store: Store, { editor = true, panel = false }: 
   });
   if (!panel) return void (await page.goto(`/x/${NAME}/documents?folder=${FOLDER}&doc=${ID}`));
   await page.goto('/s/a');
-  await page.locator('.panel-toggle[aria-label="Documents"]').click();
+  await togglePanel(page, 'Documents');
   await page.getByRole('complementary', { name: 'Panels' }).getByRole('button', { name: /The plan/ }).click();
 }
 

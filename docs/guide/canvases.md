@@ -1,7 +1,7 @@
 # Session canvases
 
 A canvas is a document associated with a conversation. **Session canvases** in
-the chat's header opens them beside the conversation, docked like Files or
+the chat's [panel drawer](/guide/files#panels) opens them beside the conversation, docked like Files or
 floating, to browse, read, create, edit inline, or delete the chat's documents.
 In voice mode they are a window of the stage's, which <kbd>D</kbd> shows or
 hides. Documents can contain plain text or Markdown.
