@@ -2,6 +2,8 @@ import { type Page } from "@playwright/test";
 import { test, expect } from "./portal-mock";
 
 const scroller = (page: Page) => page.locator(".chat-list").locator("..");
+// A picture of one pixel, as PNG: what a message sent again takes with it has to be one it can send.
+const PIXEL = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64");
 const left = (page: Page) => scroller(page).evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight);
 
 test("scrolled up and back down to the end while an answer grows, it is not taken back to the answer's start", async ({ page }) => {
@@ -121,4 +123,46 @@ test("a notice between the message and its answer is not what is held: the answe
     return row ? Math.abs(row.getBoundingClientRect().top - el.getBoundingClientRect().top) : Infinity;
   });
   await expect.poll(startFromTop).toBeLessThanOrEqual(2);
+});
+
+test("a message sent again while its picture is fetched, with another said meanwhile, has its own answer held", async ({ page }) => {
+  await page.setViewportSize({ width: 900, height: 600 });
+  await page.addInitScript(() => localStorage.setItem("pithagoras.anchorFollow", "1"));
+  // The picture of the message sent again, as the portal serves it, comes only when the test lets it.
+  let release = () => {};
+  const fetched = new Promise<void>((resolve) => (release = resolve));
+  let holding = false;
+  await page.route("**/api/sessions/preview/images/**", async (route) => {
+    if (holding) await fetched;
+    await route.fulfill({ body: PIXEL, contentType: "image/png" }).catch(() => {});
+  });
+  await page.goto("/tests/chat.html?phase=pictures&answers");
+  const box = page.getByRole("textbox").last();
+  const say = async (text: string) => {
+    await box.click();
+    await box.fill(text);
+    await box.press("Enter");
+  };
+  // Something said after the message with the picture, so that one is sent again rather than retried.
+  await say("Erste Frage");
+  await expect(page.getByText("Line 30 of the new answer")).toBeVisible();
+  const row = page.locator("[data-key]", { hasText: "Paint a lighthouse, then make it blue." }).first();
+  await row.hover();
+  holding = true;
+  await row.getByRole("button", { name: "Send again as a new message" }).click();
+  // While its picture is on its way, another message is said, and its answer is written.
+  await say("Zweite Frage");
+  await expect(page.getByText("Line 25 of answer 2")).toBeVisible();
+  // The picture comes, and the message sent again reaches the transcript only once that
+  // answer is done: the last lines of it come in between.
+  await page.evaluate(() => ((window as any).echoDelay = 1500));
+  release();
+  await expect.poll(() => page.evaluate(() => (window as any).sent)).toEqual(["Erste Frage", "Zweite Frage", "Paint a lighthouse, then make it blue."]);
+  await expect(page.getByText("Line 12 of answer 3")).toBeVisible();
+  const startFromTop = () => scroller(page).evaluate((el) => {
+    const row = [...el.querySelectorAll<HTMLElement>("[data-key]")].find((r) => r.textContent?.includes("Line 1 of answer 3"));
+    return row ? Math.abs(row.getBoundingClientRect().top - el.getBoundingClientRect().top) : Infinity;
+  });
+  await expect.poll(startFromTop).toBeLessThanOrEqual(2);
+  expect(await left(page)).toBeGreaterThan(100);
 });

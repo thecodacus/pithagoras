@@ -4,7 +4,9 @@
 // &answers=thinks for one that first thinks and reads a file, as a reasoning model does,
 // &answers=tools for one whose first message only calls a tool, &answers=both for one whose reasoning and first words
 // arrive together, &answers=notice for one after a notice of the portal's, &answers=queued for a message
-// sent mid-run, held back as queued until the run takes it in.
+// sent mid-run, held back as queued until the run takes it in. Each send is answered on its own stream, the first as
+// "the new answer" and those after it as "answer 2", "answer 3"…; `window.echoDelay` (ms) holds a sent message back
+// before it joins the transcript, as a slow network would.
 import React from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter } from 'react-router-dom';
@@ -37,6 +39,8 @@ setNavigate((path) => (window as any).navigated.push(path));
 const phase = new URLSearchParams(location.search).get('phase') ?? 'tools';
 const now = Date.now();
 let seq = 0;
+// How many sent messages have been answered (see onSend below).
+let answered = 0;
 const ev = (type: string, payload: any = {}, ago = 0): PortalEvent => ({ seq: ++seq, type, at: now - ago * 1000, payload });
 const bash = (id: string, command: string, output: string, end?: { error?: boolean; text?: string }, ago = 30) => [
   ev('tool_execution_start', { toolCallId: id, toolName: 'bash', args: { command } }, ago),
@@ -377,6 +381,9 @@ function Fixture() {
       // seconds — so the anchor-follow can be watched (and tested) at work.
       if (!new URLSearchParams(location.search).has('answers')) return;
       const kind = new URLSearchParams(location.search).get('answers');
+      const n = (answered += 1);
+      const echoDelay = (window as any).echoDelay ?? 0;
+      if (echoDelay) await new Promise((resolve) => setTimeout(resolve, echoDelay));
       if (kind === 'queued') {
         const queued = ++seq;
         setShownEvents((list) => [...list, { seq: queued, type: 'portal_prompt', at: Date.now(), payload: { message, queued: true } }]);
@@ -392,7 +399,7 @@ function Fixture() {
         { seq: ++seq, type: 'tool_execution_start', at: Date.now(), payload: { toolCallId: 'a1', toolName: 'read', args: { path: 'notes.md' } } },
         { seq: ++seq, type: 'tool_execution_end', at: Date.now(), payload: { toolCallId: 'a1', toolName: 'read', result: { content: [{ type: 'text', text: 'notes' }] } } }]);
       for (let i = 1; i <= 30; i++) {
-        setTimeout(() => setShownEvents((list) => [...list, { seq: ++seq, type: 'message_update', at: Date.now(), payload: { streamId: 'new', assistantMessageEvent: { type: 'text_delta', delta: `\n\nLine ${i} of the new answer: it reads the files, checks them and writes what it found. Then it writes that down again, so the answer grows long enough to scroll.` } } }]), (kind === 'queued' ? 900 : 0) + i * 120);
+        setTimeout(() => setShownEvents((list) => [...list, { seq: ++seq, type: 'message_update', at: Date.now(), payload: { streamId: `new-${n}`, assistantMessageEvent: { type: 'text_delta', delta: `\n\nLine ${i} of ${n === 1 ? 'the new answer' : `answer ${n}`}: it reads the files, checks them and writes what it found. Then it writes that down again, so the answer grows long enough to scroll.` } } }]), (kind === 'queued' ? 900 : 0) + i * 120);
       }
     }} onEditMessage={noop} onDeleteMessage={async (seq: number) => { (window as any).deleted = [...((window as any).deleted ?? []), seq]; }} onTakeBackQueued={noop} onSendQueuedNow={noop} onAbort={noop} onClientCommand={noop} onRename={noop} onSetMode={noop} loading={new URLSearchParams(location.search).has('loading')} /></div>
   </div>;

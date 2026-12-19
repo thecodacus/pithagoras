@@ -910,6 +910,11 @@ export function Chat({
     }
     return undefined;
   }, [items]);
+  // The same, as of now: a send that waits before it goes (a picture fetched
+  // again, the list of commands loaded) arms its anchor after the wait, when
+  // something else may have been said in the meantime (see sendAnchored).
+  const lastSaidNow = useRef(lastSaid);
+  lastSaidNow.current = lastSaid;
   // The entries following the last thing said: the answer whose start the
   // anchor follow puts at the top edge (see use-anchor-follow).
   // What the agent wrote, did and asked: not a notice the portal put between
@@ -1343,10 +1348,12 @@ export function Chat({
    * spoken in voice mode: with anchor follow on, its answer is held at its
    * start (see the placement above). The pending anchor is this send's own:
    * one that fails lets go only its own, not that of another chat sent to
-   * since, and none is set for a chat left before the message went.
+   * since, and none is set for a chat left before the message went. Its
+   * answer is what follows the last thing said when it is armed, not when its
+   * send began: a message said while it waited has its own answer.
    */
   const sendAnchored = async (chat: string, send: () => Promise<void>) => {
-    const anchor = anchorFollow() ? { chat, after: lastSaid } : null;
+    const anchor = anchorFollow() ? { chat, after: lastSaidNow.current } : null;
     if (currentSession.current === chat) pendingAnchor.current = anchor;
     try {
       await send();
