@@ -11,6 +11,8 @@ const size = (img: HTMLImageElement) => [img.naturalWidth, img.naturalHeight];
 test.beforeEach(async ({ page }) => {
   await page.goto('/tests/chat.html?phase=reads');
   await expect(page.getByText('The crate looks right.')).toBeVisible();
+  // The reads are steps of the agent's work, folded into the group of them (see StepGroup): opened, each is a card.
+  for (const head of await page.locator('.chat-steps-head').all()) await head.click();
 });
 
 test('a read of a picture shows, once opened, the picture the model was given, and the text it said', async ({ page }) => {
