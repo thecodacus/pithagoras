@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { MAX_ZOOM, clampView, fitScale, fitted, isFitted, linked, stepped, toggled, zoomAt, type ViewerPicture } from "../core/web/src/image-viewer.ts";
+import { DRAWN_ONLY, MAX_ZOOM, clampView, dataBytes, dataHead, fitScale, fitted, isFitted, linked, stepped, toggled, zoomAt, type ViewerPicture } from "../core/web/src/image-viewer.ts";
 
 const stage = { w: 1000, h: 600 };
 const big = { w: 2000, h: 1200 };
@@ -82,4 +82,24 @@ test("the viewer's own motion steps aside for reduced motion, and the flourish w
   // Every rule that starts an `fx-` animation is under the page's own say-so.
   const loose = [...css.matchAll(/([^{}]+)\{[^{}]*animation:[^;}]*\bfx-[\w-]+/g)].map((m) => m[1].trim()).filter((s) => !s.startsWith('[data-motion="fancy"]'));
   assert.deepEqual(loose, []);
+});
+
+test("a data: address is read as a browser reads one: its kind and how its bytes are written, in any case, with spaces round it", () => {
+  assert.deepEqual(dataHead("data:image/png;base64,iVBORw0KGgo="), { type: "image/png", base64: true });
+  assert.deepEqual(dataHead("  DATA:IMAGE/PNG;BASE64,iVBORw0KGgo="), { type: "image/png", base64: true });
+  assert.deepEqual(dataHead("data:text/html,<script>x</script>"), { type: "text/html", base64: false });
+  assert.deepEqual(dataHead("Data:image/svg+xml;charset=utf-8,<svg/>"), { type: "image/svg+xml", base64: false });
+  // Any other address, or none: nothing.
+  for (const src of ["/api/sessions/a/picture?path=x.png", "https://example.com/a,b.png", "blob:https://example.com/1", "data:image/png"]) assert.equal(dataHead(src), undefined, src);
+});
+
+test("only a kind of picture a browser only draws is opened at an address of its own", () => {
+  for (const type of ["image/png", "image/jpeg", "image/gif", "image/webp", "image/avif", "image/bmp"]) assert.ok(DRAWN_ONLY.test(type), type);
+  for (const type of ["image/svg+xml", "text/html", "application/xhtml+xml", "", "image/png2"]) assert.ok(!DRAWN_ONLY.test(type), type);
+});
+
+test("the bytes of a data: address are the same from base64 and from percent escapes, which are bytes, not text", () => {
+  const png = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a];
+  assert.deepEqual([...dataBytes("data:image/png;base64,iVBORw0K", true)], png);
+  assert.deepEqual([...dataBytes("data:image/png,%89PNG%0D%0a", false)], png);
 });

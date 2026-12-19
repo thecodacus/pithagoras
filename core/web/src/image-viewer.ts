@@ -114,3 +114,34 @@ export function linked(pictures: ViewerPicture[], current: ViewerPicture): { ori
     edits: pictures.filter((p) => p.from === current.id && p.id !== current.id),
   };
 }
+
+/**
+ * The kinds of picture a browser only ever draws. Bytes of any other kind (a page, an SVG with a script in it), opened
+ * at an address of the portal's own, would run as the portal, where in the viewer an <img> only draws them.
+ */
+export const DRAWN_ONLY = /^image\/(png|jpeg|gif|webp|avif|bmp)$/;
+
+/**
+ * What a `data:` address says of its bytes, read as a browser reads one (in any case, with spaces round it): their
+ * kind, and whether they are in base64. Nothing for any other address.
+ */
+export function dataHead(src: string): { type: string; base64: boolean } | undefined {
+  const comma = src.indexOf(",");
+  if (comma < 0) return undefined;
+  let url: URL;
+  try {
+    url = new URL(src.slice(0, comma + 1));
+  } catch {
+    return undefined;
+  }
+  if (url.protocol !== "data:") return undefined;
+  const params = url.pathname.slice(0, -1).split(";").map((p) => p.trim().toLowerCase());
+  return { type: params[0], base64: params.length > 1 && params[params.length - 1] === "base64" };
+}
+
+/** The bytes of a `data:` address: from base64, or from its percent escapes and the characters between them. */
+export function dataBytes(src: string, base64: boolean): Uint8Array<ArrayBuffer> {
+  const body = src.slice(src.indexOf(",") + 1);
+  const binary = base64 ? atob(body) : body.replace(/%([0-9a-f]{2})/gi, (_, hex: string) => String.fromCharCode(parseInt(hex, 16)));
+  return Uint8Array.from(binary, (c) => c.charCodeAt(0));
+}

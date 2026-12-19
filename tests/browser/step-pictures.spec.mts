@@ -74,6 +74,10 @@ test('a click on one opens it in the chat viewer, which steps through the others
   expect(tab.url()).toMatch(/^blob:/);
   await expect.poll(() => tab.evaluate(() => [document.images[0]?.naturalWidth, document.images[0]?.naturalHeight])).toEqual([2, 1]);
   await tab.close();
+  // Opened again, it is the same address, not another copy of the picture.
+  const [again] = await Promise.all([context.waitForEvent('page'), dialog.getByRole('link', { name: 'Open in a new tab' }).click()]);
+  expect(again.url()).toBe(tab.url());
+  await again.close();
   const [file] = await Promise.all([page.waitForEvent('download'), dialog.getByRole('link', { name: 'Download the picture' }).click()]);
   expect(file.suggestedFilename()).toBe('crate.png');
 
