@@ -118,6 +118,44 @@ test('pointed at, one shows a larger look at it with its name, and the keyboard 
   await expect(peek).toHaveCount(0);
 });
 
+test('pointed at while the keys are in the message box, Escape takes the look away there too', async ({ page }) => {
+  const run = await reads(page);
+  const composer = page.getByRole('textbox').last();
+  await composer.click();
+  await settled(run);
+  await run.locator('.chat-step-picture').last().hover();
+  const peek = page.locator('.chat-step-peek');
+  await expect(peek).toHaveCount(1);
+  await page.keyboard.press('Escape');
+  await expect(peek).toHaveCount(0);
+  await expect(composer).toBeFocused();
+});
+
+test('bytes that say they are a page or a drawing that can run a script are not opened in a tab at the portal\'s address', async ({ page }) => {
+  await page.goto('/tests/chat.html?phase=tools');
+  await emit(page, 'tool_execution_end', { toolCallId: 'b3', toolName: 'bash', result: { content: [{ type: 'text', text: 'step 40' }] } });
+  const page64 = Buffer.from('<script>parent.ran = true</script>').toString('base64');
+  const svg64 = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><script>parent.ran = true</script></svg>').toString('base64');
+  for (const [id, data, mimeType] of [['x1', page64, 'text/html'], ['x2', svg64, 'image/svg+xml'], ['x3', WIDE, 'image/png']]) {
+    await emit(page, 'tool_execution_start', { toolCallId: id, toolName: 'mcp_tool', args: {} });
+    await emit(page, 'tool_execution_end', { toolCallId: id, toolName: 'mcp_tool', result: { content: [{ type: 'image', data, mimeType }] } });
+  }
+  const run = page.locator('.chat-steps').last();
+  await expect(run.locator('.chat-step-picture')).toHaveCount(3);
+  await run.locator('.chat-step-picture').first().click();
+  const dialog = viewer(page);
+  const tab = dialog.getByRole('link', { name: 'Open in a new tab' });
+  await expect(dialog.getByText('1 / 3', { exact: true })).toBeVisible();
+  await expect(tab).toHaveCount(0);
+  // Saving it is still offered: a file saved is not run.
+  await expect(dialog.getByRole('link', { name: 'Download the picture' })).toBeVisible();
+  await dialog.getByRole('button', { name: 'Next picture' }).click();
+  await expect(dialog.getByText('2 / 3', { exact: true })).toBeVisible();
+  await expect(tab).toHaveCount(0);
+  await dialog.getByRole('button', { name: 'Next picture' }).click();
+  await expect(tab).toHaveCount(1);
+});
+
 test('while the agent reads, each picture comes in as its read ends; past the room there is, the last show beside a "+N" for the rest', async ({ page }) => {
   await page.setViewportSize({ width: 420, height: 800 });
   await page.goto('/tests/chat.html?phase=tools');

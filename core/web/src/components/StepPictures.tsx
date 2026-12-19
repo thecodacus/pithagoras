@@ -1,7 +1,8 @@
-import { useLayoutEffect, useRef, useState, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import type { CallPicture } from "../chat-pictures";
 import { tp } from "../i18n";
+import { isEscape } from "../shortcuts";
 import { firstShownPicture } from "../step-groups";
 
 /** A picture's side and the space between two, in pixels: as chat.css draws them (`.chat-step-picture`). */
@@ -43,6 +44,13 @@ export function StepPictures({ pictures, onOpen }: { pictures: CallPicture[]; on
 function Thumbnail({ picture, onOpen }: { picture: CallPicture; onOpen: (id: string) => void }) {
   const button = useRef<HTMLButtonElement>(null);
   const [peek, setPeek] = useState(false);
+  // Pointed at while the keys are elsewhere (in the message box), Escape takes the look away too.
+  useEffect(() => {
+    if (!peek) return;
+    const close = (e: KeyboardEvent) => isEscape(e) && setPeek(false);
+    window.addEventListener("keydown", close);
+    return () => window.removeEventListener("keydown", close);
+  }, [peek]);
   return (
     <>
       <button
@@ -62,7 +70,7 @@ function Thumbnail({ picture, onOpen }: { picture: CallPicture; onOpen: (id: str
         onFocus={(e) => e.currentTarget.matches(":focus-visible") && setPeek(true)}
         onBlur={() => setPeek(false)}
         onKeyDown={(e) => {
-          if (e.key !== "Escape" || !peek) return;
+          if (!isEscape(e) || !peek) return;
           e.stopPropagation();
           setPeek(false);
         }}
