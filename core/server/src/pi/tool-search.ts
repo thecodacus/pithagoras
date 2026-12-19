@@ -409,7 +409,8 @@ export class ToolSearch {
   /**
    * The lazy tool of this name, or the reason there is none: what the model is told to do instead. A name that is a
    * tool's with another case, hyphens or dots for underscores, or a name an alias stands for, finds it too: a model
-   * repeats names from memory, and a chat that was resumed has older ones in its history.
+   * repeats names from memory, and a chat that was resumed has older ones in its history. So does a server's tool by
+   * the tail the hint shows it under, with pi's `mcp__<server>__` prefix taken off: the tail of exactly one tool's name.
    *
    * Not for a call, which is told the tool's own name and makes it again with that: the call's name is what the pages,
    * the extensions that follow a tool (the browser's view, the canvas) and the chat's history read as the tool that ran,
@@ -430,6 +431,11 @@ export class ToolSearch {
       for (const asked of wanted) {
         const folds = known.filter((t) => folded(t.name) === folded(asked));
         if (folds.length === 1) return folds[0];
+      }
+      // The tail of a server's tool's name after a `__`, as the hint shows it: the prefix is the group's name, already known.
+      for (const asked of wanted) {
+        const tails = known.filter((t) => folded(t.name).endsWith(`__${folded(asked)}`));
+        if (tails.length === 1) return tails[0];
       }
       return undefined;
     })();
