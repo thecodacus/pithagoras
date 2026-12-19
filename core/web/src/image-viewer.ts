@@ -122,10 +122,10 @@ export function linked(pictures: ViewerPicture[], current: ViewerPicture): { ori
 export const DRAWN_ONLY = /^image\/(png|jpeg|gif|webp|avif|bmp)$/;
 
 /**
- * What a `data:` address says of its bytes, read as a browser reads one (in any case, with spaces round it): their
- * kind, and whether they are in base64. Nothing for any other address.
+ * The kind of the bytes of a `data:` address, as it says it, read as a browser reads one (in any case, with spaces
+ * round it). Nothing for any other address.
  */
-export function dataHead(src: string): { type: string; base64: boolean } | undefined {
+export function dataType(src: string): string | undefined {
   const comma = src.indexOf(",");
   if (comma < 0) return undefined;
   let url: URL;
@@ -135,13 +135,24 @@ export function dataHead(src: string): { type: string; base64: boolean } | undef
     return undefined;
   }
   if (url.protocol !== "data:") return undefined;
-  const params = url.pathname.slice(0, -1).split(";").map((p) => p.trim().toLowerCase());
-  return { type: params[0], base64: params.length > 1 && params[params.length - 1] === "base64" };
+  return url.pathname.split(/[;,]/)[0].trim().toLowerCase();
 }
 
-/** The bytes of a `data:` address: from base64, or from its percent escapes and the characters between them. */
-export function dataBytes(src: string, base64: boolean): Uint8Array<ArrayBuffer> {
-  const body = src.slice(src.indexOf(",") + 1);
-  const binary = base64 ? atob(body) : body.replace(/%([0-9a-f]{2})/gi, (_, hex: string) => String.fromCharCode(parseInt(hex, 16)));
-  return Uint8Array.from(binary, (c) => c.charCodeAt(0));
+/**
+ * The bytes of a `data:` address, as a browser reads them: without its fragment, its percent escapes as bytes (a
+ * character that is not ASCII as its UTF-8, as the address's own parsing writes it), then from base64 where it says so.
+ * Nothing for bytes that are not there to read, such as base64 that is not.
+ */
+export function dataBytes(src: string): Uint8Array<ArrayBuffer> | undefined {
+  try {
+    const url = new URL(src);
+    url.hash = "";
+    const href = url.href;
+    const comma = href.indexOf(",");
+    if (comma < 0) return undefined;
+    const binary = href.slice(comma + 1).replace(/%([0-9a-f]{2})/gi, (_, hex: string) => String.fromCharCode(parseInt(hex, 16)));
+    return Uint8Array.from(/;\s*base64$/i.test(href.slice(5, comma).trimEnd()) ? atob(binary) : binary, (c) => c.charCodeAt(0));
+  } catch {
+    return undefined;
+  }
 }

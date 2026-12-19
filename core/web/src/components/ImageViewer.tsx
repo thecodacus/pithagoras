@@ -6,7 +6,7 @@ import { useLeaveRef } from "../motion";
 import { usePanZoom } from "../use-pan-zoom";
 import { useBackToClose } from "../use-back-to-close";
 import { useScrollLock } from "../use-scroll-lock";
-import { dataBytes, dataHead, DRAWN_ONLY, linked, stepped, type Size, type ViewerPicture } from "../image-viewer";
+import { dataBytes, dataType, DRAWN_ONLY, linked, stepped, type Size, type ViewerPicture } from "../image-viewer";
 import { t } from "../i18n";
 
 /** Wide enough for a finger on a phone, and for the pointer beside it. */
@@ -25,11 +25,16 @@ const opened = new Map<string, string>();
  * Any other address the link opens as it is. Only a picture of a kind in DRAWN_ONLY is offered it.
  */
 function openInTab(e: ReactMouseEvent, src: string) {
-  const head = dataHead(src);
-  if (!head) return;
+  const type = dataType(src);
+  if (type === undefined) return;
   e.preventDefault();
   let url = opened.get(src);
-  if (!url) opened.set(src, (url = URL.createObjectURL(new Blob([dataBytes(src, head.base64)], { type: head.type }))));
+  if (!url) {
+    const bytes = dataBytes(src);
+    if (!bytes) return;
+    // Of the kind it says, which is one in DRAWN_ONLY: the link is offered for no other.
+    opened.set(src, (url = URL.createObjectURL(new Blob([bytes], { type }))));
+  }
   window.open(url, "_blank", "noreferrer");
 }
 
@@ -196,7 +201,7 @@ export function ImageViewer({
   const many = pictures.length > 1;
   const closeOnBlank = (e: ReactMouseEvent) => e.target === e.currentTarget && onClose();
   const broken = failed === id;
-  const head = dataHead(picture.src);
+  const type = dataType(picture.src);
 
   return createPortal(
     <div ref={leaving} className="ui-backdrop image-viewer fixed inset-0 z-[55] bg-canvas/95 backdrop-blur-md">
@@ -217,7 +222,7 @@ export function ImageViewer({
           )}
           <div className="flex-1" onClick={closeOnBlank} />
           {actions?.(picture)}
-          {(!head || DRAWN_ONLY.test(head.type)) && (
+          {(type === undefined || DRAWN_ONLY.test(type)) && (
             <a href={picture.src} target="_blank" rel="noreferrer" onClick={(e) => openInTab(e, picture.src)} className={iconButton} aria-label={t("Open in a new tab")} title={t("Open in a new tab")}>
               <LuExternalLink aria-hidden className="h-[18px] w-[18px]" />
             </a>
