@@ -1,6 +1,12 @@
 // Development-only fixture: the chat's activity, thinking, tools and compaction, without a server.
 // Open /tests/chat.html?phase=model|prefill|thinking|reasoning|compacting|tools|agents|workflow|child-agent|interrupted|turns to see each state,
-// and add &loading=1 for the conversation still arriving.
+// and add &loading=1 for the conversation still arriving. Add &answers to have a sent message answered by a streamed reply,
+// &answers=thinks for one that first thinks and reads a file, as a reasoning model does,
+// &answers=tools for one whose first message only calls a tool, &answers=both for one whose reasoning and first words
+// arrive together, &answers=notice for one after a notice of the portal's, &answers=queued for a message
+// sent mid-run, held back as queued until the run takes it in. Each send is answered on its own stream, the first as
+// "the new answer" and those after it as "answer 2", "answer 3"…; `window.echoDelay` (ms) holds a sent message back
+// before it joins the transcript, as a slow network would.
 import React from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter } from 'react-router-dom';
@@ -33,6 +39,8 @@ setNavigate((path) => (window as any).navigated.push(path));
 const phase = new URLSearchParams(location.search).get('phase') ?? 'tools';
 const now = Date.now();
 let seq = 0;
+// How many sent messages have been answered (see onSend below).
+let answered = 0;
 const ev = (type: string, payload: any = {}, ago = 0): PortalEvent => ({ seq: ++seq, type, at: now - ago * 1000, payload });
 const bash = (id: string, command: string, output: string, end?: { error?: boolean; text?: string }, ago = 30) => [
   ev('tool_execution_start', { toolCallId: id, toolName: 'bash', args: { command } }, ago),
@@ -366,7 +374,34 @@ function Fixture() {
   const shown = which === session.id ? session : { ...session, id: which, title: which === 'first' ? 'First chat' : 'Second chat', status: 'idle' as const };
   return <div style={{ height: '100vh', display: 'flex', flexDirection: 'column' }}>
     <div style={{ padding: 8, display: 'flex', gap: 8 }}><Select aria-label="Preview select" size="sm" className="w-64" value={v} onChange={setV} options={[{ value: 'a', label: 'Project notes' }, { value: 'b', label: 'Release plan', hint: 'Temporary — not stored' }, { value: 'c', label: 'Meeting summary' }]} /><label className="flex items-center gap-2 text-xs"><input type="checkbox" defaultChecked />Checkbox</label><input type="range" defaultValue={40} />{phase === 'switch' && <button onClick={() => setWhich('second')}>Open the second chat</button>}{phase === 'switch' && <button onClick={() => setWhich('first')}>Open the first chat</button>}{phase === 'paste' && <button onClick={paste}>Paste from the extension</button>}</div>
-    <div style={{ flex: 1, minHeight: 0 }}><Chat session={shown} events={shownEvents} onSend={async (message) => { (window as any).sent = [...((window as any).sent ?? []), message]; }} onEditMessage={noop} onDeleteMessage={async (seq: number) => { (window as any).deleted = [...((window as any).deleted ?? []), seq]; }} onTakeBackQueued={noop} onSendQueuedNow={noop} onAbort={noop} onClientCommand={noop} onRename={noop} onSetMode={noop} loading={new URLSearchParams(location.search).has('loading')} /></div>
+    <div style={{ flex: 1, minHeight: 0 }}><Chat session={shown} events={shownEvents} onSend={async (message) => {
+      (window as any).sent = [...((window as any).sent ?? []), message];
+      // With ?answers, the send is answered the way a run is — the prompt joins
+      // the transcript, a turn opens, and the reply streams in over a couple of
+      // seconds — so the anchor-follow can be watched (and tested) at work.
+      if (!new URLSearchParams(location.search).has('answers')) return;
+      const kind = new URLSearchParams(location.search).get('answers');
+      const n = (answered += 1);
+      const echoDelay = (window as any).echoDelay ?? 0;
+      if (echoDelay) await new Promise((resolve) => setTimeout(resolve, echoDelay));
+      if (kind === 'queued') {
+        const queued = ++seq;
+        setShownEvents((list) => [...list, { seq: queued, type: 'portal_prompt', at: Date.now(), payload: { message, queued: true } }]);
+        setTimeout(() => setShownEvents((list) => [...list, { seq: ++seq, type: 'portal_taken', at: Date.now(), payload: { seq: queued } }]), 800);
+      } else setShownEvents((list) => [...list, { seq: ++seq, type: 'portal_prompt', at: Date.now(), payload: { message } }, { seq: ++seq, type: 'turn_start', at: Date.now(), payload: {} }]);
+      // Reasoning and a tool call before the words: the answer then starts with a group of steps.
+      if (kind === 'notice') setShownEvents((list) => [...list,
+        { seq: ++seq, type: 'portal_notice', at: Date.now(), payload: { text: 'The picture was left out: this model reads no pictures.' } }]);
+      if (kind === 'both') setShownEvents((list) => [...list,
+        { seq: ++seq, type: 'message_end', at: Date.now(), payload: { message: { role: 'assistant', content: [{ type: 'thinking', thinking: 'The answer needs the notes first.\nThey are short.' }, { type: 'text', text: 'Here is what the notes say.' }] } } }]);
+      if (kind === 'thinks' || kind === 'tools') setShownEvents((list) => [...list,
+        { seq: ++seq, type: 'message_end', at: Date.now(), payload: { message: { role: 'assistant', content: [kind === 'thinks' ? { type: 'thinking', thinking: 'The answer needs the notes first.' } : { type: 'toolCall', id: 'a1', name: 'read', arguments: { path: 'notes.md' } }] } } },
+        { seq: ++seq, type: 'tool_execution_start', at: Date.now(), payload: { toolCallId: 'a1', toolName: 'read', args: { path: 'notes.md' } } },
+        { seq: ++seq, type: 'tool_execution_end', at: Date.now(), payload: { toolCallId: 'a1', toolName: 'read', result: { content: [{ type: 'text', text: 'notes' }] } } }]);
+      for (let i = 1; i <= 30; i++) {
+        setTimeout(() => setShownEvents((list) => [...list, { seq: ++seq, type: 'message_update', at: Date.now(), payload: { streamId: `new-${n}`, assistantMessageEvent: { type: 'text_delta', delta: `\n\nLine ${i} of ${n === 1 ? 'the new answer' : `answer ${n}`}: it reads the files, checks them and writes what it found. Then it writes that down again, so the answer grows long enough to scroll.` } } }]), (kind === 'queued' ? 900 : 0) + i * 120);
+      }
+    }} onEditMessage={noop} onDeleteMessage={async (seq: number) => { (window as any).deleted = [...((window as any).deleted ?? []), seq]; }} onTakeBackQueued={noop} onSendQueuedNow={noop} onAbort={noop} onClientCommand={noop} onRename={noop} onSetMode={noop} loading={new URLSearchParams(location.search).has('loading')} /></div>
   </div>;
 }
 // The language, as Settings changes it: `window.setLang('de')`.

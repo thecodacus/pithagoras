@@ -39,6 +39,7 @@ import { TitleInput } from "./TitleInput";
 import { caretFrom, drafts, withUnsent } from "../drafts";
 import { onFill } from "../editor-fills";
 import { local } from "../safe-storage";
+import { anchorFollow } from "../use-anchor-follow";
 import { across as laidAcross, fancy, glide, launch, leaveRef, mark, settle, slideOver, useLeaveRef, type Mark } from "../motion";
 import { CLIENT_COMMANDS, isClientCommand, isCommand } from "../client-commands";
 import { isComposing, isEnter, opensComposer, stopsRun } from "../shortcuts";
@@ -833,6 +834,17 @@ export function Chat({
     );
   };
   const scroller = useFollowBottom<HTMLDivElement>();
+  // Anchor follow: a new answer is read from its start (see use-anchor-follow);
+  // pending is set when sending — as the setting is then, turned in Settings
+  // while this chat stayed drawn behind it — and placed once the first row of
+  // the answer is drawn.
+  // Pending: which send it is (to be let go by that send only), in which chat,
+  // and the last thing said before it — the anchor waits for something said
+  // after that, so a message held back as queued mid-run does not put it on
+  // the answer before.
+  const pendingAnchor = useRef<{ chat: string; after: string | undefined } | null>(null);
+  // The row held, by its `data-key`.
+  const anchorFor = useRef<string | null>(null);
   const lastSpoken = useRef<string | null>(null);
   // Interrupted or failed, the process is gone: nothing it started is still going.
   const ended = session.status === "interrupted" || session.status === "error";
@@ -899,6 +911,21 @@ export function Chat({
     }
     return undefined;
   }, [items]);
+  // The same, as of now: a send that waits before it goes (a picture fetched
+  // again, the list of commands loaded) arms its anchor after the wait, when
+  // something else may have been said in the meantime (see sendAnchored).
+  const lastSaidNow = useRef(lastSaid);
+  lastSaidNow.current = lastSaid;
+  // The entries following the last thing said: the answer whose start the
+  // anchor follow puts at the top edge (see use-anchor-follow).
+  // What the agent wrote, did and asked: not a notice the portal put between
+  // (a picture left out for a model that reads none), nor a compaction.
+  const answerIds = useMemo(() => {
+    if (!lastSaid) return [];
+    const i = items.findIndex((it) => it.id === lastSaid);
+    if (i < 0) return [];
+    return items.slice(i + 1).filter((it) => it.kind === "assistant" || it.kind === "tool" || it.kind === "question").map((it) => it.id);
+  }, [items, lastSaid]);
   // A switch to another version, by the message clicked: until the chat has
   // loaded again without it, a second click would ask about a message that is
   // on its way out, and fail after the first had worked.
@@ -1001,6 +1028,8 @@ export function Chat({
   // view to the end from wherever it was being read.
   useEffect(() => {
     setShown(PAGE);
+    pendingAnchor.current = null;
+    anchorFor.current = null;
   }, [session.id]);
   // Added above without moving what is being read.
   useLayoutEffect(() => {
@@ -1246,8 +1275,55 @@ export function Chat({
     for (let i = items.length - 1; i >= 0 && !said; i--) if (items[i].kind === "user") said = items[i].id;
     const fresh = said !== lastSpoken.current;
     lastSpoken.current = said;
+    // Anchor follow too: the new prompt is brought into view and followed from
+    // there, also by whoever had scrolled up during the last answer — only then
+    // can the answer's start be held when it comes (see below).
     scroller.follow(fresh);
   }, [items.length, events.length]);
+  // Anchor follow (see use-anchor-follow): while a new answer grows, keep its
+  // start at the top edge — the end is followed until the start can reach it,
+  // then the view holds and the text grows below it. The person's own scrolling
+  // releases it (the hook's anchored flag) for the rest of this answer; a hidden
+  // box (voice mode) waits until it is shown again, and is placed then, even
+  // when the answer was finished meanwhile and nothing more arrives.
+  //
+  // Released is released: whoever scrolled back down to the end is following
+  // again, and taking that as leave to anchor once more pulled them back up to
+  // the answer's start with the next word — at the end, over and over.
+  useLayoutEffect(() => {
+    const box = scroller.ref.current;
+    const rows = list.current;
+    if (!box || !rows || !box.clientHeight) return;
+    const keyed = (key: string) => rows.querySelector<HTMLElement>(`[data-key="${CSS.escape(key)}"]`);
+    let placing = false;
+    const pending = pendingAnchor.current;
+    if (pending && pending.chat === session.id && lastSaid !== pending.after) {
+      // The answer's start is the first of its entries that is a row: its own,
+      // or — reasoning or a tool call — the group of steps named after the first
+      // (see groupSteps). An entry may be no row at all: a message that only
+      // called a tool, whose call is then the group's first step. Of one with
+      // both, the group is drawn first, above the words: the first in the page.
+      for (const id of answerIds) {
+        const key = rows.querySelector<HTMLElement>(`[data-key="${CSS.escape(id)}"], [data-key="${CSS.escape(`steps:${id}`)}"]`)?.dataset.key;
+        if (!key) continue;
+        pendingAnchor.current = null;
+        anchorFor.current = key;
+        placing = true;
+        break;
+      }
+    }
+    const key = anchorFor.current;
+    if (!key) return;
+    const el = keyed(key);
+    if (!el) return;
+    // Placed the first time where the chat was following (or held at the last
+    // answer's start); after that, only while it is still held.
+    if (placing ? !scroller.isAnchored() && !scroller.isFollowing() : !scroller.isAnchored()) {
+      anchorFor.current = null;
+      return;
+    }
+    scroller.anchorTo(box, el.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop);
+  }, [items, answerIds, voiceMode]);
 
   useEffect(() => () => resizeCleanupRef.current?.(), []);
 
@@ -1266,6 +1342,27 @@ export function Chat({
       resizeCleanupRef.current = null;
       persistComposerHeight(box.current?.getBoundingClientRect().height ?? composerHeight);
     });
+  };
+
+  /**
+   * A message on its way, by any of the ways one is sent — typed, sent again,
+   * spoken in voice mode: with anchor follow on, its answer is held at its
+   * start (see the placement above). The pending anchor is this send's own:
+   * one that fails lets go only its own, not that of another chat sent to
+   * since, and none is set for a chat left before the message went. Its
+   * answer is what follows the last thing said when it is armed, not when its
+   * send began: a message said while it waited has its own answer.
+   */
+  const sendAnchored = async (chat: string, send: () => Promise<void>) => {
+    const anchor = anchorFollow() ? { chat, after: lastSaidNow.current } : null;
+    if (currentSession.current === chat) pendingAnchor.current = anchor;
+    try {
+      await send();
+    } catch (e) {
+      // Not sent, so no answer is coming: nothing to hold.
+      if (anchor && pendingAnchor.current === anchor) pendingAnchor.current = null;
+      throw e;
+    }
   };
 
   /**
@@ -1332,12 +1429,12 @@ export function Chat({
           // — rather than waiting for it to finish, which on a long run looked
           // like the message had gone nowhere. Voice mode has its own switch.
           const steer = running && !voiceMode;
-          await onSend(
+          await sendAnchored(sent, () => onSend(
             known ? known.wire : msg,
             voiceMode || images.length || steer
               ? { voice: voiceMode || undefined, images: images.length ? images : undefined, steer: steer || undefined }
               : undefined,
-          );
+          ));
         } finally {
           setSendingIn((l) => without(l, sent));
         }
@@ -1380,7 +1477,7 @@ export function Chat({
     );
     // Into a run that is going, the same as typing it again would.
     const steer = running && !voiceMode;
-    await onSend(text, images.length || steer ? { images: images.length ? images : undefined, steer: steer || undefined } : undefined);
+    await sendAnchored(session.id, () => onSend(text, images.length || steer ? { images: images.length ? images : undefined, steer: steer || undefined } : undefined));
   };
 
   /** The latest message that waits for the agent to read it, back in the box for rewriting; sent again, it takes the place of the one that waited. */
@@ -2301,7 +2398,7 @@ export function Chat({
                 <LuPaperclip aria-hidden className="h-4 w-4" />
               </button>
               <DictationButton dictation={dictation} />
-              <VoiceControl folder={session.workspace} key={session.id} sessionId={session.id} items={items} running={running} work={phase} onSend={onSend} onAbort={onAbort} stageTarget={voiceHost} onModeChange={setVoiceMode} title={session.title} toolEvents={events} />
+              <VoiceControl folder={session.workspace} key={session.id} sessionId={session.id} items={items} running={running} work={phase} onSend={(text, options) => sendAnchored(session.id, () => onSend(text, options))} onAbort={onAbort} stageTarget={voiceHost} onModeChange={setVoiceMode} title={session.title} toolEvents={events} />
               {/* Mid-run, Stop stays while a message is written: it is the
                   moment the agent is seen going the wrong way, and whether to
                   steer it or stop it is still open. */}
