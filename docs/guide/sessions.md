@@ -53,6 +53,13 @@ ends the group before it. Other extensions' cards, such as one that says what
 the agent did to a document or a board, are steps like any other: open the group
 to see them.
 
+The pictures the agent looked at in a folded group, such as a render it read to
+check, are shown small at the right of the group's line, in the order it read
+them. A read on its own shows its picture beside its card. Point at one to see it
+larger with its file name, or reach it with Tab; click or tap one to open it in
+the picture viewer. When there are more than the line has room for, the last ones
+are shown beside a "+N" for the rest, which opens the first of them.
+
 ## The message box
 
 What you have typed and not sent stays with its chat. Switching to another chat

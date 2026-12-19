@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildTranscript, type Item } from '../core/web/src/transcript.ts';
-import { failedSteps, groupSteps, type Row } from '../core/web/src/step-groups.ts';
+import { failedSteps, firstShownPicture, groupSteps, type Row } from '../core/web/src/step-groups.ts';
 
 let seq = 0;
 const event = (type: string, payload: any = {}) => ({ type, at: 1000 + ++seq, payload, seq });
@@ -227,4 +227,15 @@ test('the failed calls of a group are counted, and not one a stop cut off', () =
   assert.equal(group.steps.length, 4);
   assert.ok(group.steps[3].kind === 'tool' && group.steps[3].interrupted);
   assert.equal(failedSteps(group.steps), 2);
+});
+
+test('a folded group shows all the pictures there is room for, or else the last that fit beside a "+N" for the rest', () => {
+  // 26 wide, 4 between: five in 146, four in 145.
+  assert.equal(firstShownPicture(5, 146, 26, 4), 0);
+  assert.equal(firstShownPicture(5, 145, 26, 4), 2, 'three of them and a "+2" in the place of the fourth');
+  assert.equal(firstShownPicture(12, 258, 26, 4), 5);
+  // Room for one: "+N" says them all; before the row is measured, it is that.
+  assert.equal(firstShownPicture(3, 26, 26, 4), 3);
+  assert.equal(firstShownPicture(3, 0, 26, 4), 3);
+  assert.equal(firstShownPicture(1, 0, 26, 4), 0);
 });

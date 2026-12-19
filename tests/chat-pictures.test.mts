@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { chatPictures } from "../core/web/src/chat-pictures.ts";
+import { callPictures, chatPictures } from "../core/web/src/chat-pictures.ts";
 import type { Item, ShownFile } from "../core/web/src/transcript.ts";
 
 const folder = "/workspaces/proj";
@@ -49,4 +49,22 @@ test("a changed picture is tied to the latest picture of the file it was made fr
   ];
   const list = chatPictures(items, folder, urls);
   assert.deepEqual(list.map((p) => p.from), [undefined, undefined, "shown:t2:generated-images/x.png", "shown:t3:generated-images/x-edited.png", undefined, "shown:t3:generated-images/x-edited.png"]);
+});
+
+test("the pictures a call looked at are in the viewer, before the ones it gave, by the path it read", () => {
+  const png = { data: "AAAA", mimeType: "image/png" };
+  const items: Item[] = [
+    { ...tool("t1", "read"), args: { path: ".skap/renders/crate.png" }, images: [png] },
+    // Read through `tool_search`: the path is what the tool inside was given.
+    { ...tool("t2", "tool_search"), args: { action: "call", name: "read", args: { path: "/tmp/shot.jpg" } }, images: [{ data: "BBBB", mimeType: "image/jpeg" }] },
+    // A tool given no path is named by itself, and the picture has no caption and no file name of its own.
+    { ...tool("t3", "browser_screenshot", [picture("docs/plain.png")]), images: [png, png] },
+  ];
+  const list = chatPictures(items, folder, urls);
+  assert.deepEqual(list.map((p) => p.id), ["call:t1:0", "call:t2:0", "call:t3:0", "call:t3:1", "shown:t3:docs/plain.png"]);
+  assert.equal(list[0].src, "data:image/png;base64,AAAA");
+  assert.deepEqual([list[0].alt, list[0].caption, list[0].fileName], [".skap/renders/crate.png", ".skap/renders/crate.png", "crate.png"]);
+  assert.deepEqual([list[1].src, list[1].caption, list[1].fileName], ["data:image/jpeg;base64,BBBB", "/tmp/shot.jpg", "shot.jpg"]);
+  assert.deepEqual([list[2].alt, list[2].caption, list[2].fileName], ["browser_screenshot", undefined, undefined]);
+  assert.deepEqual(callPictures(items[2] as Extract<Item, { kind: "tool" }>).map((p) => p.name), ["browser_screenshot", "browser_screenshot"]);
 });

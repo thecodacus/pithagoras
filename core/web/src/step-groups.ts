@@ -90,3 +90,13 @@ export const standsAlone = (item: ToolItem, views: ReadonlySet<string>): boolean
 /** The calls in `steps` that failed, as their cards say: not one the run was stopped in the middle of. */
 export const failedSteps = (steps: readonly Step[]): number =>
   steps.filter((step) => step.kind === "tool" && step.status === "error" && !step.interrupted).length;
+
+/**
+ * Of `count` pictures in a row of `room` pixels, each `size` wide with `gap` between, the first one drawn: the first
+ * of all (0) when they fit, or else the first of the last ones that fit beside a "+N" in the place of one, N being the
+ * ones before it. The row has room for one at least.
+ */
+export function firstShownPicture(count: number, room: number, size: number, gap: number): number {
+  const fits = Math.max(1, Math.floor((room + gap) / (size + gap)));
+  return count <= fits ? 0 : count - (fits - 1);
+}

@@ -28,7 +28,8 @@
 :is(.chat-thinking-head, .chat-tool-head, .chat-compaction-pill, .chat-steps-head):is(:hover, :focus-visible) .chat-chevron,
 :is(.chat-thinking, .chat-tool).is-open .chat-chevron,
 .chat-compaction-pill[aria-expanded="true"] .chat-chevron { opacity: 1; }
-:is(.chat-thinking, .chat-tool, .chat-steps).is-open > button .chat-chevron,
+:is(.chat-thinking, .chat-tool).is-open > button .chat-chevron,
+.chat-steps.is-open > .chat-steps-bar > .chat-steps-head .chat-chevron,
 .chat-compaction-pill[aria-expanded="true"] .chat-chevron { transform: rotate(90deg); }
 @media (hover: none) { .chat-chevron { opacity: .7; } }
 
@@ -70,13 +71,33 @@
    many there are; its chevron shows folded too, as opening it is what it is for.
    Folded, the step the agent is at, while it is at one, is right under the head. */
 .chat-steps > * + * { margin-top: .75rem; }
-.chat-steps > .chat-steps-head + * { margin-top: 2px; }
+.chat-steps > .chat-steps-bar:not(.is-one) + * { margin-top: 2px; }
 .chat-steps-head { display: inline-flex; align-items: center; gap: 7px; padding: 3px 8px 3px 4px; margin-left: -4px; border-radius: 8px; color: rgb(var(--fg-faint)); font-size: 12px; transition: background .2s, color .2s; }
 .chat-steps-head:hover { background: rgb(var(--fg) / .05); color: rgb(var(--fg-muted)); }
 .chat-steps-head > .chat-tool-badge { animation: none; }
 .chat-steps-icon { display: grid; place-items: center; width: 18px; height: 18px; }
 .chat-steps-icon svg { width: 13px; height: 13px; }
 .chat-steps-head .chat-chevron { opacity: .7; }
+/* The head, or a step on its own, with the pictures its calls looked at at the right of it (StepPictures.tsx). */
+.chat-steps-bar { display: flex; align-items: center; gap: 10px; }
+.chat-steps-bar > .chat-steps-head { flex: none; }
+.chat-steps-bar.is-one { align-items: flex-start; }
+.chat-steps-bar.is-one > .tool-row { flex: 0 1 auto; min-width: 0; }
+.chat-step-pictures { flex: 1 1 0; min-width: 26px; display: flex; justify-content: flex-end; gap: 4px; }
+.chat-steps-bar.is-one > .chat-step-pictures { padding-top: 1px; }
+.chat-step-picture, .chat-step-pictures-more { flex: none; width: 26px; height: 26px; border-radius: 6px; }
+.chat-step-picture { overflow: hidden; border: 1px solid rgb(var(--line)); background: rgb(var(--fg) / .04); cursor: zoom-in; transition: border-color .2s, transform .2s var(--ease-out); animation: chat-pop .4s var(--ease-spring) both; }
+.chat-step-picture:hover { border-color: rgb(var(--fg-faint) / .7); transform: translateY(-1px); }
+.chat-step-picture img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.chat-step-pictures-more { display: grid; place-items: center; font-size: 11px; font-variant-numeric: tabular-nums; color: rgb(var(--fg-muted)); background: rgb(var(--fg) / .06); transition: background .2s, color .2s; }
+.chat-step-pictures-more:hover { background: rgb(var(--fg) / .1); color: rgb(var(--fg)); }
+.chat-step-picture:focus-visible, .chat-step-pictures-more:focus-visible { outline: 2px solid rgb(var(--accent)); outline-offset: 1px; }
+/* The larger look at one pointed at: mostly the picture, its name under it, in a thin frame. */
+.chat-step-peek { position: fixed; top: 0; left: 0; z-index: 50; display: flex; flex-direction: column; gap: 4px; max-width: min(248px, calc(100vw - 16px)); padding: 3px 3px 4px; border: 1px solid rgb(var(--line)); border-radius: 10px; background: rgb(var(--surface)); box-shadow: 0 10px 30px #0000002e; pointer-events: none; opacity: 0; transform: translateY(2px); transition: opacity .12s, transform .12s var(--ease-out); }
+.chat-step-peek.is-ready { opacity: 1; transform: none; }
+.chat-step-peek img { display: block; min-width: 96px; max-width: 240px; max-height: 180px; border-radius: 7px; object-fit: contain; }
+.chat-step-peek span { padding: 0 4px; font-size: 11px; color: rgb(var(--fg-muted)); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (prefers-reduced-motion: reduce) { .chat-step-peek, .chat-step-picture { transition: none; animation: none; } }
 
 /* ── Tool calls ── */
 :is(.chat-list, .chat-steps) > .tool-row + .tool-row { margin-top: 2px !important; }
