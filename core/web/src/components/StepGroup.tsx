@@ -68,7 +68,8 @@ export const StepGroup = memo(function StepGroup({ id, steps, enters, live, goin
     />
   ));
   return (
-    <div data-key={id} className={`chat-steps${open ? " is-open" : ""}${live}`}>
+    // A step on its own is its own head: its pictures are beside its card, which stays where it was when they come.
+    <div data-key={id} className={`chat-steps${open ? " is-open" : ""}${!many && pictures.length > 0 ? " is-one" : ""}${live}`}>
       {many && (
         <div className="chat-steps-bar">
           <button
@@ -88,15 +89,8 @@ export const StepGroup = memo(function StepGroup({ id, steps, enters, live, goin
           {!open && pictures.length > 0 && <StepPictures pictures={pictures} onOpen={act.openPicture} />}
         </div>
       )}
-      {!many && pictures.length > 0 ? (
-        // A step on its own is its own head: its pictures are beside its card.
-        <div className="chat-steps-bar is-one">
-          {shown}
-          <StepPictures pictures={pictures} onOpen={act.openPicture} />
-        </div>
-      ) : (
-        shown
-      )}
+      {shown}
+      {!many && pictures.length > 0 && <StepPictures pictures={pictures} onOpen={act.openPicture} />}
     </div>
   );
 }, sameProps);

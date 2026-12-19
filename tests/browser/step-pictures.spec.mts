@@ -178,6 +178,39 @@ test('a read on its own, between what the agent said, shows its picture beside i
   await expect(viewer(page)).toContainText('.skap/renders/crate.png');
 });
 
+test('a read on its own that was opened while it ran stays open when its picture comes', async ({ page }) => {
+  await page.goto('/tests/chat.html?phase=tools');
+  await emit(page, 'tool_execution_end', { toolCallId: 'b3', toolName: 'bash', result: { content: [{ type: 'text', text: 'step 40' }] } });
+  await emit(page, 'message_end', { message: { role: 'assistant', content: [{ type: 'text', text: 'Now the render.' }] } });
+  await emit(page, 'tool_execution_start', { toolCallId: 'r1', toolName: 'read', args: { path: '.skap/renders/crate.png' } });
+  const run = page.locator('.chat-steps').last();
+  const head = run.locator('.chat-tool-head');
+  await head.click();
+  await expect(head).toHaveAttribute('aria-expanded', 'true');
+  await emit(page, 'tool_execution_end', { toolCallId: 'r1', toolName: 'read', result: { content: [{ type: 'text', text: 'Read image file [image/png]' }, { type: 'image', data: WIDE, mimeType: 'image/png' }] } });
+  await expect(run.locator('.chat-step-picture')).toHaveCount(1);
+  // The same card, still open, now with the picture in it.
+  await expect(head).toHaveAttribute('aria-expanded', 'true');
+  await expect(run.locator('.chat-tool img')).toHaveCount(1);
+});
+
+test('in a window too short for the look either side of it, the look stays in the window', async ({ page }) => {
+  await page.setViewportSize({ width: 1000, height: 300 });
+  const run = await reads(page);
+  const thumb = run.locator('.chat-step-picture').last();
+  await thumb.scrollIntoViewIfNeeded();
+  await settled(run);
+  await thumb.hover();
+  const peek = page.locator('.chat-step-peek');
+  await expect(peek).toHaveClass(/is-ready/);
+  await settled(peek);
+  const [p, t] = [await box(peek), await box(thumb)];
+  // Taller than the room above or below the thumbnail, so it lies over it.
+  expect(p.height).toBeGreaterThan(Math.max(t.y, 300 - t.y - t.height) - 14);
+  expect(p.y).toBeGreaterThanOrEqual(8);
+  expect(p.y + p.height).toBeLessThanOrEqual(300 - 8 + 0.5);
+});
+
 test.describe('on a touch screen', () => {
   test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
 

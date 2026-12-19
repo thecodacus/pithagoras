@@ -76,7 +76,8 @@ function Thumbnail({ picture, onOpen }: { picture: CallPicture; onOpen: (id: str
 
 /**
  * The larger look at a picture pointed at: the picture with its name under it, in a thin frame, over its thumbnail, or
- * under it where there is no room above. It follows its thumbnail, which moves as the conversation scrolls and grows.
+ * under it where there is no room above, and inside the window either way. It follows its thumbnail, which moves as the
+ * conversation scrolls and grows.
  */
 function Peek({ at, picture }: { at: RefObject<HTMLButtonElement>; picture: CallPicture }) {
   const card = useRef<HTMLDivElement>(null);
@@ -87,8 +88,10 @@ function Peek({ at, picture }: { at: RefObject<HTMLButtonElement>; picture: Call
       const thumb = at.current?.getBoundingClientRect();
       const el = card.current;
       if (thumb && el) {
-        const [w, h] = [el.offsetWidth, el.offsetHeight];
-        el.style.top = `${thumb.top - h - 6 >= 8 ? thumb.top - h - 6 : thumb.bottom + 6}px`;
+        const { width: w, height: h } = el.getBoundingClientRect();
+        const top = thumb.top - h - 6 >= 8 ? thumb.top - h - 6 : thumb.bottom + 6;
+        // In a window too short for it either side, over the thumbnail rather than out of sight.
+        el.style.top = `${Math.max(8, Math.min(top, window.innerHeight - h - 8))}px`;
         el.style.left = `${Math.max(8, Math.min(thumb.right - w, window.innerWidth - w - 8))}px`;
       }
       frame = requestAnimationFrame(place);
