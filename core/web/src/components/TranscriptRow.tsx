@@ -4,6 +4,7 @@ import { LuAudioLines, LuCheck, LuChevronLeft, LuChevronRight, LuClock, LuCopy, 
 import { api } from "../api";
 import { copyText } from "../clipboard";
 import { sentPictureId } from "../chat-pictures";
+import { splitFences, splitInlineCode } from "../code-fences";
 import { splitContext } from "../context-blocks";
 import { msg, t, tp, useLanguage } from "../i18n";
 import { ToolView } from "../extensions/ToolView";
@@ -81,6 +82,30 @@ const SIGNS: Record<string, string> = {
 };
 
 /**
+ * What the person wrote, in their bubble, as they typed it, but for code: a fenced block is drawn as a reply's code
+ * block is, and a code span in the text around it as code. A word too long for the bubble (an address, a path)
+ * breaks to fit it.
+ */
+function SaidText({ text }: { text: string }) {
+  const parts = useMemo(() => splitFences(text), [text]);
+  return (
+    <div className="space-y-2 [overflow-wrap:anywhere]">
+      {parts.map((part, i) =>
+        part.code ? (
+          <div key={i} className="md">
+            <Markdown>{part.text}</Markdown>
+          </div>
+        ) : (
+          <div key={i} className="md whitespace-pre-wrap">
+            {splitInlineCode(part.text).map((piece, j) => (piece.code ? <code key={j} className="font-mono">{piece.text}</code> : piece.text))}
+          </div>
+        ),
+      )}
+    </div>
+  );
+}
+
+/**
  * Under a tool result the guard flagged as a suspected prompt injection: why,
  * what that holds back, and the two ways out. Trusting it says the person read
  * it and it is fine; removing the turn takes it out of what the agent knows.
@@ -113,6 +138,10 @@ function FlaggedNotice({ flag, act }: { flag: NonNullable<ToolItem["flagged"]>; 
 /**
  * One entry of the conversation: what was said, what came back, what was run.
  *
+ * Of an answer, its words: its reasoning is a step in the group of them before
+ * it (see groupSteps), drawn as one with `step`. A step's row has no `data-key`
+ * of its own, as the group is the row in the conversation that comes and goes.
+ *
  * Drawn again only when what it shows changes. The chat is drawn for every key
  * typed in its box, every second that ticks and every word that arrives, and a
  * long conversation is hundreds of rows, each with its markdown and its buttons:
@@ -121,6 +150,7 @@ function FlaggedNotice({ flag, act }: { flag: NonNullable<ToolItem["flagged"]>; 
  */
 export const TranscriptRow = memo(function TranscriptRow({
   item,
+  step = false,
   enter,
   mine,
   entering,
@@ -136,6 +166,8 @@ export const TranscriptRow = memo(function TranscriptRow({
   act,
 }: {
   item: Item;
+  /** Drawn as a step in a group of them (StepGroup): of an answer, its reasoning. */
+  step?: boolean;
   /** Classes that play a row in, and for how long (see motion.css): the chat works them out as it draws the list. */
   enter: string;
   mine: string;
@@ -200,7 +232,7 @@ export const TranscriptRow = memo(function TranscriptRow({
       return (
         <div data-key={item.id} className={`group flex flex-col items-end gap-1${enter}${mine}`}>
           <div className="max-w-[80%] rounded-2xl rounded-br-md border border-dashed border-accent/30 bg-accent/5 px-3.5 py-2 text-sm text-fg-muted">
-            {text && <div className="whitespace-pre-wrap">{text}</div>}
+            {text && <SaidText text={text} />}
             {item.images && <div className="mt-1 text-[11px] text-fg-subtle">{tp(item.images.length, "{n} picture", "{n} pictures")}</div>}
           </div>
           <div className="flex items-center gap-1.5 text-[11px] text-fg-subtle">
@@ -258,7 +290,7 @@ export const TranscriptRow = memo(function TranscriptRow({
               ))}
             </div>
           )}
-          {text && <div className="whitespace-pre-wrap">{text}</div>}
+          {text && <SaidText text={text} />}
           {blocks.length > 0 && (
             <div className="mt-1.5 flex flex-wrap justify-end gap-1">
               {blocks.map((b, i) => (
@@ -332,16 +364,20 @@ export const TranscriptRow = memo(function TranscriptRow({
     );
   }
   if (item.kind === "assistant") {
-    return (
-      <div data-key={item.id} className={`group max-w-[90%]${enter}`}>
-        {item.thinking && (
+    if (step) {
+      return (
+        <div className={`max-w-[90%]${enter}`}>
           <ThinkingBlock
             thinking={item.thinking}
             streaming={running && !item.done && !item.text}
             since={item.thinkingSince}
             until={item.thinkingUntil}
           />
-        )}
+        </div>
+      );
+    }
+    return (
+      <div data-key={item.id} className={`group max-w-[90%]${enter}`}>
         {item.text && (
           <div className="md text-sm leading-relaxed text-fg">
             {/* Streamdown rather than plain markdown: a reply arrives a
@@ -393,7 +429,7 @@ export const TranscriptRow = memo(function TranscriptRow({
   }
   if (item.kind === "tool") {
     return (
-      <div data-key={item.id} className={`tool-row${enter}`}>
+      <div data-key={step ? undefined : item.id} className={`tool-row${enter}`}>
       {/* The card for it with the files the call gave, or what an extension draws for its own tool: see extensions/ToolView.tsx. */}
       <ToolView item={item} chat={chat} openPicture={act.openPicture}>
         <ToolCall item={item} chat={chat} />

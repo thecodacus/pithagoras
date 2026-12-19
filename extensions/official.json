@@ -21,6 +21,13 @@
     "spec": "npm:@pithagoras/inline-ui"
   },
   {
+    "name": "@pithagoras/nerve",
+    "description": "Nerve Protocol for Pithagoras: one-click setup of a nerve-center in its own container, pairing of nodes, and a panel beside the chat that shows the connections, the nodes (online or not) and what runs on them",
+    "kinds": ["pithagoras"],
+    "repository": "prometheion/pithagoras-extensions",
+    "spec": "npm:@pithagoras/nerve"
+  },
+  {
     "name": "@pithagoras/nextcloud",
     "description": "Nextcloud for Pithagoras: runs the Nextcloud MCP server in its own container and brings its Files & Sharing, Deck, Calendar, Contacts, Mail, News, Collectives, Cookbook, Shopping List and Notes into a chat panel.",
     "kinds": ["pithagoras"],

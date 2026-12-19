@@ -1,5 +1,7 @@
 import { StatusIndicator } from "./ChatActivity";
 import { TranscriptRow, type RowActions } from "./TranscriptRow";
+import { StepGroup } from "./StepGroup";
+import { groupSteps } from "../step-groups";
 import { useStableActions } from "../use-stable-actions";
 import { useStable } from "../use-stable";
 import { splitContext } from "../context-blocks";
@@ -14,10 +16,10 @@ import { DictationButton, DictationStrip } from "./Dictation";
 import { insertAtCaret } from "../dictation";
 import { useDictation } from "../use-dictation";
 import { createPortal } from "react-dom";
-import { Fragment, memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { DiagramPlugin } from "streamdown";
 import { followPointer } from "../pointer-drag";
-import { LuGripVertical, LuMenu, LuArrowDown, LuSquare, LuArrowUp, LuPaperclip, LuPuzzle, LuX, LuCornerLeftUp } from "react-icons/lu";
+import { LuGripVertical, LuMenu, LuArrowDown, LuSquare, LuArrowUp, LuPaperclip, LuX, LuCornerLeftUp } from "react-icons/lu";
 import { Link } from "react-router-dom";
 import { api, EXTENSIONS_CHANGED, MODES_CHANGED, type ChatMode, type PiCommand, type PortalEvent, type PromptOptions, type Session } from "../api";
 import { pending, refetchImage, sortFiles, uploadedNote, type Attachment } from "../attachments";
@@ -26,6 +28,7 @@ import { HAS_MERMAID, loadMermaidPlugin } from "../mermaid";
 import { useResolvedTheme } from "../theme";
 import { ComposerBar } from "./ComposerBar";
 import { ModePicker, ModePill } from "./ModePicker";
+import { PanelDrawer } from "./PanelDrawer";
 import { QuestionCard } from "./QuestionCard";
 import { useChatPictures } from "./ChatPictures";
 import { confirmDialog } from "./ConfirmDialog";
@@ -41,7 +44,7 @@ import { CLIENT_COMMANDS, isClientCommand, isCommand } from "../client-commands"
 import { isComposing, isEnter, opensComposer, stopsRun } from "../shortcuts";
 import { DOCKED_MIN, EDGE, KEEP, SPLIT, SPLIT_LEAST, across, dockedFrameAmong, dockedSize, dropTarget, fitFrame, groupPanels, isDock, readFrame, readFrames, readPlaceSizes, readPlaces, spreadFrames, type Dock, type Frame, type Frames, type PlaceSizes, type Places, type Size } from "../panel-dock";
 import { labelOf, msg, t } from "../i18n";
-import { titleOf, useSlot, type ChatProps, type PanelHandle, type Panels, type Registered } from "../extensions/slots";
+import { titleOf, useSlot, type PanelHandle, type Panels, type Registered } from "../extensions/slots";
 import { channelFor } from "../extensions/channel";
 import { forgetChatFeed, publishChat } from "../extensions/chat-feed";
 import { forgetOpenCalls, openCalls } from "../open-calls";
@@ -929,6 +932,30 @@ export function Chat({
   }
   const visible = shown >= items.length ? items : items.slice(items.length - shown);
   const hiddenHere = items.length - visible.length;
+  // The tools an extension draws the person a view of: each of their calls stands on its own (see groupSteps). By
+  // the entry that draws the tool's calls, the first for it, as ToolView takes it.
+  const toolViews = useSlot("chat.tool");
+  const views = useMemo(() => {
+    const drawing = new Map<string, boolean | undefined>();
+    for (const entry of toolViews) if (!drawing.has(entry.tool)) drawing.set(entry.tool, entry.shows);
+    return new Set([...drawing].filter(([, shows]) => shows).map(([tool]) => tool));
+  }, [toolViews]);
+  // The conversation's rows: each run of reasoning and tool calls one group. Grouped from the first entry, not the
+  // first drawn, so that a group is called the same whatever is drawn of it, and with the order this chat saw its
+  // steps in, so that it is called the same when the start of its run is loaded after the rest (see groupSteps).
+  const seenSteps = useRef({ session: session.id, order: new Map<string, number>() });
+  if (seenSteps.current.session !== session.id) seenSteps.current = { session: session.id, order: new Map() };
+  const rows = useMemo(() => groupSteps(items, views, hiddenHere, seenSteps.current.order), [items, views, hiddenHere]);
+  // How each entry drawn comes in, by where it is among them all (see arriving): what is new slides in. Among them
+  // all, not only those drawn: a group is drawn whole, and can start before them.
+  const placeOfItem = useMemo(() => new Map(items.map((item, index) => [item, index])), [items]);
+  const comes = (item: Item) => {
+    const entering = arriving(item.id, placeOfItem.get(item)!);
+    // A row that came in while the chat was open is not one of those that are
+    // played in when it has loaded, whenever that second is still on (motion.css).
+    const live = (entered.current.at.get(item.id) ?? 0) > 0 ? " is-live" : "";
+    return { entering, live, enter: (entering ? " chat-enter" : "") + live };
+  };
   const topEdge = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLDivElement>(null);
   /**
@@ -1868,12 +1895,14 @@ export function Chat({
           {started && session.mode && modes?.chat === session.id && <ModePill stored={session.mode} modes={modeList} />}
           {/* The installed extensions' own controls. One that fails to draw is left out, and the header stays. */}
           {extensionParts(headerActions)}
-          {panelEntries.map((entry) => (
-            // Its button is its own to say about (hidden, live): one whose say fails is left out, and the header stays.
-            <ErrorBoundary key={entry.key} resetKey={`${entry.key}:${session.id}`} fallback={() => null} onError={failedIn(entry.extension)}>
-              <ExtensionToggle key={session.id} entry={entry} chat={chat} channel={channelFor(session.id, entry.extension)} panels={panelsOf(entry.extension)} open={extensionPanels.includes(entry.key)} onToggle={toggleExtensionPanel} />
-            </ErrorBoundary>
-          ))}
+          {/* The panels, in one drawer: a button for each made the header too crowded to hold them. */}
+          <PanelDrawer
+            entries={panelEntries}
+            opened={extensionPanels}
+            chatId={session.id}
+            propsOf={(entry) => ({ chat, channel: channelFor(session.id, entry.extension), panels: panelsOf(entry.extension) })}
+            onToggle={toggleExtensionPanel}
+          />
         </div>
         </div>
       </header>
@@ -1927,12 +1956,27 @@ export function Chat({
           </div>
         )}
 
-        {(loading ? [] : visible).map((item, index) => {
-          const entering = arriving(item.id, hiddenHere + index);
-          // A row that came in while the chat was open is not one of those that are
-          // played in when it has loaded, whenever that second is still on (motion.css).
-          const live = (entered.current.at.get(item.id) ?? 0) > 0 ? " is-live" : "";
-          const enter = (entering ? " chat-enter" : "") + live;
+        {(loading ? [] : rows).map((row, at) => {
+          if (row.kind === "steps") {
+            return (
+              <StepGroup
+                key={row.id}
+                id={row.id}
+                steps={row.steps}
+                enters={row.steps.map((step) => comes(step).enter)}
+                live={comes(row.steps[0]).live}
+                // The agent is at it: nothing has come after it yet, or a call of it still runs beside one
+                // that came after (pi runs a message's calls at once).
+                going={running && (at === rows.length - 1 || row.steps.some((step) => step.kind === "tool" && step.status === "running"))}
+                running={running}
+                sessionId={session.id}
+                chat={chat}
+                act={rowActions}
+              />
+            );
+          }
+          const { item } = row;
+          const { entering, enter } = comes(item);
           // What you said comes in from the corner the send button is in; what went wrong shakes (motion.css).
           const mine = entering && item.kind === "user" ? " is-mine" : "";
           const seq = item.kind === "user" ? item.seq : undefined;
@@ -2328,55 +2372,5 @@ function TranscriptSkeleton() {
         <div className="skeleton h-3 w-[46%]" />
       </div>
     </div>
-  );
-}
-
-/** One of the buttons in the chat's header that opens a panel beside it. */
-/**
- * The header's button for a panel an extension brought. A part of its own, so
- * that what the extension says of its button (`useButton`, a hook) is asked
- * when something of it changes, not each time the chat is drawn.
- */
-const ExtensionToggle = memo(function ExtensionToggle({ entry, open, onToggle, ...props }: ChatProps & { entry: Registered<"chat.panel">; open: boolean; onToggle: (key: string, open: boolean) => void }) {
-  const button = entry.useButton?.(props) ?? {};
-  // Hidden, there is no way to it from the header; open, there has to be a way to close it.
-  if (button.hidden && !open) return null;
-  return (
-    <PanelToggle open={open} onClick={() => onToggle(entry.key, open)} label={titleOf(entry)} title={open ? t("Hide {panel}", { panel: titleOf(entry) }) : button.title ?? titleOf(entry)} live={button.live && !open}>
-      {entry.icon ? <entry.icon /> : <LuPuzzle />}
-    </PanelToggle>
-  );
-});
-
-function PanelToggle({
-  open,
-  onClick,
-  label,
-  title,
-  live,
-  children,
-}: {
-  open: boolean;
-  onClick: () => void;
-  label: string;
-  title: string;
-  /** Something in the panel is running: a dot says so while it is shut. */
-  live?: boolean;
-  children: React.ReactNode;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      aria-label={label}
-      aria-expanded={open}
-      title={title}
-      className={`panel-toggle relative rounded-lg border px-2 py-1 text-xs transition [&>svg]:h-3.5 [&>svg]:w-3.5 ${
-        open ? "is-open border-accent/40 bg-accent/10 text-accent" : "border-line text-fg-muted hover:bg-fg/5 hover:text-fg"
-      }`}
-    >
-      {children}
-      {live && <i className="header-live-dot" aria-hidden />}
-    </button>
   );
 }

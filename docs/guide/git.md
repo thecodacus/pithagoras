@@ -1,6 +1,6 @@
 # Git
 
-The branch icon in a chat's header opens **Git**: what has changed in the chat's
+**Git** in a chat's [panel drawer](/guide/files#panels) opens what has changed in the chat's
 folder, the history, the branches, and pull requests, beside the conversation. It
 runs the same `git` you would type in the [terminal](/guide/terminal) next to it,
 in the same folder, so what it shows is what the agent sees.

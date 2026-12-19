@@ -77,7 +77,7 @@ export default function (portal) {
 ```
 
 Install it in **Settings → Extensions → Discover → Install by name** by its path
-(`/absolute/path/to/hello`). A **Hello** button appears in every chat's header.
+(`/absolute/path/to/hello`). **Hello** appears in every chat's panel drawer, the **+** in its header.
 Open it, ask the agent to run something, and the command and its output appear
 in your panel as they happen.
 
@@ -361,12 +361,13 @@ puts it before entries with a higher one, or none.
 | Slot | Where | Entry | The component is given |
 | --- | --- | --- | --- |
 | `chat.panel` | Beside the conversation, docked, floated and sized like Files and Git | `title`, `icon?`, `header?`, `actions?`, `useButton?`, `name?`, `bleed?` | `chat`, `channel`, `panels`, `close()`, `panel` |
-| `chat.header.action` | The chat's header, before the panels' buttons | | `chat`, `channel`, `panels` |
-| `chat.tool` | A call of one tool in the conversation, in place of the portal's card | `tool` (its name), `tile?` (drawn small on its card in voice mode), `describe?` (what that card says of it) | `chat`, `channel`, `panels`, `call`, `card` |
+| `chat.header.action` | The chat's header, before the button of its panel drawer | | `chat`, `channel`, `panels` |
+| `chat.tool` | A call of one tool in the conversation, in place of the portal's card | `tool` (its name), `tile?` (drawn small on its card in voice mode), `describe?` (what that card says of it), `shows?` (each call stands on its own, not folded with the agent's other steps) | `chat`, `channel`, `panels`, `call`, `card` |
 | `chat.tool.action` | On the portal's card of a call, under what it returned, when the card is opened; with `head`, beside the card's head, folded or not | `tool?` (a name or a pattern; every call without it), `head?` | `call`, `cut`, `panels` |
 | `chat.composer.above` | Above the message box | | `chat`, `channel`, `panels` |
 | `chat.tray` | The running tray above the message box, before the chat's jobs and statuses: chips for what you have going in the chat | | `chat`, `channel`, `panels` |
 | `chat.model.menu` | A row in the chat's model menu, under the models | | `chat`, `models` (those the menu lists, each `{ provider, id, name? }`) |
+| `chat.effort.menu` | A row at the bottom of the chat's effort menu, under the thinking level | `mark?` (drawn just after the effort pill, given `chat`) | `chat` |
 | `chat.overlay` | Over the chat, placed by you | | `chat`, `channel`, `panels` |
 | `chat.background` | Nowhere: there while the chat is on screen, drawing nothing | | `chat`, `channel`, `panels` |
 | `voice.window` | A window in voice mode, placed and sized like the portal's own | `title`, `icon?`, `place?`, `maximizable?`, `keepLoaded?`, `useAutoOpen?`, `useButton?`, `opensFor?`, `describe?` | `chat`, `channel`, `panels`, `close()`, `opened`, `maximized`, `maximize()`, `restore()` |
@@ -396,7 +397,7 @@ portal.slots.register("chat.panel", {
   header: NotesTabs,
   // In the panel's head, before its close button.
   actions: NotesActions,
-  // A hook, called as the chat's header is drawn: how its button is for this chat.
+  // A hook, called as the chat's header is drawn: how its tile in the panel drawer is for this chat.
   useButton: ({ chat }) => {
     const count = useCount(chat.id);
     return { hidden: false, live: false, title: count ? `Notes (${count})` : "Notes" };
@@ -404,9 +405,15 @@ portal.slots.register("chat.panel", {
 });
 ```
 
-`useButton` may return `hidden` (no button until there is something to open:
-the subagent extension's Subagents button is like this), `live` (a dot that
-says something in it is running) and `title`.
+A chat's panels are listed in its panel drawer, the **+** in its header, each
+a tile with its `icon` and `title`, in the slot's order, after a row of those
+opened from it last. `useButton` may return `hidden` (not listed until there is
+something to open: the subagent extension's Subagents panel is like this; one
+that is open is listed all the same, and one the person pinned stays in the
+drawer, with no button in the header), `live` (a dot on its tile, and on the
+drawer's button while the panel is shut, that says something in it is running)
+and `title` (what its tile says when pointed at). A panel the person pinned has
+a button of its own in the header too, which `useButton` says the same of.
 
 `bleed: true` is for a panel whose body is filled by what it draws, a frame or
 another program's screen, as the browser's is: its body is black from edge to
@@ -486,6 +493,7 @@ portal.slots.register("chat.tool", {
   component: PictureCall,
   tile: (props) => h(PictureCall, { ...props, compact: true }),
   describe: (call) => ({ label: portal.t("Making a picture"), detail: String(call.input.prompt ?? "") }),
+  shows: true,
 });
 ```
 
@@ -495,6 +503,16 @@ that says how it stands (`ui.ImagePreview` takes `compact` for that size), and
 in place of the portal's words for a tool it does not know ("Using make
 picture"). Media's cards say "Making a picture" and what it is of. A card with
 nothing of its own to draw but those words can return `card` as it is.
+
+The conversation folds each run of the agent's reasoning and tool calls into
+one group, which shows the newest of them under its count while the agent is
+at it, and only its count once the run is over, until it is opened. `shows: true`
+says what you draw of a call is there for the person to see, like the picture
+above, not a step of the agent's work: each call of the tool stands on its own
+from when it starts, as a reply does, and the steps around it fold into a group
+before it and another after. Leave it out for a card that only words a call or
+sums up what it did: that call is folded with the others. A call that gave the
+person files, and one whose result the guard flagged, always stand on their own.
 
 ### An action on a call's card
 
@@ -559,6 +577,15 @@ chat and the models the menu lists. The menu draws it as it opens, so fetch
 what it shows with the chat (a [`chat.background`](#a-part-that-only-listens)
 entry), not then: a row that arrives a moment later pushes the menu about.
 
+**The effort menu** (`chat.effort.menu`) has a row of yours at its bottom, under
+the thinking level: something of the chat's that is set beside how hard it
+works, and apart from it, as the subagent extension's Swarm is. Its `mark` is
+drawn just after the effort pill, so that what the row set is seen with the
+menu closed; it draws nothing while there is nothing to say. With a row of
+anyone's there, the pill opens the menu for every model: one that only switches
+thinking on or off has that switch in the menu, above the rows, and one with a
+single level has the rows alone.
+
 `ui.Transcript` draws a conversation from its events as the chat draws its own
 — what was asked, the replies and their thinking, each call on its card,
 compactions — for one that runs beside the chat, such as a subagent's. Hand it
@@ -578,7 +605,7 @@ behaves beside the portal's own windows:
   of commands the agent ran, say, from `portal.chats.use`.
 - `useButton(props)`: a hook, called as the toolbar is drawn, while the window
   is open too (it has no button then): how the window's button is for this
-  chat, as a panel's `useButton` says it in the chat's header. `hidden` leaves
+  chat, as a panel's `useButton` says it in the chat's panel drawer. `hidden` leaves
   the button out while the window is closed (no button
   until there is something to see: the browser's is there only while a browser
   runs), `live` puts a dot on it that says something in it is running, and

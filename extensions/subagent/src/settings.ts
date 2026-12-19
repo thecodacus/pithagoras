@@ -3,9 +3,11 @@ import path from "node:path";
 
 /**
  * The subagents' settings, the same for every chat: how a subagent runs against its parent, how many run at once,
- * the model they run on unless a chat says another, whether their chats are kept, and whether they work in their
- * chat's mode. Kept in `settings.json` in the extension's own folder (`portal.dataDir()`), each left out while it is
- * what the tool does without being told: interrupt, one at a time, the chat's own model, chats not kept, the chat's mode.
+ * the model they run on unless a chat says another, whether their chats are kept, whether they work in their chat's
+ * mode, how many agents one workflow may start, and whether a workflow runs in the background. Kept in `settings.json`
+ * in the extension's own folder (`portal.dataDir()`), each left out while it is what the tool does without being told:
+ * interrupt, one at a time, the chat's own model, chats not kept, the chat's mode, 20 agents a workflow, workflows in
+ * the background.
  */
 
 /** How a subagent runs against its parent: the call waits for its answer, or returns at once and the answer comes later. */
@@ -28,12 +30,22 @@ export interface Settings {
    * gives. A kept subagent keeps the mode it was made in.
    */
   inheritMode: boolean;
+  /** How many agents one run of a workflow may start (workflow.ts): from 1 to MAX_WORKFLOW_AGENTS. */
+  maxWorkflowAgents: number;
+  /**
+   * Whether a `workflow` call returns at once, its result arriving later as a message, whatever `mode` says of a
+   * subagent. Otherwise the call waits for the script's result, and the chat's Stop stops the run.
+   */
+  workflowBackground: boolean;
 }
 
 /** The most that may run at once: each is a model running. */
 export const MAX_PARALLEL = 16;
 
-export const DEFAULTS: Settings = { mode: "interrupt", maxParallel: 1, model: "auto", keep: false, inheritMode: true };
+/** The most agents one workflow may be allowed to start. */
+export const MAX_WORKFLOW_AGENTS = 200;
+
+export const DEFAULTS: Settings = { mode: "interrupt", maxParallel: 1, model: "auto", keep: false, inheritMode: true, maxWorkflowAgents: 20, workflowBackground: true };
 
 /** "auto", or "provider/model". */
 export const isModelChoice = (value: unknown): value is string => typeof value === "string" && (value === "auto" || /^[^/\s]+\/\S+$/.test(value));
@@ -45,18 +57,21 @@ export const isModelChoice = (value: unknown): value is string => typeof value =
 export function settingsOf(stored: unknown): Settings {
   const kept = stored && typeof stored === "object" ? (stored as Record<string, unknown>) : {};
   const n = Number(kept.maxParallel);
+  const agents = Number(kept.maxWorkflowAgents);
   return {
     mode: kept.mode === "background" ? "background" : "interrupt",
     maxParallel: Number.isInteger(n) && n >= 1 ? Math.min(n, MAX_PARALLEL) : 1,
     model: isModelChoice(kept.model) ? kept.model : "auto",
     keep: kept.keep === true,
     inheritMode: kept.inheritMode !== false,
+    maxWorkflowAgents: Number.isInteger(agents) && agents >= 1 ? Math.min(agents, MAX_WORKFLOW_AGENTS) : DEFAULTS.maxWorkflowAgents,
+    workflowBackground: kept.workflowBackground !== false,
   };
 }
 
 /** What a change asks for, checked: each it names, valid, or an Error that says what is wrong. */
 export function checkChange(body: unknown): Partial<Settings> {
-  const { mode, maxParallel, model, keep, inheritMode } = (body && typeof body === "object" ? body : {}) as Record<string, unknown>;
+  const { mode, maxParallel, model, keep, inheritMode, maxWorkflowAgents, workflowBackground } = (body && typeof body === "object" ? body : {}) as Record<string, unknown>;
   if (mode !== undefined && mode !== "interrupt" && mode !== "background") throw new Error("mode must be interrupt or background");
   if (maxParallel !== undefined && !(Number.isInteger(maxParallel) && (maxParallel as number) >= 1 && (maxParallel as number) <= MAX_PARALLEL)) {
     throw new Error(`maxParallel must be a whole number from 1 to ${MAX_PARALLEL}`);
@@ -64,12 +79,18 @@ export function checkChange(body: unknown): Partial<Settings> {
   if (model !== undefined && !isModelChoice(model)) throw new Error('model must be "auto" or provider/model');
   if (keep !== undefined && typeof keep !== "boolean") throw new Error("keep must be true or false");
   if (inheritMode !== undefined && typeof inheritMode !== "boolean") throw new Error("inheritMode must be true or false");
+  if (maxWorkflowAgents !== undefined && !(Number.isInteger(maxWorkflowAgents) && (maxWorkflowAgents as number) >= 1 && (maxWorkflowAgents as number) <= MAX_WORKFLOW_AGENTS)) {
+    throw new Error(`maxWorkflowAgents must be a whole number from 1 to ${MAX_WORKFLOW_AGENTS}`);
+  }
+  if (workflowBackground !== undefined && typeof workflowBackground !== "boolean") throw new Error("workflowBackground must be true or false");
   return {
     ...(mode !== undefined ? { mode } : {}),
     ...(maxParallel !== undefined ? { maxParallel: maxParallel as number } : {}),
     ...(model !== undefined ? { model } : {}),
     ...(keep !== undefined ? { keep } : {}),
     ...(inheritMode !== undefined ? { inheritMode } : {}),
+    ...(maxWorkflowAgents !== undefined ? { maxWorkflowAgents: maxWorkflowAgents as number } : {}),
+    ...(workflowBackground !== undefined ? { workflowBackground } : {}),
   };
 }
 
@@ -115,6 +136,8 @@ export function saveSettings(next: Settings, given: Partial<Settings> = {}): voi
   if (next.model !== DEFAULTS.model) stored.model = next.model;
   if (next.keep !== DEFAULTS.keep) stored.keep = next.keep;
   if (next.inheritMode !== DEFAULTS.inheritMode) stored.inheritMode = next.inheritMode;
+  if (next.maxWorkflowAgents !== DEFAULTS.maxWorkflowAgents) stored.maxWorkflowAgents = next.maxWorkflowAgents;
+  if (next.workflowBackground !== DEFAULTS.workflowBackground) stored.workflowBackground = next.workflowBackground;
   const handed = Object.fromEntries(Object.entries({ ...handedOver(), ...given }).filter(([key, value]) => stored[key] === value));
   if (Object.keys(handed).length) stored.handedOver = handed;
   writeOwn(file, stored);

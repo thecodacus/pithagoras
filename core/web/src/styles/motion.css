@@ -182,7 +182,7 @@
 [data-motion="fancy"] .prompt-shell:focus-within { box-shadow: 0 0 0 3px rgb(var(--accent) / .12), 0 12px 44px rgb(var(--accent) / .12); }
 /* Sent: the arrow goes up and a new one rises (Chat.tsx plays it). Pictures and the like grow in under the box. */
 [data-motion="fancy"] .pop-in { animation-timing-function: var(--spring-loose); animation-duration: .5s; }
-/* Panels' buttons pop as they are switched on. */
+/* A pinned panel's button pops as its panel opens. */
 [data-motion="fancy"] .panel-toggle.is-open { animation: fx-toggle .55s var(--spring-loose); }
 @keyframes fx-toggle { from { transform: scale(.82); } to { transform: none; } }
 [data-motion="fancy"] [role="tablist"] > [role="tab"][aria-selected="true"] { animation: fx-toggle .45s var(--spring-loose); }

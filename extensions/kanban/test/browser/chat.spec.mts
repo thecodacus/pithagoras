@@ -1,5 +1,5 @@
 import { type Locator, type Page } from '@playwright/test';
-import { test, expect, mockPortal } from '../../../../tests/browser/portal-mock';
+import { test, expect, mockPortal, openSteps, togglePanel, openPanels, panelTile } from '../../../../tests/browser/portal-mock';
 import { kanbanServer, realisticBoard } from './kanban-server';
 
 test.use({ installed: ['extensions/kanban'] });
@@ -66,6 +66,8 @@ test('a kanban call in the chat says what it did and on which board, and opens t
     (window as any).emit('tool_execution_start', { toolCallId: 'bad', toolName: 'kanban_board', args: { board: 'Nope' } });
     (window as any).emit('tool_execution_end', { toolCallId: 'bad', toolName: 'kanban_board', isError: true, result: { content: [{ type: 'text', text: 'There is no board "Nope".' }] } });
   });
+  // The two calls are one run of steps, which shows its newest until it is opened.
+  await openSteps(page);
   await expect(page.locator('.kb-call')).toHaveCount(1);
   await expect(page.locator('.chat-tool.is-error')).toHaveCount(1);
 });
@@ -88,16 +90,19 @@ test('the panel\'s button in the chat\'s header opens it on the board this chat\
   const home = await server.call('POST', '/boards', { name: 'Homelab' });
   await page.addInitScript((id) => localStorage.setItem('pithagoras-kanban.board', id), home.id);
   await open(page);
-  const button = page.getByRole('button', { name: 'Board', exact: true });
+  const button = panelTile(page, 'Board');
+  await openPanels(page);
   await expect(button).toHaveAttribute('title', "A kanban board beside the chat: the agent's work as it goes");
   await button.click();
   await expect(switcher(page)).toHaveText(/Homelab/);
-  await expect(page.getByRole('button', { name: 'Board', exact: true })).toHaveAttribute('aria-expanded', 'true');
+  await openPanels(page);
+  await expect(button).toHaveAttribute('aria-pressed', 'true');
+  await page.keyboard.press('Escape');
   await panels(page).getByRole('button', { name: 'Close Board' }).click();
 
   // The agent read the release board, in a call the page did not see: the server half remembers it for the chat.
   await server.tools('preview').kanban_board.execute('x', { board: 'Release 0.2' });
-  await button.click();
+  await togglePanel(page, 'Board');
   await expect(switcher(page)).toHaveText(/Release 0\.2/);
   await expect(cardsOf(page, 'In progress')).toHaveText(['Fix the flaky login test', 'Kanban extension']);
   expect(server.asked.some((a) => a.path === '/chats/preview/board')).toBe(true);
@@ -110,7 +115,7 @@ test('in the panel a card is moved by dragging it and from its menu, and opened 
   const release = await realisticBoard(server);
   await server.tools('preview').kanban_board.execute('x', { board: release.id });
   await open(page);
-  await page.getByRole('button', { name: 'Board', exact: true }).click();
+  await togglePanel(page, 'Board');
   await expect(cardsOf(page, 'To do')).toHaveCount(3);
   await settled(page);
 
@@ -149,7 +154,7 @@ test('the panel follows the agent: its calls show at once, and it goes to the bo
   const release = await realisticBoard(server);
   await server.tools('preview').kanban_board.execute('x', { board: release.id });
   await open(page);
-  await page.getByRole('button', { name: 'Board', exact: true }).click();
+  await togglePanel(page, 'Board');
   await expect(cardsOf(page, 'Review')).toHaveText(['Faster prefill on llama.cpp']);
 
   // A call that ends has the board asked for again at once: it ends just after a look, and shows well before the next.
@@ -171,7 +176,8 @@ test('the panel follows the agent: its calls show at once, and it goes to the bo
   await agent(page, 'kanban_add_card', { board: made.details.board.id, title: 'Plan 0.3' });
   await page.waitForTimeout(500);
   await expect(switcher(page)).toHaveText(/Release 0\.2/);
-  // The card of the call opens the panel on the call's board all the same.
+  // The card of the call opens the panel on the call's board all the same. The agent is not at work: its calls are folded.
+  await openSteps(page);
   await page.locator('.kb-call').last().getByRole('button', { name: 'Open the board' }).click();
   await expect(switcher(page)).toHaveText(/Release 0\.3/);
   await expect(cardsOf(page, 'To do')).toHaveText(['Plan 0.3']);
@@ -182,7 +188,7 @@ test('a card open in the panel stays open while the agent works on another board
   const home = await server.call('POST', '/boards', { name: 'Homelab' });
   await server.tools('preview').kanban_board.execute('x', { board: release.id });
   await open(page);
-  await page.getByRole('button', { name: 'Board', exact: true }).click();
+  await togglePanel(page, 'Board');
   await expect(switcher(page)).toHaveText(/Release 0\.2/);
   await card(panels(page), 'Write the upgrade notes').locator('.kb-card-open').click();
   const dialog = page.getByRole('dialog', { name: 'Write the upgrade notes' });

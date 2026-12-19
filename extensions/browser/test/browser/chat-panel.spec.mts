@@ -1,5 +1,5 @@
 import { type Page } from '@playwright/test';
-import { test, expect } from '../../../../tests/browser/portal-mock';
+import { test, expect, openPanels, panelsButton, panelTile, togglePanel } from '../../../../tests/browser/portal-mock';
 import { BASE, browserState } from './state';
 
 /**
@@ -17,10 +17,12 @@ async function chat(page: Page, state: Record<string, unknown>) {
   await page.goto('/tests/chat.html?phase=model');
 }
 
-const toggle = (page: Page) => page.getByRole('button', { name: 'Browser', exact: true });
+/** Its tile in the chat's panel drawer. */
+const toggle = (page: Page) => panelTile(page, 'Browser');
 
 test('a browser that runs is watched beside the chat: its web UI through the server half, black from edge to edge', async ({ page }) => {
   await chat(page, RUNNING);
+  await openPanels(page);
   await expect(toggle(page)).toHaveAttribute('title', 'Watch the browser the agent is driving');
   await toggle(page).click();
   const frame = page.locator('.chat-aside iframe');
@@ -43,7 +45,8 @@ test('with no browser running, or over plain HTTP where its frame would not star
   await chat(page, { connected: true });
   await asked;
   await expect(page.locator('.chat-header')).toBeVisible();
-  await expect(toggle(page)).toHaveCount(0);
+  // Its panel is the only one: with it hidden, there is no drawer of panels either.
+  await expect(panelsButton(page)).toHaveCount(0);
 
   await page.addInitScript(() => Object.defineProperty(window, 'isSecureContext', { value: false }));
   await page.route(`**${BASE}/state`, (route) => route.fulfill({ json: browserState(RUNNING) }));
@@ -51,12 +54,13 @@ test('with no browser running, or over plain HTTP where its frame would not star
   await page.reload();
   await asked;
   await expect(page.locator('.chat-header')).toBeVisible();
-  await expect(toggle(page)).toHaveCount(0);
+  // Its panel is the only one: with it hidden, there is no drawer of panels either.
+  await expect(panelsButton(page)).toHaveCount(0);
 });
 
 test('its screen switches on like an old tube only while the portal\'s animations play', async ({ page }) => {
   await chat(page, RUNNING);
-  await toggle(page).click();
+  await togglePanel(page, 'Browser');
   const frame = page.locator('.chat-aside iframe');
   const html = page.locator('html');
   // The tests start with the switch off, as Settings would leave it.

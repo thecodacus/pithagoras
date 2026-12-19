@@ -24,9 +24,9 @@ you choose, and keeps the words you typed in each. Where only one kind is made, 
 The gallery under it holds both kinds together, with a filter for **All**, **Pictures** or **Videos**.
 
 Both are set up in one place, Media's page in Settings, **Settings → Extension settings → Media**
-(`/settings/x/pithagoras-media`): the **Image model** (with **Image generation** and
-**Image editing**, each with an address) and the **Video model** (**Video generation**, with an address), two sections that open
-and close, with their switches always in view. Those
+(`/settings/x/pithagoras-media`): the **Image model** (the image endpoints, each with its address, its key and the
+switches **Make pictures** and **Change pictures**) and the **Video model** (**Video generation**, with an address), two sections that open
+and close. Those
 switches decide whether the feature exists: whether the page can make or change pictures and make videos, and
 whether the agent can have the `generate_image`, `edit_image`, `generate_video` and `show_video` tools at all
 (`show_image` comes with Media, and is there while Media is). Whether a
@@ -128,18 +128,19 @@ arrows, drag and **×**: the description names them by their place ("the first p
 in this order.
 
 The OpenAI image format has no route that takes pictures to make a new one, only `images/edits`, so a picture with
-references is asked of the **editing endpoint**: it needs [editing](/guide/features#editing-a-picture) switched on
-(the row says so, with a link to the setting, where it is not), and more than one reference needs **Several pictures
+references is asked of the endpoint that changes pictures, as an edit is: it needs [changing pictures](/guide/features#editing-a-picture) switched on
+for one of them (the row says so, with a link to the setting, where it is not), and more than one reference needs **Several pictures
 per edit**, like an edit (with it off, a reference you add takes the place of the one there is). It is still a **new
 picture**: in the gallery it is *Made from a description*, kept under a name of its own, never tied to a reference as
 an edit is to its original, and **Details** lists how many reference pictures it was made with. The request is the
 edit's — the references as `image` or `image[]`, checked, limited and scaled like an edit's pictures — with:
 
-- **Always the editing model.** A model typed for making pictures need not be one the editing endpoint has, so while
-  there are references the **Model** field shows the editing model and is off, with a note under it ("Reference
-  pictures use the editing model: …", or the endpoint's own where none is saved). What you typed is kept, and comes
-  back and is sent again once the references are left out. The portal ignores a `model` sent with references, so the
-  agent's tool, the form and **Run again** all use the editing model.
+- **The editing model, chosen for you.** While there are references the **Model** menu shows the editing model, where
+  you have not picked one, with a note under it ("Reference pictures go to the editing endpoint, so its model is
+  chosen here: change it if another model of that endpoint makes pictures too."). What you pick is sent, so another
+  model of that endpoint can make the picture; with none picked and none saved, the endpoint's own model makes it.
+  Leaving the references out again takes the preselection away. The agent's tool has no model to pick: it is always
+  the editing model.
 - **A size, always where there is one**: the field's, else the size saved for the add-on. Without one, a
   stable-diffusion.cpp server makes the picture in the size and shape of the first reference, and the form says
   so while no size is set anywhere.
@@ -158,8 +159,8 @@ picture; there is no strength and no mask. A reference over the [maximum picture
 or the weight an edit takes is scaled down as an edit's picture is, and the warning above the form then says **A
 reference picture was scaled down to fit what the editing endpoint takes.**, with which one and how ("The reference was
 scaled down from … to fit what the editing endpoint takes."): it is not a picture that was changed, so the words for an
-edit are not used. **Run again** on such a picture makes it again with the same references,
-when they are all still in the gallery, and says so when they are not. Without references the request is the
+edit are not used. **Run again** on such a picture makes it again with the same references and the model it was
+made with, when the references are all still in the gallery, and says so when they are not. Without references the request is the
 `images/generations` one it always was.
 
 At most **four** pictures are being made at once — a guard against a click that costs
@@ -169,7 +170,7 @@ picture comes of it. A picture that is not made says why in its frame, in the en
 words, and **Dismiss** takes it off the page. A restart of the portal ends the pictures
 that were being made; nothing is made of them.
 
-A picture has as long as the **Time limit** of the [image endpoint](/guide/features#the-endpoint)
+A picture has as long as the **Time limit** of the [image endpoints](/guide/features#the-endpoint)
 gives it: five minutes unless you set another, from 30 to 3600 seconds, the same for
 making and for changing a picture. When it runs out the frame says so, and the message
 names **Media** in Settings, where the limit is raised for a slow or local model.
@@ -192,7 +193,7 @@ It needs [editing](/guide/features#editing-a-picture) switched on. Where it is n
 **Edit it** are still there: they lead to the form, which says that image editing is switched
 off or has no address, and links to the setting. With editing on and generation off, **Run
 again** is there for a change only, since making a picture from a description needs generation.
-An edit goes to the editing endpoint with the model set for it, and has the settings of
+An edit goes to the endpoint set up to change pictures, with the model set for it, and has the settings of
 [the form](#making-a-picture) too: the model, a size, how many (one change each), and the file format
 and compression. It needs the **Stable Diffusion** settings, under **Advanced**, for the strength and for starting from
 noise (below).
@@ -208,7 +209,7 @@ noise (below).
   shows, which stays open, so that you can look at one picture after the other and take in the ones you
   want. The picture in the form's row opens the viewer too. Pictures a job is still making cannot be
   chosen until they are in the gallery.
-- **Several pictures.** Where the editing endpoint is [said to take several](/guide/features#several-pictures)
+- **Several pictures.** Where the endpoint that changes pictures is [said to take several](/guide/features#several-pictures)
   (**Several pictures per edit**, off until you switch it on), the form takes up to eight
   pictures, in the order the request sends them. This also combines pictures into a new one, starting
   from the first; for a new picture of the same character, object or style, use

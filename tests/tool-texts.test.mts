@@ -25,6 +25,7 @@ interface Registered {
   parameters: any;
   promptSnippet?: string;
   promptGuidelines?: string[];
+  prepareArguments?: (args: unknown) => Record<string, unknown>;
 }
 
 /** What an extension is given of pi, to register its tools in. */
@@ -122,13 +123,18 @@ test("a tool's snippet does not begin with its own name again, as pi lists it as
 test("a value outside the list of an enum is refused before the tool runs, as it was with a union of constants", async () => {
   const { validateToolArguments } = await piDependency("@earendil-works/pi-ai");
   const find = (name: string) => all.find((tool) => tool.name === name)!;
-  const check = (name: string, args: Record<string, unknown>) =>
-    validateToolArguments(find(name), { type: "toolCall", id: "1", name, arguments: args });
+  // Prepared first, as pi's agent loop prepares a call before it checks it.
+  const check = (name: string, args: Record<string, unknown>) => {
+    const tool = find(name);
+    return validateToolArguments(tool, { type: "toolCall", id: "1", name, arguments: tool.prepareArguments ? tool.prepareArguments(args) : args });
+  };
   const refused = (name: string, args: Record<string, unknown>) => assert.throws(() => check(name, args), /Validation failed/, `${name} ${JSON.stringify(args)}`);
 
   assert.equal(check("tool_search", { action: "describe", name: "x" }).action, "describe");
   // Not refused by pi's check: its failure text prints every argument, which no result hook sees. execute refuses it instead.
   assert.equal(check("tool_search", { action: "destroy", query: "x" }).action, "destroy");
+  // Nor a call that leaves out the name the schema requires: it is an empty one, which execute refuses.
+  assert.equal(check("tool_search", { action: "call", args: { id: "x" } }).name, "");
   assert.equal(check("ask_question", { questions: [{ question: "Q?", kind: "ranking", options: ["a", "b"] }] }).questions[0].kind, "ranking");
   refused("ask_question", { questions: [{ question: "Q?", kind: "sorting" }] });
 });

@@ -1,6 +1,6 @@
 # Files
 
-The folder icon in a chat's header opens **Files**: the folder the chat works
+**Files** in a chat's [panel drawer](#panels) opens the folder the chat works
 in, beside the conversation, where the browser and the terminal open. It is the
 same folder the agent reads and writes, so what it produces can be looked at,
 changed or taken away without a shell on the host.
@@ -34,6 +34,14 @@ box and its conversation use as well.
   (or press <kbd>Ctrl</kbd>/<kbd>⌘</kbd>+<kbd>S</kbd>). A PNG, JPEG, GIF or WebP picture is
   shown as a picture (up to 25 MB). Any other file that is not text, or is over
   1 MB, is not shown; download it instead.
+- **Code in colour.** A code file is coloured by its language, which its name
+  says: TypeScript, JavaScript, Python, shell, Go, Rust, C and C++, C#, Java,
+  Kotlin, Swift, Ruby, PHP, Perl, Lua, R, SQL, GraphQL, HTML and XML, CSS, SCSS
+  and Less, JSON, YAML, TOML and INI, Markdown's source, diffs, a `Dockerfile` and
+  a `Makefile`. It is edited as any text file is. What you type is coloured once
+  you pause, and the lines you did not change keep their colours meanwhile. Text
+  over about 128 KB is plain, as colouring that much would hold the page up; it
+  stays the box you are typing in as it grows past that and back.
 - **Read markdown as a page.** A `.md`, `.markdown` or `.mdx` file opens as the
   rendered page, with headings, lists, code and tables drawn. A button in its
   header swaps to the source, to edit it, and back. The page follows what you type, even
@@ -179,6 +187,32 @@ the agent from the start, and an edit that is not saved in the chat's Files stay
 with the chat until voice mode is over.
 
 ## Panels
+
+A chat's panels are in its panel drawer: the **+** at the right of the chat's
+header. It opens under the button with a search box at the top, a row of the
+panels you opened from it last, and under that every panel the installed
+extensions bring, Files, Git, the terminal and the rest, which scrolls when
+there are many. Typing narrows it to the panels whose name has what you typed;
+the arrow keys move through what it found and <kbd>Enter</kbd> opens one
+(<kbd>Enter</kbd> in the search box opens the first). A panel that is open is
+marked, and choosing it closes it. A dot on the **+**, and on a panel's tile,
+says something in a closed panel is at work. <kbd>Esc</kbd>, a click outside it
+and opening a panel close the drawer. The row of recent panels is kept in this
+browser, and is not shown while you search.
+
+A panel you use all the time can be pinned: the pin on its tile in the drawer
+(shown where the pointer or the focus is, and always on a touch screen) gives it
+a button of its own in the header, before the **+**, that opens and closes it in
+one click, as every panel had before there was a drawer. Nothing is pinned at
+first. Up to four panels can be pinned; a phone's header shows the first two,
+and the drawer lists them all, marked. With four pinned, the pin on the others
+says to unpin one first. Pins are kept in this browser, in the order you pinned
+them. A pinned panel that its extension hides in a chat (Subagents, before the
+chat has any) stays in the drawer there, marked, with no button in the header,
+and keeps its place among the four for the chats where it is shown.
+One whose extension is still loading, failed to load or was taken out waits for
+it, without holding one of the four places; if four others were pinned in the
+meantime, it waits until one of them is unpinned.
 
 At most two panels are open beside the conversation. Opening a third closes the
 one that has been open longest — unless Files has an edit that is not saved, in

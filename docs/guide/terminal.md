@@ -1,7 +1,7 @@
 # Terminal, background jobs and subagents
 
-Two buttons in a chat's header open the panels for what runs beside the
-conversation: **Terminal** and **Subagents**. Like Files and Git they are
+Two panels in a chat's [panel drawer](/guide/files#panels) show what runs
+beside the conversation: **Terminal** and **Subagents**. Like Files and Git they are
 [panels](/guide/files#panels): at most two are open at once, and each can be docked
 left, right or at the bottom, or floated, by dragging its header. In
 [voice mode](/guide/voice) they are not shown.

@@ -238,8 +238,8 @@ reaching your personal mail.
 
 ## Beside a chat and in voice mode
 
-While the browser's container runs, and the portal is on HTTPS, a chat's header
-has a **Browser** button: the browser in a panel beside the conversation, black
+While the browser's container runs, and the portal is on HTTPS, a chat's
+[panel drawer](/guide/files#panels) has **Browser**: the browser in a panel beside the conversation, black
 from edge to edge, with **Fullscreen** in its head. It docks, floats and is
 resized as every panel is (see [Files](/guide/files#panels)), and other pages
 open it by its name, `browser`.

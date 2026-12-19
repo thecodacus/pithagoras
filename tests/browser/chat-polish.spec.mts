@@ -1,9 +1,10 @@
-import { type Page } from '@playwright/test';
-import { test, expect, mockPortal, reply } from './portal-mock';
+import { type Locator, type Page } from '@playwright/test';
+import { test, expect, mockPortal, openSteps, reply } from './portal-mock';
 import { DEFAULT_ORB } from '../../core/server/src/orb-style';
 
 test('a tool call reads as its parameters, closed and opened, not as JSON', async ({ page }) => {
   await page.goto('/tests/chat.html?phase=args');
+  await openSteps(page);
   const search = page.locator('.chat-tool', { hasText: 'web_search' });
   // Closed: "Queries: …", where it said {"queries":[…]}.
   await expect(search.locator('.chat-tool-detail')).toHaveText('Queries: pgvector vs qdrant 2026, homelab vector database · Num results: 5 · Include content: false');
@@ -65,6 +66,7 @@ test('the answer to an earlier question keeps its Copy when another is asked, on
 
 test('the way back to the end steps aside for a menu opened from the composer', async ({ page }) => {
   await page.goto('/tests/chat.html?phase=args');
+  await openSteps(page);
   for (const name of ['web_search', 'mcp__github__list_issues']) await page.locator('.chat-tool-head', { hasText: name }).click();
   await page.mouse.move(500, 400);
   await page.mouse.wheel(0, -4000);
@@ -153,6 +155,7 @@ test('a working chat in the sidebar has the π mark and a shimmering title', asy
 
 test('parameters keep their numbers and their spaces, and an id too long for a number is not rewritten', async ({ page }) => {
   await page.goto('/tests/chat.html?phase=args');
+  await openSteps(page);
   const call = page.locator('.chat-tool', { hasText: 'configure' });
   await call.locator('.chat-tool-head').click();
   const value = (label: string) => call.locator('.chat-tool-args > div', { has: page.locator('dt', { hasText: label }) }).locator('dd');
@@ -269,18 +272,58 @@ test('a finished reply says how fast it was written and read, and the tokens in 
   await line.scrollIntoViewIfNeeded();
 });
 
+/** Where a code block's parts are, and what boxes it draws: the block, the code in it, and its language and buttons. */
+const codeBlockLayout = (block: Locator) =>
+  block.evaluate((el) => {
+    const body = el.querySelector('[data-streamdown="code-block-body"]')!;
+    const label = el.querySelector('[data-streamdown="code-block-header"]')!;
+    const actions = el.querySelector('[data-streamdown="code-block-actions"]')!;
+    const box = (e: Element) => { const s = getComputedStyle(e); return `${s.borderTopWidth} ${s.backgroundColor}`; };
+    const r = el.getBoundingClientRect(), code = body.getBoundingClientRect(), l = label.getBoundingClientRect(), a = actions.getBoundingClientRect();
+    return {
+      // One surface: the block has no frame, and neither the code nor its `pre` is a box of its own.
+      frames: [getComputedStyle(el).borderTopWidth, box(body), box(body.querySelector('pre')!)],
+      // No strip above the code: it starts at the block's top, and the language and buttons lie over it, in a row at the right.
+      codeAtTop: code.top === r.top,
+      corner: { top: Math.round(a.top - r.top), right: Math.round(r.right - a.right), labelBeside: l.right <= a.left + 0.5 && Math.round(l.top) === Math.round(a.top) },
+      // On a long block they stay in view as the conversation scrolls.
+      sticky: [getComputedStyle(label).position, getComputedStyle(actions.parentElement!).position],
+      shown: [getComputedStyle(label).opacity, getComputedStyle(actions.parentElement!).opacity],
+    };
+  });
+
+test('a code block is one surface, its language and buttons in its top right corner, shown when the pointer is over it', async ({ page }) => {
+  await page.goto('/tests/chat.html?phase=code');
+  const block = page.locator('[data-streamdown="code-block"][data-language="test"]');
+  await expect(block).toContainText('ok 3 - reads');
+  await page.mouse.move(0, 0);
+  const layout = await codeBlockLayout(block);
+  expect(layout).toEqual({
+    frames: ['0px', '0px rgba(0, 0, 0, 0)', '0px rgba(0, 0, 0, 0)'],
+    codeAtTop: true,
+    corner: { top: 6, right: 0, labelBeside: true },
+    sticky: ['sticky', 'sticky'],
+    shown: ['0', '0'],
+  });
+  await block.hover();
+  await expect.poll(async () => (await codeBlockLayout(block)).shown).toEqual(['1', '1']);
+});
+
+test.describe('on a touch screen', () => {
+  test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
+  test("a code block's language and buttons are always shown, as there is no pointer to show them", async ({ page }) => {
+    await page.goto('/tests/chat.html?phase=code');
+    const block = page.locator('[data-streamdown="code-block"][data-language="test"]');
+    await expect(block).toContainText('ok 3 - reads');
+    expect((await codeBlockLayout(block)).shown).toEqual(['1', '1']);
+  });
+});
+
 test('the copy and download buttons of a code block can be clicked, and give the code', async ({ page, context }) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
   await page.goto('/tests/chat.html?phase=code');
   const block = page.locator('[data-streamdown="code-block"][data-language="test"]');
   await expect(block).toContainText('ok 3 - reads');
-  // They float over the block's header, which Streamdown's classes do (sticky, a negative margin); with the stylesheet
-  // missing those they sat in the flow under it, or out of the block when the chat was scrolled.
-  const floating = await block.locator('[data-streamdown="code-block-actions"]').evaluate((el) => {
-    const s = getComputedStyle(el.parentElement!);
-    return { position: s.position, marginTop: s.marginTop };
-  });
-  expect(floating).toEqual({ position: 'sticky', marginTop: '-40px' });
   // Nothing is on top of them: what is at the middle of each is the button.
   for (const name of ['Copy Code', 'Download file']) {
     const button = block.getByTitle(name);

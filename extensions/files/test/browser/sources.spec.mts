@@ -1,5 +1,5 @@
 import { type Page, type Route } from '@playwright/test';
-import { test, expect } from '../../../../tests/browser/portal-mock';
+import { test, expect, togglePanel } from '../../../../tests/browser/portal-mock';
 
 // Files, as a portal that ships it has it.
 test.use({ installed: ['extensions/files'] });
@@ -74,7 +74,7 @@ async function open(
   await page.addInitScript((state) => Object.defineProperty(document, 'visibilityState', { get: () => state }), visible ? 'visible' : 'hidden');
   await page.setViewportSize({ width: 1300, height: 800 });
   await page.goto('/tests/chat.html?phase=switch');
-  await page.getByRole('button', { name: 'Files', exact: true }).click();
+  await togglePanel(page, 'Files');
   await expect(page.getByRole('button', { name: /^work\.txt/ })).toBeVisible();
   return { asked, saved };
 }

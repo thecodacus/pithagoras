@@ -370,6 +370,14 @@ test("a search ranks the lazy tools by what they are called and what they do, an
   assert.match(textOf(results[2]), /No lazy tool matches \\"teapot\\"/);
 });
 
+test("a search with no query searches by the name, where a model made to write one puts its words, and a query comes first", async () => {
+  const { results } = await run([via("search", { name: "pdf" }), via("search", { query: "pdf", name: "open" })], lazy);
+  assert.match(textOf(results[0]), /docs_export\(id\): Export a document as a PDF file\./);
+  assert.doesNotMatch(textOf(results[0]), /docs_open/);
+  assert.match(textOf(results[1]), /docs_export/);
+  assert.doesNotMatch(textOf(results[1]), /docs_open/, "the query's words, not the name's");
+});
+
 test("a search with no words lists the groups and what is in them", async () => {
   const { results } = await run([via("search")], lazy);
   assert.match(textOf(results[0]), /2 lazy tools in 1 group:\\n- docs \(2\): docs_export, docs_open/);
@@ -407,6 +415,21 @@ test("a call runs the lazy tool with its arguments", async () => {
   assert.equal(results[0].isError, false);
   assert.match(textOf(results[0]), /opened doc-7/);
   assert.equal(existsSync(marker), true, "the tool ran");
+});
+
+test("the model is told a call needs the tool's name, and a call or a describe that leaves it out reaches the tool, which says to name it", async () => {
+  rmSync(marker, { force: true });
+  const { results, requests } = await run([via("call", { args: { id: "doc-7" } }), via("describe")], lazy);
+  const declared = requests[0].tools.find((t) => t.function.name === "tool_search").function.parameters;
+  assert.ok(declared.required.includes("name"), "required, which is what a llama.cpp grammar holds the call to");
+  assert.equal(declared.anyOf, undefined, "no union, which such a grammar builds alone and loses the parameters beside it");
+  assert.equal(results.length, 2);
+  for (const result of results) {
+    assert.equal(result.isError, true);
+    assert.match(textOf(result), /Name the tool: search finds the names\./);
+    assert.doesNotMatch(textOf(result), /Validation failed/, "pi's check passed: the name left out is an empty one");
+  }
+  assert.equal(existsSync(marker), false, "nothing ran");
 });
 
 test("a name that is a lazy tool's with another case, a hyphen or a dot is the tool to describe, and a call is told the tool's own name", async () => {

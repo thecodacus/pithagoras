@@ -1,5 +1,5 @@
 import { type Page, type Route } from '@playwright/test';
-import { test, expect } from '../../../../tests/browser/portal-mock';
+import { test, expect, togglePanel } from '../../../../tests/browser/portal-mock';
 
 // Files, as a portal that ships it has it.
 test.use({ installed: ['extensions/files'] });
@@ -69,7 +69,7 @@ async function files(
   if (shown === 'source') await page.addInitScript(() => localStorage.setItem('filesMarkdownRendered', '0'));
   await page.setViewportSize({ width: 1300, height: 800 });
   await page.goto('/tests/chat.html?phase=switch');
-  await page.getByRole('button', { name: 'Files', exact: true }).click();
+  await togglePanel(page, 'Files');
   await expect(row(page)).toBeVisible();
   if (open) await row(page).click();
   const hold = () => {

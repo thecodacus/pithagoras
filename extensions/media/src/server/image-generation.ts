@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import dns from "node:dns";
 import http from "node:http";
 import https from "node:https";
@@ -42,11 +43,11 @@ export interface ImageGenerationConfig {
   apiKey: string;
   /** Editing is opt-in apart from generation: an endpoint that makes pictures may not change them. */
   editEnabled: boolean;
-  /** Where edits go, with the same rules as `baseUrl`. Empty is the address above. */
+  /** Where edits go, with the same rules as `baseUrl`: the endpoint that changes pictures, which may be another one than the one in use. Empty when none does. */
   editBaseUrl: string;
   /** Sent as `model` on an edit when it is not empty; never the generation model, which may be one that only makes pictures. */
   editModel: string;
-  /** The key of the edit address; see imageEditingTarget for when the one above is used instead. */
+  /** The key of the endpoint edits go to: its own, and never the one above where that is another endpoint. */
   editApiKey: string;
   /**
    * The edit endpoint takes several pictures in one request, so edit_image may be given a list. Endpoints differ
@@ -62,15 +63,45 @@ export interface ImageGenerationConfig {
   /** How long a request for a picture, generated or edited, may take in all; see TIMEOUT_SECONDS. */
   timeoutSeconds: number;
   /**
-   * The endpoint is stable-diffusion.cpp's server, which reads settings the OpenAI format does not have out of the
-   * prompt (see image-settings.ts). Off until the person says it is: nothing of the sort is shown on the Media page
-   * or sent, to this endpoint or to any other, whatever was typed or kept. It is said of the endpoint, for generating
-   * and editing: either address moving to another server takes it off again.
+   * The endpoint in use is stable-diffusion.cpp's server, which reads settings the OpenAI format does not have out
+   * of the prompt (see image-settings.ts). Off until the person says it is: nothing of the sort is shown on the Media
+   * page or sent, to this endpoint or to any other, whatever was typed or kept. It is said of the endpoint, for
+   * making pictures and for editing where edits go to it: its address moving to another server takes it off again.
    */
   sdExtras: boolean;
+  /** What the endpoint edits go to says; see `sdExtras`. Where that is another endpoint than the one in use, this is its own. */
+  editSdExtras: boolean;
+  /**
+   * Models added by name in the settings, kept past what the endpoint lists: a list can be short, wrong, or not
+   * answerable at all, and a model the person knows by name is still a model to pick. The endpoint's own names, kept
+   * when its address moves.
+   */
+  models: string[];
+  /** Models the endpoint lists that the person keeps out of the model menus; see `models` for what they are kept as. */
+  hiddenModels: string[];
+  /** The models added by name for the endpoint edits go to; see `models`. */
+  editModels: string[];
+  /** Models the endpoint edits go to lists that are kept out of the model menus; see `hiddenModels`. */
+  editHiddenModels: string[];
 }
 
 const text = (v: unknown): string => (typeof v === "string" ? v : "");
+
+/** How many model names a list may hold. */
+const MAX_MODEL_NAMES = 200;
+
+/** A list of model names as it is kept: strings of at most 200 characters, deduped, in the order given. */
+function parseModelNames(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  const seen = new Set<string>();
+  for (const item of value) {
+    if (typeof item !== "string") continue;
+    const name = item.trim();
+    if (name && name.length <= 200) seen.add(name);
+    if (seen.size >= MAX_MODEL_NAMES) break;
+  }
+  return [...seen];
+}
 
 const validTimeout = (v: unknown): v is number => Number.isInteger(v) && (v as number) >= TIMEOUT_SECONDS.min && (v as number) <= TIMEOUT_SECONDS.max;
 
@@ -85,35 +116,223 @@ function savedSettings(): Record<string, unknown> {
   return {};
 }
 
-export function imageGenerationConfig(): ImageGenerationConfig {
-  const raw = savedSettings();
+/**
+ * One image endpoint the person has set up: an address, its key, and what it can do. A provider is a server — the
+ * same address makes and changes pictures — so generation and editing are capabilities of it, not endpoints of their
+ * own. Several can be set up; the one that is active is the one the Media page and the agent's tools ask for making
+ * pictures, and edits go to it where it changes pictures, else to the first one set up that does.
+ */
+export interface ImageProvider {
+  id: string;
+  /** Shown in the menus, beside the address; empty shows the address. */
+  name: string;
+  /** The API's base, such as https://host/v1: no credentials, query or fragment. */
+  baseUrl: string;
+  /** Sent as `Authorization` to this address only, and nowhere else. */
+  apiKey: string;
+  /** What the provider makes: on, with the model and size a new picture is asked with. */
+  generate: { enabled: boolean; model: string; size: string };
+  /** What the provider changes: on, with its own model and the options an edit has. */
+  edit: { enabled: boolean; model: string; multiple: boolean; maxSize: string };
+  /** The provider is stable-diffusion.cpp's server; see ImageGenerationConfig.sdExtras. */
+  sdExtras: boolean;
+  /** Models added by name; see ImageGenerationConfig.models. */
+  models: string[];
+  /** Models the endpoint lists that are kept out of the menus; see ImageGenerationConfig.hiddenModels. */
+  hiddenModels: string[];
+}
+
+/** What is kept in the store: the providers, which one is active, and the one time limit of the add-on. */
+interface StoredImageState {
+  providers: ImageProvider[];
+  activeId: string | null;
+  timeoutSeconds: number;
+}
+
+/** An id for a provider, made here so that two added in one breath are still two. */
+const newProviderId = (): string => randomBytes(6).toString("hex");
+
+/** A size as it is kept: one the gallery would take, or none. */
+const validSize = (v: unknown): string => (typeof v === "string" && typeof parseSize(v) === "string" ? v.trim() : "");
+/** A maximum size as it is kept: one of the shape `2048x2048`, or none. */
+const validMaxSize = (v: unknown): string => (typeof v === "string" && MAX_SIZE.test(v) ? v : "");
+
+/** One stored provider as it is kept, or null when it is not one. */
+function parseProvider(raw: unknown): ImageProvider | null {
+  if (!raw || typeof raw !== "object") return null;
+  const p = raw as Record<string, any>;
+  const id = typeof p.id === "string" && p.id ? p.id : newProviderId();
+  const gen = (p.generate && typeof p.generate === "object" ? p.generate : {}) as Record<string, any>;
+  const ed = (p.edit && typeof p.edit === "object" ? p.edit : {}) as Record<string, any>;
   return {
-    enabled: raw.enabled === true,
-    baseUrl: text(raw.baseUrl),
-    model: text(raw.model),
-    // One saved before the sizes were limited, and outside them, is as good as none.
-    size: typeof raw.size === "string" && typeof parseSize(raw.size) === "string" ? raw.size.trim() : "",
-    apiKey: text(raw.apiKey),
-    editEnabled: raw.editEnabled === true,
-    editBaseUrl: text(raw.editBaseUrl),
-    editModel: text(raw.editModel),
-    editApiKey: text(raw.editApiKey),
-    editMultiple: raw.editMultiple === true,
-    // A setup saved before there was a maximum has none, and an unreadable one is as good as none.
-    editMaxSize: typeof raw.editMaxSize === "string" && MAX_SIZE.test(raw.editMaxSize) ? raw.editMaxSize : "",
-    // A setup saved before there was a limit has none, and an unreadable one is as good as none.
-    timeoutSeconds: validTimeout(raw.timeoutSeconds) ? raw.timeoutSeconds : TIMEOUT_SECONDS.default,
-    // A setup saved before there was the switch has it off.
+    id,
+    name: text(p.name),
+    baseUrl: text(p.baseUrl),
+    apiKey: text(p.apiKey),
+    generate: { enabled: gen.enabled === true, model: text(gen.model), size: validSize(gen.size) },
+    edit: { enabled: ed.enabled === true, model: text(ed.model), multiple: ed.multiple === true, maxSize: validMaxSize(ed.maxSize) },
+    sdExtras: p.sdExtras === true,
+    models: parseModelNames(p.models),
+    hiddenModels: parseModelNames(p.hiddenModels),
+  };
+}
+
+/**
+ * The settings saved before there were providers — one endpoint for making pictures, and an editing address and key
+ * of its own — as the providers they were. Where both addresses were the same server, or the editing address was
+ * empty, that is one provider with both capabilities: the edit's model and options carry over. Where the editing
+ * address was another server, each address becomes a provider of its own, with its own key, and the model and
+ * switches said of it: the one in use is the one that made pictures, and it does not change them, so nothing is
+ * sent to a server it was not set up for and nothing is lost. A setup that only edited is kept by its editing
+ * address becoming the provider's, with the key given for it: the old form allowed that setup, and dropping it
+ * would silently break editing. Anything the old form kept is worth keeping — a key, a model, a size, a list of
+ * models — with no address yet or none at all; a provider with no address is not in use until one is given it. A
+ * key given for editing never crosses to another origin: it was given for the address it stands beside, and sending
+ * it to a different endpoint would send it where it was never meant to go.
+ */
+function migrateFlat(raw: Record<string, unknown>): StoredImageState {
+  const id = newProviderId();
+  const baseUrl = text(raw.baseUrl);
+  const editUrl = text(raw.editBaseUrl);
+  const address = baseUrl || editUrl;
+  const models = parseModelNames(raw.models);
+  const hiddenModels = parseModelNames(raw.hiddenModels);
+  const hasSomething =
+    address !== "" ||
+    text(raw.apiKey) !== "" ||
+    text(raw.editApiKey) !== "" ||
+    raw.enabled === true ||
+    raw.editEnabled === true ||
+    text(raw.model) !== "" ||
+    validSize(raw.size) !== "" ||
+    text(raw.editModel) !== "" ||
+    validMaxSize(raw.editMaxSize) !== "" ||
+    raw.sdExtras === true ||
+    models.length > 0 ||
+    hiddenModels.length > 0;
+  const makingKey = text(raw.apiKey);
+  const editKey = text(raw.editApiKey);
+  // The editing address on another server than the one making pictures: two endpoints, each with what was said of it.
+  const apart = baseUrl !== "" && editUrl !== "" && originOf(editUrl) !== originOf(baseUrl);
+  // The key given for editing stands in for the making key only where the provider ends up asking of the address it
+  // was given for — the same origin. An empty editing address was the making address all along (the old form read
+  // an empty one as the generation server), so the key given for it stands in too.
+  const editKeyFits = editUrl === "" ? address !== "" : originOf(editUrl) !== "" && originOf(editUrl) === originOf(address);
+  // "Takes several pictures" was said of the server edits went to, and stable-diffusion.cpp of the add-on as a
+  // whole: where the two addresses were one server, the provider keeps both; where they were two, each endpoint
+  // keeps what was said of it.
+  const provider: ImageProvider = {
+    id,
+    name: "",
+    baseUrl: address,
+    apiKey: baseUrl ? makingKey || (editKeyFits ? editKey : "") : editKey || makingKey,
+    generate: { enabled: raw.enabled === true, model: text(raw.model), size: validSize(raw.size) },
+    edit: { enabled: raw.editEnabled === true && !apart, model: apart ? "" : text(raw.editModel), multiple: raw.editMultiple === true && !apart, maxSize: apart ? "" : validMaxSize(raw.editMaxSize) },
     sdExtras: raw.sdExtras === true,
+    models,
+    hiddenModels,
+  };
+  // The editing endpoint of its own: its address and its key, and what was said of it. It makes nothing, and the
+  // one in use changes nothing, so edits go to it (see editProvider) until the person says otherwise.
+  const editing: ImageProvider = {
+    id: newProviderId(),
+    name: "",
+    baseUrl: editUrl,
+    apiKey: editKey,
+    generate: { enabled: false, model: "", size: "" },
+    edit: { enabled: raw.editEnabled === true, model: text(raw.editModel), multiple: raw.editMultiple === true, maxSize: validMaxSize(raw.editMaxSize) },
+    sdExtras: raw.sdExtras === true,
+    models,
+    hiddenModels,
+  };
+  const providers = hasSomething ? (apart ? [provider, editing] : [provider]) : [];
+  return {
+    providers,
+    activeId: hasSomething && provider.baseUrl ? id : null,
+    timeoutSeconds: validTimeout(raw.timeoutSeconds) ? raw.timeoutSeconds : TIMEOUT_SECONDS.default,
+  };
+}
+
+/**
+ * The settings as they are kept, the saved shape before there were providers migrated to one. The migration is kept,
+ * not only answered: the migrated provider has an id of its own, and a change asked of that id has to find it again.
+ */
+function savedState(): StoredImageState {
+  const raw = savedSettings();
+  if (Array.isArray(raw.providers)) {
+    const providers = raw.providers.map(parseProvider).filter((p): p is ImageProvider => p !== null);
+    // The one in use that is not there any more moves to the first that is; a saved none stays none — a provider
+    // with no address is not in use until one is given it.
+    const activeId =
+      raw.activeId === null
+        ? null
+        : providers.some((p) => p.id === raw.activeId)
+          ? (raw.activeId as string)
+          : providers[0]?.id ?? null;
+    return { providers, activeId, timeoutSeconds: validTimeout(raw.timeoutSeconds) ? raw.timeoutSeconds : TIMEOUT_SECONDS.default };
+  }
+  const migrated = migrateFlat(raw);
+  saveState(migrated);
+  return migrated;
+}
+
+/** Keeps the state as it is, in the shape that is kept now. */
+function saveState(state: StoredImageState): void {
+  putSetting(KEY, JSON.stringify(state));
+}
+
+/**
+ * The endpoint edits go to: the one in use where it changes pictures, else the first one set up that does. A provider
+ * changes pictures on its own address, and the one in use is the one asked for making pictures, so where it cannot
+ * change them another one set up for it is asked — as a setup saved before there were providers had an editing
+ * endpoint of its own.
+ */
+function editProvider(state: StoredImageState): ImageProvider | null {
+  const changes = (p: ImageProvider) => p.edit.enabled && p.baseUrl !== "";
+  const active = state.providers.find((p) => p.id === state.activeId);
+  return active && changes(active) ? active : (state.providers.find(changes) ?? null);
+}
+
+/**
+ * The settings the Media page and the agent's tools work with: the active provider's for making pictures, and the
+ * one edits go to for changing them, in the flat shape they have always used. With no provider, or none active, this
+ * is an empty config and nothing is ready.
+ */
+export function imageGenerationConfig(): ImageGenerationConfig {
+  const state = savedState();
+  const active = state.providers.find((p) => p.id === state.activeId);
+  if (!active) {
+    return { enabled: false, baseUrl: "", model: "", size: "", apiKey: "", editEnabled: false, editBaseUrl: "", editModel: "", editApiKey: "", editMultiple: false, editMaxSize: "", timeoutSeconds: state.timeoutSeconds, sdExtras: false, editSdExtras: false, models: [], hiddenModels: [], editModels: [], editHiddenModels: [] };
+  }
+  // Where nothing changes pictures, the one in use's editing settings are still told: switched off, and there to be switched on.
+  const editing = editProvider(state) ?? active;
+  return {
+    enabled: active.generate.enabled,
+    baseUrl: active.baseUrl,
+    model: active.generate.model,
+    size: active.generate.size,
+    apiKey: active.apiKey,
+    editEnabled: editing.edit.enabled,
+    editBaseUrl: editing.baseUrl,
+    editModel: editing.edit.model,
+    editApiKey: editing.apiKey,
+    editMultiple: editing.edit.multiple,
+    editMaxSize: editing.edit.maxSize,
+    timeoutSeconds: state.timeoutSeconds,
+    sdExtras: active.sdExtras,
+    editSdExtras: editing.sdExtras,
+    models: active.models,
+    hiddenModels: active.hiddenModels,
+    editModels: editing.models,
+    editHiddenModels: editing.hiddenModels,
   };
 }
 
 /** On, and told where to ask: only then is there a tool, so there is no tool that always fails. */
 export const imageGenerationReady = (config: ImageGenerationConfig = imageGenerationConfig()): boolean => config.enabled && config.baseUrl !== "";
 
-/** Editing is on and has an address to ask, its own or the one of generation: only then is there an edit tool. */
-export const imageEditingReady = (config: ImageGenerationConfig = imageGenerationConfig()): boolean =>
-  config.editEnabled && (config.editBaseUrl || config.baseUrl) !== "";
+/** An endpoint that changes pictures, with an address to ask: only then is there an edit tool. */
+export const imageEditingReady = (config: ImageGenerationConfig = imageGenerationConfig()): boolean => config.editEnabled && config.editBaseUrl !== "";
 
 /**
  * Editing is ready and its endpoint takes several pictures: the shape of the
@@ -137,42 +356,71 @@ export interface ImageEditingTarget {
 }
 
 /**
- * The edit address, or the address of generation while none is given of its own.
- * A key belongs to the server it was given for: the generation key goes along
- * only when the edits go to the generation server, never to another one.
+ * Where an edit goes: the endpoint that changes pictures, with that endpoint's own key — which is the one in use
+ * where it changes pictures, and another one set up for it where it does not (see editProvider).
  */
 export function imageEditingTarget(config: ImageGenerationConfig = imageGenerationConfig()): ImageEditingTarget {
-  const baseUrl = config.editBaseUrl || config.baseUrl;
-  const sameServer = baseUrl !== "" && originOf(baseUrl) === originOf(config.baseUrl);
-  return { baseUrl, model: config.editModel, apiKey: config.editApiKey || (sameServer ? config.apiKey : ""), multiple: config.editMultiple, maxSize: config.editMaxSize, timeoutSeconds: config.timeoutSeconds, sdExtras: config.sdExtras };
+  return { baseUrl: config.editBaseUrl, model: config.editModel, apiKey: config.editApiKey, multiple: config.editMultiple, maxSize: config.editMaxSize, timeoutSeconds: config.timeoutSeconds, sdExtras: config.editSdExtras };
 }
 
-/** What the page is told of the settings: never a key itself. */
+/** A provider as the page is told it: never a key itself, only whether one is set. */
+export interface ImageProviderView {
+  id: string;
+  name: string;
+  baseUrl: string;
+  keySet: boolean;
+  generate: { enabled: boolean; model: string; size: string };
+  edit: { enabled: boolean; model: string; multiple: boolean; maxSize: string };
+  sdExtras: boolean;
+  models: string[];
+  hiddenModels: string[];
+}
+
+const providerView = (p: ImageProvider): ImageProviderView => ({ id: p.id, name: p.name, baseUrl: p.baseUrl, keySet: p.apiKey !== "", generate: { ...p.generate }, edit: { ...p.edit }, sdExtras: p.sdExtras, models: p.models, hiddenModels: p.hiddenModels });
+
+/**
+ * What the page is told of the settings: the providers to manage, which one is active, which one edits go to, and
+ * the settings of both in the flat shape the Media page has always read. Never a key itself.
+ */
 export function imageGenerationState() {
+  const state = savedState();
   const config = imageGenerationConfig();
   const { apiKey, editApiKey, ...rest } = config;
-  return { ...rest, keySet: apiKey !== "", editKeySet: editApiKey !== "", ready: imageGenerationReady(config), editReady: imageEditingReady(config) };
+  return {
+    ...rest,
+    keySet: apiKey !== "",
+    editKeySet: editApiKey !== "",
+    ready: imageGenerationReady(config),
+    editReady: imageEditingReady(config),
+    providers: state.providers.map(providerView),
+    activeId: state.activeId,
+    editId: editProvider(state)?.id ?? null,
+  };
 }
 
-export interface ImageGenerationPatch {
-  enabled?: boolean;
+/**
+ * What may change of a provider when one is added or changed: only the fields a request sends. A key is not sent
+ * again either, and `apiKey: ""` takes the saved one away. The model lists are the whole list: a change replaces it.
+ */
+export interface ImageProviderPatch {
+  name?: string;
   baseUrl?: string;
-  model?: string;
-  size?: string;
   /** "" takes the saved one away. */
   apiKey?: string;
+  generateEnabled?: boolean;
+  generateModel?: string;
+  /** `1024x1024`; "" takes it away. */
+  generateSize?: string;
   editEnabled?: boolean;
-  /** "" is the address of generation. */
-  editBaseUrl?: string;
   editModel?: string;
-  /** "" takes the saved one away. */
-  editApiKey?: string;
   editMultiple?: boolean;
-  /** `1024x1024`; "" takes the limit away. */
+  /** `2048x2048`; "" takes the limit away. */
   editMaxSize?: string;
-  /** Whole seconds, from TIMEOUT_SECONDS.min to its max; null takes the saved one away, which is the default again. */
-  timeoutSeconds?: number | null;
   sdExtras?: boolean;
+  /** The models added by name, as the whole list: a change replaces it. */
+  models?: string[];
+  /** The models kept out of the menus, as the whole list: a change replaces it. */
+  hiddenModels?: string[];
 }
 
 /** An API address as the settings keep it, or the reason it is not one. */
@@ -191,49 +439,96 @@ export function parseBase(value: unknown): { base: string } | { error: string } 
   return { base: url.toString().replace(/\/+$/, "") };
 }
 
-/** What a request may change, checked; the reason when it may not. */
-export function parseImageGenerationPatch(body: unknown): ImageGenerationPatch | string {
+/** What a request may change of a provider, checked; the reason when it may not. */
+export function parseProviderPatch(body: unknown): ImageProviderPatch | string {
   const b = (body && typeof body === "object" ? body : {}) as Record<string, unknown>;
-  const patch: ImageGenerationPatch = {};
-  for (const field of ["enabled", "editEnabled", "editMultiple", "sdExtras"] as const) {
+  const patch: ImageProviderPatch = {};
+  for (const field of ["generateEnabled", "editEnabled", "editMultiple", "sdExtras"] as const) {
     if (b[field] === undefined) continue;
     if (typeof b[field] !== "boolean") return `${field} must be true or false`;
     patch[field] = b[field];
   }
-  for (const field of ["baseUrl", "editBaseUrl"] as const) {
-    if (b[field] === undefined) continue;
-    const parsed = parseBase(b[field]);
-    if ("error" in parsed) return parsed.error;
-    patch[field] = parsed.base;
+  if (b.name !== undefined) {
+    if (typeof b.name !== "string" || b.name.length > 200) return "The name must be text of at most 200 characters";
+    patch.name = b.name.trim();
   }
-  for (const field of ["model", "editModel"] as const) {
+  if (b.baseUrl !== undefined) {
+    const parsed = parseBase(b.baseUrl);
+    if ("error" in parsed) return parsed.error;
+    patch.baseUrl = parsed.base;
+  }
+  for (const field of ["generateModel", "editModel"] as const) {
     if (b[field] === undefined) continue;
     const given = b[field];
     if (typeof given !== "string" || given.length > 200) return "The model must be text of at most 200 characters";
     patch[field] = given.trim();
   }
-  if (b.size !== undefined) {
-    if (typeof b.size !== "string") return 'The size looks like "1024x1024"';
+  for (const field of ["models", "hiddenModels"] as const) {
+    if (b[field] === undefined) continue;
+    if (!Array.isArray(b[field]) || b[field].length > MAX_MODEL_NAMES) return `The ${field === "models" ? "added" : "hidden"} models must be a list of at most ${MAX_MODEL_NAMES} names`;
+    for (const item of b[field]) {
+      if (typeof item !== "string" || !item.trim() || item.trim().length > 200) return "A model name must be text of at most 200 characters";
+    }
+    patch[field] = parseModelNames(b[field]);
+  }
+  if (b.generateSize !== undefined) {
+    if (typeof b.generateSize !== "string") return 'The size looks like "1024x1024"';
     // The same sizes the Media page and the agent's tool take: a default that the gallery refuses is none.
-    const size = b.size.trim() ? parseSize(b.size) : "";
+    const size = b.generateSize.trim() ? parseSize(b.generateSize) : "";
     if (typeof size !== "string") return size.error;
-    patch.size = size;
+    patch.generateSize = size;
   }
   if (b.editMaxSize !== undefined) {
     if (typeof b.editMaxSize !== "string" || (b.editMaxSize.trim() && !MAX_SIZE.test(b.editMaxSize.trim()))) return 'The maximum size looks like "2048x2048"';
     patch.editMaxSize = b.editMaxSize.trim();
   }
-  if (b.timeoutSeconds !== undefined) {
-    if (b.timeoutSeconds !== null && !validTimeout(b.timeoutSeconds)) return `The time limit must be a whole number of seconds from ${TIMEOUT_SECONDS.min} to ${TIMEOUT_SECONDS.max}`;
-    patch.timeoutSeconds = b.timeoutSeconds as number | null;
-  }
-  for (const field of ["apiKey", "editApiKey"] as const) {
-    if (b[field] === undefined) continue;
-    const given = b[field];
+  if (b.apiKey !== undefined) {
+    const given = b.apiKey;
     if (typeof given !== "string" || given.length > 4000) return "The key must be text of at most 4000 characters";
-    patch[field] = given.trim();
+    patch.apiKey = given.trim();
   }
   return patch;
+}
+
+/**
+ * Applies a provider patch to a provider, with the rules a save has. A key belongs to the server it was given for:
+ * moving to a server of another origin without one of its own takes the saved key off, rather than sending it to a
+ * server it was never meant for. So do "takes several pictures" and "stable-diffusion.cpp", which were said of one
+ * server and are not assumed of another. The model lists are the person's own names and stay through a move.
+ */
+function applyProviderPatch(provider: ImageProvider, patch: ImageProviderPatch): ImageProvider {
+  const next: ImageProvider = { ...provider, generate: { ...provider.generate }, edit: { ...provider.edit } };
+  if (patch.name !== undefined) next.name = patch.name;
+  if (patch.baseUrl !== undefined) {
+    const moved = provider.baseUrl !== "" && originOf(patch.baseUrl) !== originOf(provider.baseUrl);
+    next.baseUrl = patch.baseUrl;
+    if (patch.apiKey === undefined && moved) next.apiKey = "";
+    if (moved) {
+      next.edit.multiple = false;
+      next.sdExtras = false;
+    }
+  }
+  if (patch.apiKey !== undefined) next.apiKey = patch.apiKey;
+  if (patch.generateEnabled !== undefined) next.generate.enabled = patch.generateEnabled;
+  if (patch.generateModel !== undefined) next.generate.model = patch.generateModel;
+  if (patch.generateSize !== undefined) next.generate.size = patch.generateSize;
+  if (patch.editEnabled !== undefined) next.edit.enabled = patch.editEnabled;
+  if (patch.editModel !== undefined) next.edit.model = patch.editModel;
+  if (patch.editMultiple !== undefined) next.edit.multiple = patch.editMultiple;
+  if (patch.editMaxSize !== undefined) next.edit.maxSize = patch.editMaxSize;
+  if (patch.sdExtras !== undefined) next.sdExtras = patch.sdExtras;
+  if (patch.models !== undefined) next.models = patch.models;
+  if (patch.hiddenModels !== undefined) next.hiddenModels = patch.hiddenModels;
+  return next;
+}
+
+/** A provider with nothing set, for a patch to be applied to. */
+const emptyProvider = (): ImageProvider => ({ id: newProviderId(), name: "", baseUrl: "", apiKey: "", generate: { enabled: false, model: "", size: "" }, edit: { enabled: false, model: "", multiple: false, maxSize: "" }, sdExtras: false, models: [], hiddenModels: [] });
+
+/** A provider that is to make or change pictures needs an address to ask. */
+function requireAddress(provider: ImageProvider): void {
+  if (provider.generate.enabled && !provider.baseUrl) throw new ImageGenerationError("Set the address of the image endpoint before switching generation on");
+  if (provider.edit.enabled && !provider.baseUrl) throw new ImageGenerationError("Set the address of the image endpoint before switching editing on");
 }
 
 export const originOf = (address: string): string => {
@@ -244,36 +539,63 @@ export const originOf = (address: string): string => {
   }
 };
 
-/**
- * Saves a change, or refuses it: switched on, there must be an address to ask.
- * A key belongs to the server it was given for, so a new address of another
- * origin that does not come with one has none. A key saved before any address
- * was given for no server yet, and stays for the first. Both keys follow this
- * rule, the edit key by the address edits go to (see imageEditingTarget). So
- * does "takes several pictures", which was said of one endpoint and is not
- * assumed of another. And so does "stable-diffusion.cpp", which is said of the
- * endpoint as a whole: either address moving takes it off, since any other
- * server would read what it makes the Media page send as part of the description.
- */
-export function saveImageGeneration(patch: ImageGenerationPatch): ImageGenerationConfig {
-  const had = imageGenerationConfig();
-  const { timeoutSeconds: asked, ...others } = patch;
-  const next = { ...had, ...others, ...(typeof asked === "number" ? { timeoutSeconds: asked } : asked === null ? { timeoutSeconds: TIMEOUT_SECONDS.default } : {}) };
-  // Only from one server to another: a key saved before there was an address was given for none, and goes with the first.
-  const movedGeneration = had.baseUrl !== "" && originOf(next.baseUrl) !== originOf(had.baseUrl);
-  if (patch.apiKey === undefined && movedGeneration) next.apiKey = "";
-  const wasEditedAt = had.editBaseUrl || had.baseUrl;
-  const movedEdits = wasEditedAt !== "" && originOf(next.editBaseUrl || next.baseUrl) !== originOf(wasEditedAt);
-  if (patch.editApiKey === undefined && movedEdits) next.editApiKey = "";
-  if (patch.editMultiple === undefined && movedEdits) next.editMultiple = false;
-  // One switch for both addresses: it is not known of a server that either one moved to.
-  if (patch.sdExtras === undefined && (movedGeneration || movedEdits)) next.sdExtras = false;
-  if (next.enabled && !next.baseUrl) throw new ImageGenerationError("Set the address of the image endpoint before switching it on");
-  if (next.editEnabled && !(next.editBaseUrl || next.baseUrl)) throw new ImageGenerationError("Set the address of the image endpoint before switching editing on");
-  // The default stays unsaved until a limit is chosen, so that it is the default of the day for every setup that never chose one.
-  const { timeoutSeconds, ...rest } = next;
-  putSetting(KEY, JSON.stringify(typeof asked === "number" || (asked === undefined && "timeoutSeconds" in savedSettings()) ? next : rest));
+/** Adds a provider, or refuses it: the first one added is the one that is active. */
+export function addImageProvider(patch: ImageProviderPatch): ImageProvider {
+  const state = savedState();
+  const provider = applyProviderPatch(emptyProvider(), patch);
+  requireAddress(provider);
+  state.providers.push(provider);
+  if (!state.activeId) state.activeId = provider.id;
+  saveState(state);
+  return provider;
+}
+
+/** Changes a provider, or refuses it: held to the same rules a new one is. */
+export function updateImageProvider(id: string, patch: ImageProviderPatch): ImageProvider {
+  const state = savedState();
+  const index = state.providers.findIndex((p) => p.id === id);
+  if (index < 0) throw new ImageGenerationError("That image endpoint is not set up");
+  const next = applyProviderPatch(state.providers[index], patch);
+  requireAddress(next);
+  state.providers[index] = next;
+  saveState(state);
   return next;
+}
+
+/** Removes a provider; the active one moving to the first that is left, and none when that was the last. */
+export function removeImageProvider(id: string): void {
+  const state = savedState();
+  state.providers = state.providers.filter((p) => p.id !== id);
+  if (state.activeId === id) state.activeId = state.providers[0]?.id ?? null;
+  saveState(state);
+}
+
+/** Makes a provider the one the Media page and the agent's tools ask. */
+export function setActiveImageProvider(id: string): void {
+  const state = savedState();
+  if (!state.providers.some((p) => p.id === id)) throw new ImageGenerationError("That image endpoint is not set up");
+  state.activeId = id;
+  saveState(state);
+}
+
+/** Sets the one time limit of the add-on; null is the default again. */
+export function setImageTimeout(seconds: number | null): void {
+  if (seconds !== null && !validTimeout(seconds)) throw new ImageGenerationError(`The time limit must be a whole number of seconds from ${TIMEOUT_SECONDS.min} to ${TIMEOUT_SECONDS.max}`);
+  const state = savedState();
+  state.timeoutSeconds = seconds === null ? TIMEOUT_SECONDS.default : seconds;
+  saveState(state);
+}
+
+/** A provider's address and key, for asking its endpoint about its models; null when there is no such provider. */
+export function imageProviderTarget(id: string): { baseUrl: string; apiKey: string } | null {
+  const provider = savedState().providers.find((p) => p.id === id);
+  return provider ? { baseUrl: provider.baseUrl, apiKey: provider.apiKey } : null;
+}
+
+/** The address and key of the endpoint edits go to, for asking it about its models; null when none changes pictures. */
+export function imageEditTarget(): { baseUrl: string; apiKey: string } | null {
+  const provider = editProvider(savedState());
+  return provider ? { baseUrl: provider.baseUrl, apiKey: provider.apiKey } : null;
 }
 
 /** What went wrong with a picture, in words the agent can pass on: nothing in it is secret. */

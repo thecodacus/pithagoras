@@ -901,7 +901,7 @@ function Shell({
 
 function GoneState({ onSessions }: { onSessions: () => void }) {
   return (
-    <div className="chat-empty flex h-full flex-col items-center justify-center gap-2 px-6 text-center">
+    <div className="chat-empty flex min-h-0 flex-1 flex-col items-center justify-center gap-2 px-6 text-center">
       <p className="text-sm text-fg-muted">{t("This chat no longer exists.")}</p>
       <button type="button" onClick={onSessions} className={ghostCls}>
         {t("Back to Sessions")}
@@ -912,7 +912,7 @@ function GoneState({ onSessions }: { onSessions: () => void }) {
 
 function EmptyState({ hasSessions }: { hasSessions: boolean }) {
   return (
-    <div className="chat-empty flex h-full flex-col items-center justify-center gap-2 px-6 text-center">
+    <div className="chat-empty flex min-h-0 flex-1 flex-col items-center justify-center gap-2 px-6 text-center">
       <img src="/icon-192.png" alt="" draggable={false} className="chat-empty-mark mb-2 h-12 w-12 object-contain" />
       <p className="text-sm text-fg-muted">
         {/* On a phone the list is behind the menu, not on the left. */}

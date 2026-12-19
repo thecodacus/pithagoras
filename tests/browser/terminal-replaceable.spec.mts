@@ -1,5 +1,5 @@
 import { type Page } from '@playwright/test';
-import { test, expect } from './portal-mock';
+import { test, expect, openSteps, panelsButton, togglePanel } from './portal-mock';
 
 /**
  * The terminal is an extension like any other: a fresh portal installs it, and
@@ -18,13 +18,16 @@ async function chat(page: Page, extensions: unknown[], module?: string) {
   await page.goto('/tests/chat.html?phase=agents');
   await listed;
   await expect(page.getByText('Let me run the build first.')).toBeVisible();
+  // The build is not the newest step of its run.
+  await openSteps(page);
 }
 
 const tray = (page: Page) => page.getByLabel('Running beside the conversation');
 
 test('without the terminal a chat has no terminal anywhere, and a job left running is listed but leads nowhere', async ({ page }) => {
   await chat(page, []);
-  await expect(page.getByRole('button', { name: 'Terminal', exact: true })).toHaveCount(0);
+  // No extension brought a panel: there is no drawer of them in the header.
+  await expect(panelsButton(page)).toHaveCount(0);
   await page.locator('.chat-tool-head', { hasText: 'npm run build' }).click();
   await expect(page.getByText('✓ built in 6.12s')).toBeVisible();
   await expect(page.getByRole('button', { name: /terminal/i })).toHaveCount(0);
@@ -50,7 +53,7 @@ const MINE = `export default function (portal) {
 test('another extension in its place has every way in: the header, a command\'s card, the running tray, and its name', async ({ page }) => {
   await chat(page, [{ name: 'my-terminal', version: '1.0.0', entry: '/api/extension-ui/my-terminal/client.js?v=1' }], MINE);
   const mine = page.getByTestId('my-terminal');
-  await page.getByRole('button', { name: 'My terminal', exact: true }).click();
+  await togglePanel(page, 'My terminal');
   await expect(mine).toHaveText('Showing null');
 
   await page.locator('.chat-tool-head', { hasText: 'npm run build' }).click();

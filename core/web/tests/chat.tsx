@@ -1,5 +1,5 @@
 // Development-only fixture: the chat's activity, thinking, tools and compaction, without a server.
-// Open /tests/chat.html?phase=model|prefill|thinking|reasoning|compacting|tools|agents|child-agent|interrupted|turns to see each state,
+// Open /tests/chat.html?phase=model|prefill|thinking|reasoning|compacting|tools|agents|workflow|child-agent|interrupted|turns to see each state,
 // and add &loading=1 for the conversation still arriving.
 import React from 'react';
 import { createRoot } from 'react-dom/client';
@@ -15,6 +15,7 @@ import { installMotion } from '../src/motion';
 import { mockFetch } from './mock-fetch';
 import { setLanguage } from '../src/i18n';
 import { setNavigate, startExtensions } from '../src/extensions/loader';
+import { serverPush } from '../src/extensions/server-feed';
 // Offers the languages, as the app does: `setLang('de')` fetches German.
 import '../src/locales';
 installTooltips();
@@ -26,6 +27,8 @@ startExtensions();
 // Where an extension takes the page (`portal.navigate`): kept for a test to read, as this page has no others.
 (window as any).navigated = [];
 setNavigate((path) => (window as any).navigated.push(path));
+// What an extension's server half would tell the pages open on the chat (`portal.chats.send`): `window.serverPush(extension, data)`.
+(window as any).serverPush = (extension: string, data: unknown) => serverPush('preview', extension, data);
 
 const phase = new URLSearchParams(location.search).get('phase') ?? 'tools';
 const now = Date.now();
@@ -214,6 +217,20 @@ if (phase === 'agents') {
     if (u.includes('/commands')) return { commands: [{ name: 'bg-update', description: 'Update pi-background', source: 'extension' }] };
     if (u.includes('/background/') && u.includes('/output')) return { text: u.includes('from=') ? '' : '> vite\n\n  VITE v5.4  ready in 312 ms\n\n  ➜  Local:   http://localhost:5173/\n  ➜  Network: use --host to expose\n', from: 0, size: 120 };
   });
+}
+// Two calls of the subagent extension's `workflow` tool, one that has ended and one still running: a test hands the
+// extension their runs with `window.serverPush`.
+if (phase === 'workflow') {
+  events.push(
+    ev('tool_execution_start', { toolCallId: 'wf-call-1', toolName: 'workflow', args: { name: 'Review the auth change', script: 'phase("Find");\nreturn await agent("Look for bugs in auth/");', args: { dir: 'auth' } } }, 60),
+    ev('tool_execution_end', { toolCallId: 'wf-call-1', toolName: 'workflow', result: { content: [{ type: 'text', text: 'Workflow "Review the auth change" finished (run wf-1, 2 agents: 2 finished).\n\nResult:\nNo bugs found.' }] } }, 40),
+    ev('tool_execution_start', { toolCallId: 'wf-call-2', toolName: 'workflow', args: { name: 'Sweep the docs', script: 'return await parallel(args.map((f) => () => agent(f)));' } }, 20),
+    // One of the running workflow's agents, on the subagent protocol as its server half announces them, and a subagent
+    // of the `subagent` tool beside it.
+    ev('portal_subagent', { op: 'start', id: 'wf-kid', label: 'c.md', toolCallId: 'wf-call-2', input: true, stop: true }, 15),
+    ev('tool_execution_start', { toolCallId: 'sa', toolName: 'subagent', args: { task: 'Audit the deploy script', label: 'Deploy audit' } }, 10),
+    ev('portal_subagent', { op: 'start', id: 'sub1', label: 'Deploy audit', toolCallId: 'sa', input: true, stop: true }, 10),
+  );
 }
 // A subagent that works in a child chat, as the subagent extension's do: its run is that chat's own transcript, which
 // the test serves at /api/sessions/kid1/events, and not on the protocol.

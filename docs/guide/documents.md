@@ -496,7 +496,7 @@ decision is dropped and nothing is changed.
 
 ### Beside a chat
 
-**Documents** in a chat's header opens a panel beside the conversation, docked
+**Documents** in a chat's [panel drawer](/guide/files#panels) opens a panel beside the conversation, docked
 or floating like the other panels, with every document of the chat's folder,
 as on the page. A folder such as the agent's home is shared by many chats: a
 document another chat made as its own says **From the chat …** (its agent sees

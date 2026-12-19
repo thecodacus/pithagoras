@@ -442,8 +442,8 @@ export function MediaPage() {
         // The settings it was made with, as they are recorded; the free fields an older version sent are not sent again.
         // What only stable-diffusion.cpp reads is sent only while the add-on says the endpoint is one: the picture keeps it, and it is not sent otherwise.
         const { extra: _older, sources: _sources, masked: _masked, negativePrompt, seed, sampleSteps, strength: _strength, fromNoise: _noise, references: refs, model, ...rest } = picture.params;
-        // With references the model is always the editing endpoint's, and is not sent.
-        const settings = refs?.length ? rest : { ...rest, ...(model ? { model } : {}) };
+        // The model goes with references as it went before: a picture made with a model picked for the editing endpoint is made with it again, not with whatever that endpoint's editing model is now.
+        const settings = { ...rest, ...(model ? { model } : {}) };
         // Made with references: with the same ones, all of them still in the gallery, or not again.
         const found = refs?.length ? (await api.galleryPictures(refs)).pictures : [];
         // Each by its id: the same picture may be a reference twice, and the gallery answers it once.

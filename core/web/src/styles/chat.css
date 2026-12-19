@@ -25,10 +25,10 @@
 .chat-collapse-inner { min-height: 0; overflow: hidden; }
 
 .chat-chevron { width: 13px; height: 13px; flex-shrink: 0; opacity: 0; color: rgb(var(--fg-faint)); transition: transform .3s var(--ease-out), opacity .2s; }
-:is(.chat-thinking-head, .chat-tool-head, .chat-compaction-pill):is(:hover, :focus-visible) .chat-chevron,
+:is(.chat-thinking-head, .chat-tool-head, .chat-compaction-pill, .chat-steps-head):is(:hover, :focus-visible) .chat-chevron,
 :is(.chat-thinking, .chat-tool).is-open .chat-chevron,
 .chat-compaction-pill[aria-expanded="true"] .chat-chevron { opacity: 1; }
-:is(.chat-thinking, .chat-tool).is-open > button .chat-chevron,
+:is(.chat-thinking, .chat-tool, .chat-steps).is-open > button .chat-chevron,
 .chat-compaction-pill[aria-expanded="true"] .chat-chevron { transform: rotate(90deg); }
 @media (hover: none) { .chat-chevron { opacity: .7; } }
 
@@ -64,8 +64,22 @@
 @keyframes chat-ticker { from { opacity: 0; transform: translateY(9px); } to { opacity: 1; transform: none; } }
 .chat-thinking-body { max-height: 22rem; overflow-y: auto; margin: 6px 0 4px 12px; padding: 2px 0 2px 14px; border-left: 2px solid rgb(var(--line)); white-space: pre-wrap; font-size: 12.5px; line-height: 1.65; color: rgb(var(--fg-subtle)); }
 
+/* ── A run of steps: the agent's reasoning and tool calls, folded to its head ──
+   Inside, the steps are spaced as the conversation spaces its rows, and calls
+   that follow one another sit close, as they do outside one. Its head says how
+   many there are; its chevron shows folded too, as opening it is what it is for.
+   Folded, the step the agent is at, while it is at one, is right under the head. */
+.chat-steps > * + * { margin-top: .75rem; }
+.chat-steps > .chat-steps-head + * { margin-top: 2px; }
+.chat-steps-head { display: inline-flex; align-items: center; gap: 7px; padding: 3px 8px 3px 4px; margin-left: -4px; border-radius: 8px; color: rgb(var(--fg-faint)); font-size: 12px; transition: background .2s, color .2s; }
+.chat-steps-head:hover { background: rgb(var(--fg) / .05); color: rgb(var(--fg-muted)); }
+.chat-steps-head > .chat-tool-badge { animation: none; }
+.chat-steps-icon { display: grid; place-items: center; width: 18px; height: 18px; }
+.chat-steps-icon svg { width: 13px; height: 13px; }
+.chat-steps-head .chat-chevron { opacity: .7; }
+
 /* ── Tool calls ── */
-.chat-list > .tool-row + .tool-row { margin-top: 2px !important; }
+:is(.chat-list, .chat-steps) > .tool-row + .tool-row { margin-top: 2px !important; }
 .tool-row { position: relative; }
 .chat-tool-head { display: inline-flex; align-items: center; gap: 8px; max-width: 100%; padding: 4px 9px 4px 5px; margin-left: -5px; border-radius: 9px; font-size: 12.5px; color: rgb(var(--fg-muted)); transition: background .2s, color .2s; }
 .chat-tool-head:hover { background: rgb(var(--fg) / .05); color: rgb(var(--fg)); }
@@ -246,7 +260,7 @@ button.running-chip-command:hover { text-decoration: underline; }
 @media (max-width: 767px) { .chat-aside { animation-name: aside-up; } }
 @keyframes aside-in-left { from { translate: -24px 0; clip-path: inset(0 30% 0 0); } to { translate: 0 0; clip-path: inset(0); } }
 @keyframes aside-up { from { translate: 0 24px; clip-path: inset(30% 0 0 0); } to { translate: 0 0; clip-path: inset(0); } }
-/* The header's panel buttons give a little under a press. */
+/* The header's buttons for its panels give a little under a press. */
 .panel-toggle:active { transform: scale(.93); }
 @media (prefers-reduced-motion: reduce) { .chat-aside, .chat-aside-panel { animation: none; } .panel-toggle:active { transform: none; } }
 

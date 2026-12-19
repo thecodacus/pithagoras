@@ -1,5 +1,5 @@
 import { type Page } from '@playwright/test';
-import { test, expect } from './portal-mock';
+import { test, expect, togglePanel } from './portal-mock';
 
 /**
  * How often the conversation's rows are drawn: a long conversation is hundreds of them, each with its markdown and its
@@ -56,7 +56,7 @@ test.describe('the panels beside the conversation', () => {
   test('an extension\'s panel is not drawn again for what is typed in the box', async ({ page }) => {
     await page.setViewportSize({ width: 1300, height: 800 });
     await page.goto('/tests/chat.html?phase=stream&count=1');
-    await page.getByRole('button', { name: 'Console', exact: true }).click();
+    await togglePanel(page, 'Console');
     await expect(page.getByRole('complementary', { name: 'Panels' }).getByRole('tablist', { name: 'Consoles' })).toBeVisible();
     await expect.poll(async () => (await drawn(page)).ConsolePanel ?? 0).toBeGreaterThan(0);
     // Settled: nothing is left to come when two looks agree.

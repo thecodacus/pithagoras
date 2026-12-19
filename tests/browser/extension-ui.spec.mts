@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { type Page } from '@playwright/test';
-import { test, expect, extensionOnDisk, mockPortal, DONE, HANG } from './portal-mock';
+import { test, expect, extensionOnDisk, mockPortal, openPanels, openSteps, panelsButton, panelTile, DONE, HANG, togglePanel } from './portal-mock';
 
 /**
  * An extension that draws in the portal: the Notes test extension's own
@@ -163,14 +163,19 @@ test('an extension\'s panel is opened from the chat\'s header, talks to its exte
   // The viewer's and the console's panels, the stand-ins', to open beside it as a second and a third.
   const { said, hears } = await portal(page, undefined, undefined, ['tests/fixtures/extensions/console', 'tests/fixtures/extensions/viewer']);
   await page.goto('/s/a');
-  const toggle = header(page).getByRole('button', { name: 'Notes', exact: true });
-  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
-  // Its button, and the extension's own control beside it, are the size of another panel's.
+  // The extension's own control in the header is the size of the panel drawer's button beside it.
+  await expect(header(page).getByRole('button', { name: "Pin the agent's last reply to Notes", exact: true })).toBeVisible();
+  await expect(panelsButton(page)).toBeVisible();
   const sizes = await header(page).getByRole('button').evaluateAll((items) => Object.fromEntries(items.map((b) => [b.getAttribute('aria-label'), [b.getBoundingClientRect().height, b.querySelector('svg')?.getBoundingClientRect().width]])));
-  expect(sizes.Notes).toEqual(sizes.Viewer);
-  expect(sizes["Pin the agent's last reply to Notes"]).toEqual(sizes.Viewer);
+  expect(sizes["Pin the agent's last reply to Notes"]).toEqual(sizes.Panels);
+  // Its panel is in the drawer, shut.
+  const toggle = panelTile(page, 'Notes');
+  await openPanels(page);
+  await expect(toggle).toHaveAttribute('aria-pressed', 'false');
   await toggle.click();
-  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  await openPanels(page);
+  await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+  await page.keyboard.press('Escape');
   await expect(panel(page)).toBeVisible();
   // Drawn, it asks its extension where things stand.
   await expect(panel(page)).toContainText('Loading…');
@@ -190,10 +195,11 @@ test('an extension\'s panel is opened from the chat\'s header, talks to its exte
   await expect(panel(page).getByRole('listitem')).toHaveCount(1);
 
   // Two panels beside the conversation is what fits: a third closes the one open longest, whoever brought it.
-  await header(page).getByRole('button', { name: 'Viewer', exact: true }).click();
-  await header(page).getByRole('button', { name: 'Console', exact: true }).click();
+  await togglePanel(page, 'Viewer');
+  await togglePanel(page, 'Console');
   await expect(panel(page)).toHaveCount(0);
-  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  await openPanels(page);
+  await expect(toggle).toHaveAttribute('aria-pressed', 'false');
   await toggle.click();
   await panel(page).getByRole('button', { name: 'Close Notes' }).click();
   await expect(panel(page)).toHaveCount(0);
@@ -251,7 +257,8 @@ test('an extension removed, or changed, is taken out of the page and loaded agai
   await page.setViewportSize({ width: 1300, height: 800 });
   const { changed } = await portal(page);
   await page.goto('/s/a');
-  const toggle = header(page).getByRole('button', { name: 'Notes', exact: true });
+  const toggle = panelTile(page, 'Notes');
+  await openPanels(page);
   await expect(toggle).toHaveAttribute('title', 'Notes');
   // Changed while the chat is open: its new module was not there when the chat's stream said where things
   // stand, so it asks, and is told as its server half would say it now.
@@ -261,7 +268,8 @@ test('an extension removed, or changed, is taken out of the page and loaded agai
   await expect(panel(page)).toBeVisible();
 
   await changed({ installed: false });
-  await expect(toggle).toHaveCount(0);
+  // Its panel was the only one: there is no drawer of panels to open.
+  await expect(panelsButton(page)).toHaveCount(0);
   await expect(panel(page)).toHaveCount(0);
   await expect(sidebar(page).getByRole('button', { name: 'Notes' })).toHaveCount(0);
   await expect(page.locator(`link[data-extension="${NAME}"]`)).toHaveCount(0);
@@ -282,7 +290,8 @@ test("extensions come into the page at the same time: a slow one, or one told wh
   await expect(sidebar(page).getByRole('button', { name: 'Sessions' })).toBeVisible();
   // Notes is first in the list, and what it asks the server when it comes into the open chat is never answered.
   await changed({ installed: true, probeListed: true, openingHangs: true });
-  await expect(header(page).getByRole('button', { name: 'Notes', exact: true })).toBeVisible();
+  await openPanels(page);
+  await expect(panelTile(page, 'Notes')).toBeVisible();
   await expect(page.getByTestId('overlay')).toContainText('Over First chat');
 });
 
@@ -294,7 +303,8 @@ test("a server that never answers when an extension is told where its server hal
   await page.goto('/s/a');
   await expect(sidebar(page).getByRole('button', { name: 'Sessions' })).toBeVisible();
   await changed({ installed: true, openingHangs: true });
-  const toggle = header(page).getByRole('button', { name: 'Notes', exact: true });
+  const toggle = panelTile(page, 'Notes');
+  await openPanels(page);
   await expect(toggle).toBeVisible();
   // Changed again while that one is still waiting: the next look at what is installed queues behind it.
   await changed({ openingHangs: false, revision: 2, opening: [{ type: 'count', count: 3 }] });
@@ -309,7 +319,8 @@ test("what the server says a module imports is asked for at once, with the modul
   const asked: string[] = [];
   page.on('request', (request) => { if (new URL(request.url()).pathname === dep) asked.push(request.url()); });
   await page.goto('/s/a');
-  await expect(header(page).getByRole('button', { name: 'Notes', exact: true })).toBeVisible();
+  await openPanels(page);
+  await expect(panelTile(page, 'Notes')).toBeVisible();
   const link = page.locator(`link[rel="modulepreload"][href="${dep}"]`);
   await expect(link).toHaveCount(1);
   await expect(link).toHaveAttribute('data-extension-module', NAME);
@@ -363,7 +374,8 @@ test("what an extension's handler throws on hearing from its server half is told
   await caughtUp('a');
   await pushed('a', 'probe', { type: 'anything' });
   await expect.poll(() => failed).toEqual([{ name: 'probe', rev: '1', error: 'heard badly' }]);
-  await expect(header(page).getByRole('button', { name: 'Notes', exact: true })).toBeVisible();
+  await openPanels(page);
+  await expect(panelTile(page, 'Notes')).toBeVisible();
 });
 
 test('a panel says more of itself: tabs in its head, a button that follows the chat, kept and asking while something in it would be lost', async ({ page }) => {
@@ -371,7 +383,8 @@ test('a panel says more of itself: tabs in its head, a button that follows the c
   // The viewer's and the console's panels, the stand-ins', to open as a second and a third.
   const { hears, pushed } = await portal(page, undefined, undefined, ['tests/fixtures/extensions/console', 'tests/fixtures/extensions/viewer']);
   await page.goto('/s/a');
-  const toggle = header(page).getByRole('button', { name: 'Notes', exact: true });
+  const toggle = panelTile(page, 'Notes');
+  await openPanels(page);
   await expect(toggle).toHaveAttribute('title', 'Notes');
   // Its button says how many there are, as the server half told this page: the chat's pi is not asked.
   await pushed('a', NAME, { type: 'count', count: 2 });
@@ -395,16 +408,16 @@ test('a panel says more of itself: tabs in its head, a button that follows the c
   await page.getByRole('alertdialog').getByRole('button', { name: 'Cancel' }).click();
   await expect(panel(page).getByRole('textbox', { name: 'New note' })).toHaveValue('Half a thought');
   // And it is not the one closed to make room for a third: the viewer, opened after it, goes instead.
-  const viewer = header(page).getByRole('button', { name: 'Viewer', exact: true });
-  await viewer.click();
-  await header(page).getByRole('button', { name: 'Console', exact: true }).click();
+  await togglePanel(page, 'Viewer');
+  await togglePanel(page, 'Console');
   await expect(panel(page)).toBeVisible();
-  await expect(viewer).toHaveAttribute('aria-expanded', 'false');
+  await openPanels(page);
+  await expect(panelTile(page, 'Viewer')).toHaveAttribute('aria-pressed', 'false');
   await toggle.click();
   await page.getByRole('alertdialog').getByRole('button', { name: 'Discard' }).click();
   await expect(panel(page)).toHaveCount(0);
   // Opened again it has none of what it had: nothing to ask about.
-  await toggle.click();
+  await togglePanel(page, 'Notes');
   await expect(panel(page).getByRole('textbox', { name: 'New note' })).toHaveValue('');
   await panel(page).getByRole('button', { name: 'Close Notes' }).click();
   await expect(panel(page)).toHaveCount(0);
@@ -425,6 +438,9 @@ test("a call of an extension's tool is drawn by the extension, and any other cal
   await call.getByRole('button', { name: 'Open Notes' }).click();
   await expect(panel(page)).toBeVisible();
   await says('a', 'tool_execution_start', { toolCallId: 'b1', toolName: 'bash', args: { command: 'ls' } });
+  // The two calls are one run of steps, which shows its newest until it is opened.
+  await expect(page.locator('.chat-steps-head')).toContainText('2 steps');
+  await openSteps(page);
   await expect(page.locator('.tool-row')).toHaveCount(2);
   await expect(page.locator('.pn-call')).toHaveCount(1);
 });
@@ -435,15 +451,19 @@ test('an extension follows what the agent runs from the chat itself, and is draw
   const { says, pushed, caughtUp } = await portal(page, undefined, PROBE, ['tests/fixtures/extensions/viewer']);
   await page.goto('/s/a');
   await caughtUp('a');
-  // Nothing run yet: its button is not in the header, where the other extension's is.
-  await expect(header(page).getByRole('button', { name: 'Notes', exact: true })).toBeVisible();
-  const toggle = header(page).getByRole('button', { name: 'Runs', exact: true });
+  // Nothing run yet: its panel is not in the drawer, where the other extension's is, and nothing is at work.
+  await expect(panelsButton(page).locator('.header-live-dot')).toHaveCount(0);
+  await openPanels(page);
+  await expect(panelTile(page, 'Notes')).toBeVisible();
+  const toggle = panelTile(page, 'Runs');
   await expect(toggle).toHaveCount(0);
 
-  // The agent runs a command: the button is there, and says something is running.
+  // The agent runs a command: the panel is there, and says something is running, on the drawer's button too.
   await says('a', 'tool_execution_start', { toolCallId: 'b1', toolName: 'bash', args: { command: 'ls -la' } });
   await expect(toggle.locator('.header-live-dot')).toHaveCount(1);
-  await toggle.click();
+  await page.keyboard.press('Escape');
+  await expect(panelsButton(page).locator('.header-live-dot')).toHaveCount(1);
+  await togglePanel(page, 'Runs');
   const runs = page.getByTestId('runs');
   await expect(runs.locator('pre')).toHaveText(['$ ls -la\n']);
   // Its output as it comes, and its end.
@@ -476,10 +496,13 @@ test('an extension follows what the agent runs from the chat itself, and is draw
   await expect(page.getByTestId('has')).toHaveAttribute('data-runs', 'true');
   await expect(page.getByTestId('has')).toHaveAttribute('data-files', 'false');
   await expect(page.getByTestId('has')).toHaveAttribute('data-browser', 'false');
-  const viewer = header(page).getByRole('button', { name: 'Viewer', exact: true });
-  await expect(viewer).toHaveAttribute('aria-expanded', 'false');
+  const viewer = panelTile(page, 'Viewer');
+  await openPanels(page);
+  await expect(viewer).toHaveAttribute('aria-pressed', 'false');
+  await page.keyboard.press('Escape');
   await page.getByTestId('overlay').getByRole('button', { name: 'Show the viewer' }).click();
-  await expect(viewer).toHaveAttribute('aria-expanded', 'true');
+  await openPanels(page);
+  await expect(viewer).toHaveAttribute('aria-pressed', 'true');
 });
 
 test("an extension's own page in Settings, and why its server half is not running", async ({ page }) => {

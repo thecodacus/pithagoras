@@ -1,4 +1,4 @@
-import { test, expect } from '../../../../tests/browser/portal-mock';
+import { test, expect, togglePanel } from '../../../../tests/browser/portal-mock';
 
 // Files, as a portal that ships it has it.
 test.use({ installed: ['extensions/files'] });
@@ -48,7 +48,7 @@ test('F shows and hides the Files window', async ({ page }) => {
 test('the Files window of voice mode leaves the edit of the chat\'s own Files panel where it is', async ({ page }) => {
   await page.goto('/tests/voice.html');
   // An edit in the chat's Files panel that is not saved.
-  await page.getByRole('button', { name: 'Files', exact: true }).click();
+  await togglePanel(page, 'Files');
   await page.getByRole('button', { name: /^app\.ts/ }).click();
   await page.getByLabel('Contents of app.ts').fill('edited by hand');
   const kept = () => page.evaluate(() => sessionStorage.getItem('pithagoras.file-draft.test') ?? '');

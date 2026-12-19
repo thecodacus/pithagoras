@@ -185,10 +185,12 @@ export interface AvatarProps {
 export interface SlotMap {
   /**
    * A panel beside the conversation, docked, floated and sized like the
-   * portal's own. The chat's header has its button. `header` is drawn in its
-   * head in place of its title (tabs, a count), `actions` before its close
-   * button. `useButton` is a hook, called as the chat's header is drawn: how
-   * its button is for this chat. `name` is a name of its own that
+   * portal's own. It is listed in the chat's panel drawer, the + in its
+   * header. `header` is drawn in its head in place of its title (tabs, a
+   * count), `actions` before its close button. `useButton` is a hook, called
+   * as the chat's header is drawn: how its tile in the drawer is for this chat
+   * (`hidden` leaves it out until it is open, `live` puts a dot on it and on
+   * the drawer's button). `name` is a name of its own that
    * `portal.panels.open(name, params)` reaches it by, from anywhere: the
    * subagent extension's goes by "agents", the terminal's by "terminal".
    * Of two extensions that name a panel alike, the one first in the slot's
@@ -208,7 +210,7 @@ export interface SlotMap {
     };
     props: PanelProps;
   };
-  /** A control in the chat's header, before the panels' buttons. */
+  /** A control in the chat's header, before the button of its panel drawer. */
   "chat.header.action": { entry: {}; props: ChatProps };
   /** There for as long as the chat is on screen, drawing nothing: it listens, and opens a panel when there is something to see. */
   "chat.background": { entry: {}; props: ChatProps };
@@ -233,6 +235,17 @@ export interface SlotMap {
    */
   "chat.model.menu": { entry: {}; props: { chat: Chat; models: readonly MenuModel[] } };
   /**
+   * A row at the bottom of the chat's effort menu, under its thinking level:
+   * something of the chat's that is set beside how hard it works, and apart
+   * from it (the subagent extension's Swarm). `mark`, where given, is drawn
+   * just after the effort pill, for what the row sets to be seen without
+   * opening the menu; it draws nothing while there is nothing to say. With a
+   * row here the pill opens the menu whatever the model's levels are: one that
+   * only switches thinking on or off has that switch in it, above the rows,
+   * and one with a single level has the rows alone.
+   */
+  "chat.effort.menu": { entry: { mark?: ComponentType<{ chat: Chat }> }; props: { chat: Chat } };
+  /**
    * How a call of one tool is drawn in the conversation, in place of the
    * portal's card for it. `card` is that card.
    *
@@ -240,12 +253,21 @@ export interface SlotMap {
    * place of the mark that says how it stands: a picture being made, say.
    * `describe` is what that card says of the call, in place of the portal's
    * words for a tool it does not know ("Using make picture").
+   *
+   * The conversation folds each run of the agent's reasoning and tool calls
+   * into one group that shows only the newest of them until it is opened.
+   * `shows`, set true, says what is drawn of a call is for the person to see
+   * (a picture being made, a card), not a step of the work: each call of the
+   * tool is drawn on its own, from when it starts, as a reply is, and ends
+   * the group before it. Left out, a call is folded with the others: as for
+   * an entry that only gives the call its words, its card being the portal's.
    */
   "chat.tool": {
     entry: {
       tool: string;
       tile?: ComponentType<{ call: ToolCallView; chat: Chat }>;
       describe?: (call: ToolCallView, chat: Chat) => { label: string; detail?: string } | undefined;
+      shows?: boolean;
     };
     props: ChatProps & { call: ToolCallView; card: ReactNode };
   };

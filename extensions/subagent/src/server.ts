@@ -4,13 +4,16 @@ import type { ServerPortal } from "@pithagoras/extension-api/server";
 import subagentTool from "./pi";
 import type { Hear } from "./runner";
 import { chatModel, forgetChat, openChats, pruneChats, setChatModel, takeChats } from "./per-chat";
-import { checkChange, isModelChoice, MAX_PARALLEL, openStore, saveSettings, settings, settingsOf, takeSettings, type Settings } from "./settings";
+import { checkChange, isModelChoice, MAX_PARALLEL, MAX_WORKFLOW_AGENTS, openStore, saveSettings, settings, settingsOf, takeSettings, type Settings } from "./settings";
+import { forgetRuns, KEPT_RUNS, openJournal, pruneRuns, readAll, type RunView } from "./journal";
+import workflowTool, { liveRuns } from "./workflow-tool";
 
 /**
  * The subagent extension's server half: the `subagent` tool in every chat's pi but a child chat's and a heartbeat's
  * (`portal.chats.extend`, pi.ts), whose subagents work in child chats of that chat (`portal.chats.create`), with the
  * settings it keeps in its own folder (settings.ts) and what each chat says its subagents run on (per-chat.ts), and
- * the routes of its page in Settings and of the row in a chat's model menu, at /api/x/pithagoras-subagent/….
+ * the routes of its page in Settings and of the row in a chat's model menu, at /api/x/pithagoras-subagent/…. Beside
+ * it, `workflow` (workflow-tool.ts), whose runs it keeps (journal.ts) and tells the pages open on their chat of.
  *
  * In the portal's own process, never in one of its own: the tool speaks the subagent protocol on the chat's event bus
  * (`pi.events`), which a pi given to a half in a process of its own does not have.
@@ -20,6 +23,7 @@ import { checkChange, isModelChoice, MAX_PARALLEL, openStore, saveSettings, sett
 export default function subagent(portal: ServerPortal) {
   openStore(portal.dataDir());
   openChats(portal.dataDir());
+  openJournal(portal.dataDir());
   forgetGoneChats(portal);
   takeHandoff(portal);
   takeChatsHandoff(portal);
@@ -29,8 +33,25 @@ export default function subagent(portal: ServerPortal) {
     // is held to reading, and whose child chat the portal refuses: the tool would only fail, at a cost in every request.
     if (chat.parent || chat.kind === "heartbeat") return;
     subagentTool(pi, { chat, chats: portal.chats, settings, chatModel: () => chatModel(chat.id), hear });
+    workflowTool(pi, {
+      chat,
+      chats: portal.chats,
+      settings,
+      chatModel: () => chatModel(chat.id),
+      hear,
+      show: (run) => portal.chats.send(chat.id, { type: "workflow", run }),
+      log: portal.log,
+    });
   });
+  // A page that opens a chat is told how its runs stand, the latest KEPT_RUNS: a run's card is drawn from that.
+  portal.chats.onOpen((chatId) => ({ type: "workflows", runs: runsOf(chatId) }));
   portal.chats.on("deleted", (chatId) => {
+    for (const run of liveRuns.values()) if (run.view.chat === chatId) run.stop();
+    try {
+      forgetRuns(chatId);
+    } catch (e) {
+      portal.log(`could not forget the workflow runs of the deleted chat ${chatId}: ${(e as Error).message}`);
+    }
     try {
       forgetChat(chatId);
     } catch (e) {
@@ -104,6 +125,19 @@ export function takeChatsHandoff(portal: Pick<ServerPortal, "handoffs" | "log" |
   }
 }
 
+/** A chat's runs as their cards show them, oldest first: those at work as they stand now, the others as they were kept. */
+function runsOf(chatId: string): RunView[] {
+  let kept: RunView[] = [];
+  try {
+    kept = readAll(chatId).map((journal) => journal.view);
+  } catch {
+    // None to read: the live ones are still said.
+  }
+  const live = [...liveRuns.values()].filter((run) => run.view.chat === chatId).map((run) => run.view);
+  const all = [...kept.filter((view) => !live.some((one) => one.id === view.id)), ...live].sort((a, b) => a.since - b.since);
+  return all.slice(Math.max(0, all.length - KEPT_RUNS));
+}
+
 /** What a child chat's pi says, to whoever listens for that chat: the card of a call that waits on its subagent. */
 function hearChildren(portal: Pick<ServerPortal, "chats">): Hear {
   const listening = new Map<string, Set<(event: Record<string, unknown>) => void>>();
@@ -123,7 +157,7 @@ function hearChildren(portal: Pick<ServerPortal, "chats">): Hear {
   };
 }
 
-/** A chat deleted while the half was off told it nothing: what it said is forgotten as the half starts. */
+/** A chat deleted while the half was off told it nothing: what it said, and its workflow runs, are forgotten as the half starts. */
 function forgetGoneChats(portal: Pick<ServerPortal, "chats" | "log">): void {
   try {
     const gone = pruneChats((chatId) => !!portal.chats.get(chatId));
@@ -131,16 +165,27 @@ function forgetGoneChats(portal: Pick<ServerPortal, "chats" | "log">): void {
   } catch (e) {
     portal.log(`could not forget what deleted chats said their subagents run on: ${(e as Error).message}`);
   }
+  try {
+    const gone = pruneRuns((chatId) => !!portal.chats.get(chatId));
+    if (gone.length) portal.log(`forgot the workflow runs of ${gone.length === 1 ? "one deleted chat" : `${gone.length} deleted chats`}`);
+  } catch (e) {
+    portal.log(`could not forget the workflow runs of deleted chats: ${(e as Error).message}`);
+  }
 }
 
 /**
  * The page in Settings, and the row in a chat's model menu, behind the portal's login:
  *
- *   GET /settings   {mode, maxParallel, maxParallelLimit, model, keep, inheritMode}
- *   PUT /settings   {mode?, maxParallel?, model?, keep?, inheritMode?}: each it names; the open chats are loaded again
- *                   where the mode, the limit or whether chats are kept changed, as they are in what the tool tells the
- *                   model (the model and the mode a subagent works in are read as one starts), and the answer says how
- *                   many were (`reloaded`) and how many have it from their next step (`waiting`)
+ *   GET /settings   {mode, maxParallel, maxParallelLimit, model, keep, inheritMode, maxWorkflowAgents, maxWorkflowAgentsLimit, workflowBackground}
+ *   PUT /settings   {mode?, maxParallel?, model?, keep?, inheritMode?, maxWorkflowAgents?, workflowBackground?}: each it names; the open
+ *                   chats are loaded again where the mode, the limit, whether chats are kept, the most agents of a
+ *                   workflow or whether one runs in the background changed, as they are in what the tools tell the
+ *                   model (the model and the mode a subagent
+ *                   works in are read as one starts), and the answer says how many were (`reloaded`) and how many have
+ *                   it from their next step (`waiting`)
+ *   GET /chats/:id/swarm                    {offered}: whether the chat has the workflow tool to switch (Swarm): not a
+ *                                           child chat or a heartbeat, which have no subagents
+ *   POST /chats/:id/workflows/:run/stop     stops a run of the chat's at work, its card's Stop
  *
  * The portal's old address for them, /api/features/subagent, sends here. `enabled` there was the switch, which is
  * Settings → Extensions' now: `true` asks for nothing this does not have already, as it answers; `false` is refused.
@@ -148,7 +193,7 @@ function forgetGoneChats(portal: Pick<ServerPortal, "chats" | "log">): void {
 function routes(portal: ServerPortal): void {
   const json = portal.http.json();
   // The most there may be, for the page to count up to: said here, not repeated there.
-  const shown = () => ({ ...settings(), maxParallelLimit: MAX_PARALLEL });
+  const shown = () => ({ ...settings(), maxParallelLimit: MAX_PARALLEL, maxWorkflowAgentsLimit: MAX_WORKFLOW_AGENTS });
   portal.router.get("/settings", (_req, res) => res.json(shown()));
   // What a chat's subagents run on: its own choice (null follows `default`, the settings' model).
   const chosen = (chatId: string) => ({ model: chatModel(chatId) ?? null, default: settings().model });
@@ -168,6 +213,18 @@ function routes(portal: ServerPortal): void {
       res.status(500).json({ error: (e as Error).message });
     }
   });
+  portal.router.get("/chats/:id/swarm", (req, res) => {
+    const chat = portal.chats.get(req.params.id);
+    if (!chat) return res.status(404).json({ error: "There is no such chat" });
+    // As `chats.extend` above gives the tools: not to a child chat, nor to a heartbeat.
+    res.json({ offered: !chat.parent && chat.kind !== "heartbeat" });
+  });
+  portal.router.post("/chats/:id/workflows/:run/stop", (req, res) => {
+    const run = liveRuns.get(req.params.run);
+    if (!run || run.view.chat !== req.params.id || run.view.status !== "running") return res.status(404).json({ error: "That workflow is not running" });
+    run.stop();
+    res.json({ ok: true });
+  });
   portal.router.put("/settings", json, async (req, res) => {
     let change: Partial<Settings>;
     try {
@@ -182,8 +239,9 @@ function routes(portal: ServerPortal): void {
       const before = settings();
       saveSettings({ ...before, ...change });
       const now = settings();
-      // The mode, the limit and keeping are in the tool's description, which a chat reads as its pi is loaded.
-      const told = before.mode !== now.mode || before.maxParallel !== now.maxParallel || before.keep !== now.keep;
+      // The mode, the limits and keeping are in the tools' descriptions, which a chat reads as its pi is loaded.
+      const told =
+        before.mode !== now.mode || before.maxParallel !== now.maxParallel || before.keep !== now.keep || before.maxWorkflowAgents !== now.maxWorkflowAgents || before.workflowBackground !== now.workflowBackground;
       const { reloaded, waiting } = told ? await portal.chats.reload() : { reloaded: 0, waiting: 0 };
       res.json({ ...shown(), reloaded, waiting });
     } catch (e) {

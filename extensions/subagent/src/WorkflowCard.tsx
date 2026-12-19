@@ -1,0 +1,55 @@
+import { useState } from "react";
+import type { SlotMap, ToolCallView } from "@pithagoras/extension-api";
+import { StopIcon } from "./icons";
+import { portal, t, tp } from "./portal";
+import { useRun } from "./runs";
+import { SwarmGrid } from "./Swarm";
+import { secondsOf, STATUS, stopRun } from "./WorkflowPanel";
+
+/**
+ * A call of the `workflow` tool in the conversation (`chat.tool`), one quiet row: the run's grid, a block for each agent
+ * the script has asked for, in a group for each phase, and those at work glowing; its name; how far it is; how long it has taken; and, while it
+ * runs, Stop. A click opens the run in full in the Swarm panel beside the chat (WorkflowPanel.tsx). Its run is as the
+ * server half tells it (runs.ts), live while it runs and as it was kept once it is over, in either mode. Before its
+ * run is heard of (the model is still writing the call), the portal's own card.
+ */
+export function WorkflowCard({ chat, call, card, panels }: SlotMap["chat.tool"]["props"]) {
+  portal.locale.use();
+  const run = useRun(chat.id, call.callId);
+  const running = run?.status === "running";
+  const now = portal.ui.useNow(running);
+  const [error, setError] = useState<string | null>(null);
+  if (!run) return <>{card}</>;
+  const done = run.agents.filter((a) => a.status === "done" || a.status === "reused").length;
+  const working = run.agents.filter((a) => a.status === "running").length;
+  const detail = running
+    ? run.agents.length
+      ? [t("{done} of {n} done", { done, n: run.agents.length }), ...(working ? [tp(working, "{n} working", "{n} working")] : [])].join(" · ")
+      : t("starting")
+    : run.error ?? `${t(STATUS[run.status])} · ${tp(run.agents.length, "{n} agent", "{n} agents")}`;
+  return (
+    <div className={`wf-card is-${run.status}`}>
+      <button type="button" className="wf-open" onClick={() => panels.open("workflow", { run: run.id })} title={t("Open the run beside the chat")}>
+        <SwarmGrid run={run} />
+        <span className="wf-title">{run.name}</span>
+        <span className={`wf-detail${run.error ? " is-error" : ""}`}>{running ? <portal.ui.Shimmer>{detail}</portal.ui.Shimmer> : detail}</span>
+        <span className="wf-time">{portal.format.elapsed(secondsOf(run.since, running ? undefined : run.until, now))}</span>
+      </button>
+      {running && (
+        <button type="button" className="wf-stop" aria-label={t("Stop")} title={t("Stop")} onClick={() => {
+            setError(null);
+            void stopRun(chat.id, run.id).catch((e: Error) => setError(e.message));
+          }}>
+          <StopIcon />
+        </button>
+      )}
+      {error && <p className="sub-error">{error}</p>}
+    </div>
+  );
+}
+
+/** What voice mode's card says of a call: Swarm, and the run's name as the call gives it. */
+export function describeCall(call: ToolCallView): { label: string; detail?: string } {
+  const name = typeof call.input?.name === "string" ? call.input.name : undefined;
+  return { label: t("Swarm"), ...(name ? { detail: name } : {}) };
+}

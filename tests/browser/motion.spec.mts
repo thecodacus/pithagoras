@@ -1,5 +1,5 @@
 import { type Page } from '@playwright/test';
-import { test, expect, mockPortal } from './portal-mock';
+import { test, expect, mockPortal, togglePanel } from './portal-mock';
 import { settled } from './settled';
 
 // An extension's panel beside the portal's own: the portal's tests' stand-in for one.
@@ -133,6 +133,11 @@ async function portal(page: Page, { off = false, confirms = true, places, many =
 }
 
 const played = (page: Page) => page.evaluate(() => (window as any).played as Played[]);
+/**
+ * Forgets what has played and what was left behind so far: for a test of what comes after a panel was opened from the
+ * chat's panel drawer, which goes as a picture of itself as the panel comes in.
+ */
+const forget = (page: Page) => page.evaluate(() => void ((window as any).played.length = (window as any).pictures.length = 0));
 const pictures = (page: Page) => page.evaluate(() => (window as any).pictures as Picture[]);
 const sidebar = (page: Page) => page.getByRole('complementary', { name: 'Sidebar' });
 const motion = (page: Page) => page.locator('html');
@@ -293,10 +298,11 @@ test('a panel drops away when it is closed, and a carried one flies to its new p
   await page.setViewportSize({ width: 1300, height: 760 });
   await portal(page);
   await page.goto('/s/a');
-  await page.getByRole('button', { name: 'Console', exact: true }).click();
+  await togglePanel(page, 'Console');
   const aside = page.locator('aside[data-dock="right"]');
   await expect(aside).toBeVisible();
   await settled(page);
+  await forget(page);
 
   // Carried by its header to the left edge.
   const head = (await aside.locator('.chat-aside-head').boundingBox())!;
@@ -355,11 +361,12 @@ test('closing one of two places plays that place, not the other that stays', asy
   // The viewer at the left, the console at the right.
   await portal(page, { places: { 'x:test-viewer/viewer': 'left' } });
   await page.goto('/s/a');
-  await page.getByRole('button', { name: 'Console', exact: true }).click();
-  await page.getByRole('button', { name: 'Viewer', exact: true }).click();
+  await togglePanel(page, 'Console');
+  await togglePanel(page, 'Viewer');
   await expect(page.locator('aside[data-dock="right"]')).toBeVisible();
   await expect(page.locator('aside[data-dock="left"]')).toBeVisible();
   await settled(page);
+  await forget(page);
 
   await page.getByRole('button', { name: 'Close Console' }).click();
   await expect(page.locator('aside[data-dock="right"]')).toHaveCount(0);
@@ -502,7 +509,7 @@ test('a panel that has flown to its place does not come in again', async ({ page
   await page.setViewportSize({ width: 1300, height: 760 });
   await portal(page);
   await page.goto('/s/a');
-  await page.getByRole('button', { name: 'Console', exact: true }).click();
+  await togglePanel(page, 'Console');
   const aside = page.locator('aside[data-dock="right"]');
   await expect(aside).toBeVisible();
   await settled(page);
@@ -592,7 +599,8 @@ test('a row that comes in while a chat opens is not played in again when the ope
       await wait(750);
       tool(901, 'live-two');
       await wait(120);
-      const row = [...document.querySelectorAll('main .chat-list > [data-key]')].find((r) => r.textContent?.includes('live-one'))!;
+      // The two calls are one group, the one that came in with the first.
+      const row = document.querySelector('main .chat-list > [data-key="steps:t900"]')!;
       const style = getComputedStyle(row);
       done([style.animationName, style.opacity, !!document.querySelector('main .chat-list.is-opening')]);
     }, 5);
@@ -862,7 +870,7 @@ test('a conversation that is left is under the floating window that lies over it
   await portal(page, { places: { 'x:test-console/console': 'float' } });
   await page.goto('/s/a');
   await expect(page.getByText('A answer 5')).toBeVisible();
-  await page.getByRole('button', { name: 'Console', exact: true }).click();
+  await togglePanel(page, 'Console');
   await expect(page.locator('aside[data-dock="float"]')).toBeVisible();
   await settled(page);
 
@@ -900,14 +908,14 @@ test('closing the window at the back of two does not bring it in front of the ot
   await portal(page, { places: { 'x:test-console/console': 'float', 'x:test-viewer/viewer': 'float' } });
   await page.goto('/s/a');
   await expect(page.getByText('A answer 5')).toBeVisible();
-  await page.getByRole('button', { name: 'Console', exact: true }).click();
-  await page.getByRole('button', { name: 'Viewer', exact: true }).click();
+  await togglePanel(page, 'Console');
+  await togglePanel(page, 'Viewer');
   await expect(page.locator('aside[data-dock="float"]')).toHaveCount(2);
   await settled(page);
   const viewer = page.locator('aside[data-dock="float"]', { hasText: 'Viewer' });
   const z = Number(await viewer.evaluate((el) => getComputedStyle(el).zIndex));
 
-  await page.getByRole('button', { name: 'Viewer', exact: true }).click();
+  await togglePanel(page, 'Viewer');
   await expect(page.locator('aside[data-dock="float"]')).toHaveCount(1);
   await expect.poll(async () => (await pictures(page)).filter((p) => p.dock === 'float').length).toBeGreaterThan(0);
   const seen = (await pictures(page)).find((p) => p.dock === 'float')!;

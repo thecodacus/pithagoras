@@ -1,5 +1,5 @@
 import { type Page } from '@playwright/test';
-import { test, expect } from './portal-mock';
+import { test, expect, togglePanel } from './portal-mock';
 
 // An extension's panel that fills its body by itself and goes fullscreen, as the browser's does, beside a plain one:
 // the portal's tests' stand-ins for them.
@@ -7,8 +7,8 @@ test.use({ installed: ['tests/fixtures/extensions/console', 'tests/fixtures/exte
 
 test.beforeEach(async ({ page }) => {
   await page.goto('/tests/chat.html?phase=model');
-  await page.getByRole('button', { name: 'Console', exact: true }).click();
-  await page.getByRole('button', { name: 'Viewer', exact: true }).click();
+  await togglePanel(page, 'Console');
+  await togglePanel(page, 'Viewer');
   await expect(page.locator('.viewer-pane')).toBeVisible();
 });
 

@@ -37,6 +37,22 @@ the message comes back as not sent, rather than being answered seconds later. In
 the task by default, and its settings have a switch to add it to the running task
 instead.
 
+### The agent's steps
+
+What the agent does between the things it says, its reasoning and its tool
+calls, is folded into one group for each stretch of work. A folded group is a
+line that says how many steps there are and how many calls failed. While the
+agent is working on it, its newest step shows under that line, and changes as
+the agent works; once the agent says something after it, or stops, only the
+line is left. Click the line to see every step in the order they came, and
+again to fold them. A group stays open or folded as you left it while the agent
+adds to it. What the agent says is not folded, and neither is a call that shows
+you something: a picture or clip it made, a card an extension marks as one for
+you to see, or a result the guard flagged and asks you about. Each of those
+ends the group before it. Other extensions' cards, such as one that says what
+the agent did to a document or a board, are steps like any other: open the group
+to see them.
+
 ## The message box
 
 What you have typed and not sent stays with its chat. Switching to another chat
@@ -332,6 +348,12 @@ error so you can retry or dismiss it. A timeout or cancellation resolves the
 original question; it does not cancel a newer question that has replaced it.
 
 ## Sent messages
+
+Your messages are shown as you typed them, line breaks and all, except for
+code: text in backticks (`` `npm test` ``) is shown as code, and a block fenced
+with three backticks, or three tildes, is shown as the agent's code blocks are,
+with its language and a copy button. A long word, such as an address, breaks to
+fit the message.
 
 Hovering one of your messages gives it these actions:
 

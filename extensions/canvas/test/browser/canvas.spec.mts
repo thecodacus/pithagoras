@@ -1,5 +1,5 @@
 import { type Page } from '@playwright/test';
-import { test, expect } from '../../../../tests/browser/portal-mock';
+import { test, expect, togglePanel, openPanels, panelTile } from '../../../../tests/browser/portal-mock';
 
 test.use({ installed: ['extensions/canvas'] });
 
@@ -35,7 +35,9 @@ test('a canvas is written live beside the chat, keeps a partial draft, and is ed
   });
   await page.setViewportSize({ width: 1300, height: 860 });
   await page.goto('/tests/voice.html');
-  await expect(page.getByRole('button', { name: 'Session canvases', exact: true })).toBeVisible();
+  await openPanels(page);
+  await expect(panelTile(page, 'Session canvases')).toBeVisible();
+  await page.keyboard.press('Escape');
   await says(page, { type: 'snapshot', canvases: [] });
   const emit = () => says(page, { type: 'update', canvas: row });
   // A document the agent makes brings the panel up before the first write.
@@ -83,7 +85,7 @@ test('the stored canvases are fetched when the page has not been told them', asy
   await chat(page, [{ id: 'saved', title: 'Saved document', content: 'Persisted words', revision: 1, status: 'saved', active_call: null, updated_at: '', persisted: true }]);
   await page.setViewportSize({ width: 1300, height: 860 });
   await page.goto('/tests/voice.html');
-  await page.getByRole('button', { name: 'Session canvases', exact: true }).click();
+  await togglePanel(page, 'Session canvases');
   await expect(page.getByLabel('Select canvas')).toHaveText('Saved document');
   await expect(page.locator('.canvas-document')).toContainText('Persisted words');
 });
@@ -94,7 +96,7 @@ test('a canvas deleted while it is being edited ends the edit, and its draft sta
   await page.goto('/tests/voice.html');
   const row = { id: 'canvas-1', title: 'A document', content: 'Written by the agent.', revision: 1, status: 'saved', active_call: null, updated_at: '', persisted: false };
   await says(page, { type: 'snapshot', canvases: [row] });
-  await page.getByRole('button', { name: 'Session canvases', exact: true }).click();
+  await togglePanel(page, 'Session canvases');
   await page.getByRole('button', { name: 'Edit inline' }).click();
   await page.getByLabel('Edit canvas content').fill('Half of my own text.');
   // Gone: the agent removed it, or another tab did.
@@ -120,7 +122,7 @@ test('a document that a cut-off write left half done can be put back as it was',
   await page.goto('/tests/voice.html');
   const row = { id: 'canvas-1', title: 'A document', content: 'The wh', revision: 3, status: 'interrupted', active_call: null, updated_at: '', persisted: true, restorable: true };
   await says(page, { type: 'snapshot', canvases: [row] });
-  await page.getByRole('button', { name: 'Session canvases', exact: true }).click();
+  await togglePanel(page, 'Session canvases');
   const restore = page.getByRole('button', { name: 'Restore the version before the interrupted write' });
   await expect(restore).toBeEnabled();
   // Not while the agent is writing, and not when there is nothing to go back to.
@@ -161,7 +163,8 @@ test('what goes wrong and the delete question are in the theme\'s colour for dan
   await chat(page);
   await page.goto('/tests/voice.html');
   // The extension's stylesheet is in the page once it is loaded.
-  await expect(page.getByRole('button', { name: 'Session canvases', exact: true })).toBeVisible();
+  await openPanels(page);
+  await expect(panelTile(page, 'Session canvases')).toBeVisible();
   const read = await page.evaluate(() => {
     document.body.insertAdjacentHTML('beforeend', '<p class="canvas-error">e</p><p class="canvas-delete-confirm">d</p><i id="danger" style="color: rgb(var(--danger))"></i>');
     const colour = (selector: string) => getComputedStyle(document.querySelector(selector)!).color;

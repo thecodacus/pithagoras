@@ -41,6 +41,43 @@ export const test = base.extend<{ unmocked: string[]; installed: string[] }>({
 });
 export { expect };
 
+/**
+ * Opens every group of the agent's steps in the conversation (core/web/src/components/StepGroup.tsx), for a test of
+ * a call or of reasoning that is not the newest of its run: folded, a group shows only its newest step. It waits
+ * for a group to be drawn, as one is only once a run has a second step.
+ */
+export async function openSteps(page: Page) {
+  const heads = page.locator('.chat-steps-head[aria-expanded="false"]');
+  await page.locator('.chat-steps-head').first().waitFor();
+  while (await heads.count()) await heads.first().click();
+}
+
+/**
+ * The chat's panel drawer (core/web/src/components/PanelDrawer.tsx): one button in the chat's header, where it had a
+ * button for each panel, and under it every panel, each a tile named by its title.
+ */
+export const panelDrawer = (page: Page) => page.getByRole('dialog', { name: 'Panels', exact: true });
+/** The header's button that opens the panel drawer. */
+export const panelsButton = (page: Page) => page.locator('.chat-header').getByRole('button', { name: 'Panels', exact: true });
+/**
+ * A panel's tile among all of them in the drawer, open or not (`openPanels` opens it). Pressed (`aria-pressed`) while
+ * its panel is open; a dot (`.header-live-dot`) while something in it runs.
+ */
+export const panelTile = (page: Page, name: string) =>
+  panelDrawer(page).getByRole('region', { name: 'All panels' }).getByRole('button', { name, exact: true });
+/** A panel's own button in the chat's header, there while it is pinned from the drawer. */
+export const pinnedButton = (page: Page, name: string) => page.locator(`.chat-header [data-pinned][aria-label="${name}"]`);
+/** Opens the panel drawer, if it is not open. */
+export async function openPanels(page: Page) {
+  if (!(await panelDrawer(page).isVisible())) await panelsButton(page).click();
+  await expect(panelDrawer(page)).toBeVisible();
+}
+/** Opens the panel called `name` from the drawer, or closes it if it is open: what its own button in the header did. */
+export async function togglePanel(page: Page, name: string) {
+  await openPanels(page);
+  await panelTile(page, name).click();
+}
+
 /** What `answer` is asked: the request, and the route for a reply that is more than a body. */
 export interface Ask {
   path: string;

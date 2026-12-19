@@ -64,9 +64,11 @@ export default function media(given: Portal) {
   const Page = portal.ui.lazy(() => import("./web/MediaPage"), "MediaPage");
   const Settings = portal.ui.lazy(() => import("./web/MediaPanel"), "MediaPanel");
 
-  for (const tool of ["generate_image", "edit_image"]) portal.slots.register("chat.tool", { id: tool, tool, component: PictureCall, tile: PictureCallTile, describe });
-  portal.slots.register("chat.tool", { id: "generate_video", tool: "generate_video", component: VideoCall, describe });
-  for (const tool of ["show_image", "show_video"]) portal.slots.register("chat.tool", { id: tool, tool, component: PortalCard, describe });
+  // Each call is the picture or the clip shown to the person, not a step of the agent's work: it stands on its own in
+  // the conversation, the one being made from when it is asked for.
+  for (const tool of ["generate_image", "edit_image"]) portal.slots.register("chat.tool", { id: tool, tool, component: PictureCall, tile: PictureCallTile, describe, shows: true });
+  portal.slots.register("chat.tool", { id: "generate_video", tool: "generate_video", component: VideoCall, describe, shows: true });
+  for (const tool of ["show_image", "show_video"]) portal.slots.register("chat.tool", { id: tool, tool, component: PortalCard, describe, shows: true });
 
   portal.slots.register("nav.page", {
     id: "media",
@@ -85,11 +87,12 @@ export default function media(given: Portal) {
     title: msg("Media"),
     icon: LuImages,
     search: [
-      { section: msg("Image model"), title: msg("Image generation"), words: "generate make draw picture image model endpoint address api key size openai add-on media bild bilder erzeugen generieren bildgenerierung" },
-      { section: msg("Image model"), title: msg("Image editing"), words: "edit change picture image mask several pictures endpoint model add-on media bild bilder bearbeiten bildbearbeitung" },
-      { section: msg("Editing endpoint"), title: msg("Editing endpoint"), words: "edit editing endpoint address key model maximum picture size bearbeiten adresse schlüssel" },
-      { section: msg("More options"), title: msg("Several pictures per edit"), words: "several multiple pictures references combine subjects style edit mehrere bilder" },
-      { section: msg("More options"), title: msg("Stable Diffusion extra settings"), words: "stable diffusion stable-diffusion.cpp sdcpp seed steps negative prompt strength extra advanced" },
+      // All of them are under the one heading that is there: the image endpoints are groups of it now, each named by its own endpoint, so there is no other heading a search could go to.
+      { section: msg("Image model"), title: msg("Make pictures"), words: "image generation generate make draw picture image model endpoint address api key size openai add-on media bild bilder erzeugen generieren bildgenerierung" },
+      { section: msg("Image model"), title: msg("Change pictures"), words: "image editing edit change picture image mask several pictures endpoint model add-on media bild bilder bearbeiten bildbearbeitung" },
+      { section: msg("Image model"), title: msg("Editing model"), words: "edit editing endpoint address key model maximum picture size bearbeiten adresse schlüssel modell" },
+      { section: msg("Image model"), title: msg("Several pictures per edit"), words: "several multiple pictures references combine subjects style edit mehrere bilder" },
+      { section: msg("Image model"), title: msg("Stable Diffusion extra settings"), words: "stable diffusion stable-diffusion.cpp sdcpp seed steps negative prompt strength extra advanced" },
       {
         section: msg("Video model"),
         title: msg("Video generation"),

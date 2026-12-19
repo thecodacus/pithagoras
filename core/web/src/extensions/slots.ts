@@ -20,7 +20,7 @@ import { translate } from "./strings";
 export type { Channel, Chat, ChatProps, Entry, MenuModel, PanelHandle, PanelProps, Panels, SlotMap, SlotName, ToolCallView, VoiceWindowOpened } from "@pithagoras/extension-api";
 
 const SLOTS: readonly SlotName[] = [
-  "chat.panel", "chat.header.action", "chat.background", "chat.overlay", "chat.composer.above", "chat.tray", "chat.model.menu", "chat.tool", "chat.tool.action",
+  "chat.panel", "chat.header.action", "chat.background", "chat.overlay", "chat.composer.above", "chat.tray", "chat.model.menu", "chat.effort.menu", "chat.tool", "chat.tool.action",
   "voice.window", "voice.avatar", "nav.page", "settings.page",
 ];
 
@@ -84,11 +84,13 @@ const marked = (extension: string, Part: ComponentType<any>) =>
 /**
  * Put `entry` into `slot` for `extension`. Returns what takes it out again.
  * Throws for a slot there is none of, an entry without an id or a component,
- * and a second entry of the extension's under one id.
+ * a panel without a title, and a second entry of the extension's under one id.
  */
 export function register<S extends SlotName>(extension: string, slot: S, entry: Entry<S>): () => void {
   if (!SLOTS.includes(slot)) throw new Error(`There is no slot called "${slot}". The slots are: ${SLOTS.join(", ")}`);
   if (typeof entry?.id !== "string" || !entry.id || !entry.component) throw new Error(`An entry in ${slot} needs an id and a component`);
+  // Its name in the chat's panel drawer, which is searched by it.
+  if (slot === "chat.panel" && typeof (entry as { title?: unknown }).title !== "string") throw new Error(`An entry in ${slot} needs a title`);
   const tool = (entry as { tool?: unknown }).tool;
   if (slot === "chat.tool.action" && tool !== undefined && typeof tool !== "string" && !(tool instanceof RegExp)) {
     throw new Error(`An entry in ${slot} names its tool by a name or a pattern, or leaves it out for every call`);
@@ -98,13 +100,14 @@ export function register<S extends SlotName>(extension: string, slot: S, entry: 
   if (before.some((e) => e.key === key)) throw new Error(`${extension} already has an entry called "${entry.id}" in ${slot}`);
   // Each of its components is drawn again only when what it is given changes: the chat around it is drawn again
   // with every token of a reply, and an extension's part of it must not be.
-  const parts = entry as { header?: ComponentType<any>; actions?: ComponentType<any>; tile?: ComponentType<any> };
+  const parts = entry as { header?: ComponentType<any>; actions?: ComponentType<any>; tile?: ComponentType<any>; mark?: ComponentType<any> };
   const row = {
     ...entry,
     component: marked(extension, entry.component as ComponentType<any>),
     ...(parts.header ? { header: marked(extension, parts.header) } : {}),
     ...(parts.actions ? { actions: marked(extension, parts.actions) } : {}),
     ...(parts.tile ? { tile: marked(extension, parts.tile) } : {}),
+    ...(parts.mark ? { mark: marked(extension, parts.mark) } : {}),
     extension,
     key,
   } as unknown as Registered<SlotName>;

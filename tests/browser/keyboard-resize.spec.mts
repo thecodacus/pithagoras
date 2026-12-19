@@ -1,5 +1,5 @@
 import { type Page } from '@playwright/test';
-import { test, expect, mockPortal } from './portal-mock';
+import { test, expect, mockPortal, togglePanel } from './portal-mock';
 import { DEFAULT_ORB } from '../../core/server/src/orb-style';
 
 // Two panels beside the conversation: the portal's tests' stand-ins for extensions' panels.
@@ -21,7 +21,7 @@ async function chat(page: Page, stored: Record<string, string> = {}, open: ('Con
   await page.goto('/tests/chat.html?phase=tools');
   await page.evaluate((s) => { for (const [k, v] of Object.entries(s)) localStorage.setItem(k, v); }, stored);
   await page.reload();
-  for (const name of open) await page.getByRole('button', { name, exact: true }).click();
+  for (const name of open) await togglePanel(page, name);
   await expect(panels(page).first()).toBeVisible();
   await settled(page);
 }
@@ -44,8 +44,8 @@ test('the edge between the conversation and the panels is sized with the arrow k
   // The edge is still the one with the focus, so that the next key goes on from here.
   await expect(edge).toBeFocused();
   await page.reload();
-  await page.getByRole('button', { name: 'Console', exact: true }).click();
-  await page.getByRole('button', { name: 'Viewer', exact: true }).click();
+  await togglePanel(page, 'Console');
+  await togglePanel(page, 'Viewer');
   await settled(page);
   expect((await bounds(page)).width).toBeCloseTo(first + 96, 0);
   await page.getByRole('separator', { name: 'Width of the panels on the right' }).focus();

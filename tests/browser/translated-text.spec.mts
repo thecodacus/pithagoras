@@ -1,5 +1,5 @@
 import { type Page } from '@playwright/test';
-import { test, expect, mockPortal } from './portal-mock';
+import { test, expect, mockPortal, openSteps } from './portal-mock';
 import { DEFAULT_ORB } from '../../core/server/src/orb-style';
 
 /**
@@ -45,6 +45,8 @@ const badges = (page: Page) => page.locator('.chat-tool-badge.is-warn');
 
 test('a call a restart cut off says so in English, for a command and for any other tool', async ({ page }) => {
   await page.goto('/tests/chat.html?phase=interrupted');
+  // Both cut off in one run of steps, which shows its newest until it is opened.
+  await openSteps(page);
   await expect(badges(page)).toHaveText(['interrupted', 'interrupted']);
 });
 
@@ -62,6 +64,7 @@ test.describe('in a browser set to German', () => {
 
   test('a call a restart cut off says so, for a command and for any other tool', async ({ page }) => {
     await page.goto('/tests/chat.html?phase=interrupted');
+    await openSteps(page);
     await page.evaluate(() => (window as any).setLang('de'));
     await expect(badges(page)).toHaveText(['unterbrochen', 'unterbrochen']);
   });

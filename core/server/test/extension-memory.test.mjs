@@ -22,7 +22,7 @@ const { memoryHolder } = await import("../dist/memory-holder.js");
 const host = await import("../dist/extension-host.js");
 const { extraContextFiles, memoryRule } = await import("../dist/pi/sdk-client.js");
 const { memoryHeldAt } = await import("../dist/project-agent.js");
-const { agentFileStatus } = await import("../dist/agent-setup.js");
+const { agentFileStatus, isInitialised } = await import("../dist/agent-setup.js");
 const { createAgent } = await import("../dist/agents.js");
 const { setProjectAgent } = await import("../dist/db.js");
 const { featuresRouter } = await import("../dist/api/features.js");
@@ -76,6 +76,18 @@ test("while an extension holds the memory, MEMORY.md is not read and its rule is
 
   globalThis.holding.keeper = false;
   assert.deepEqual(names(nova.home), ["MEMORY.md", "PrimaryUser.md", "SOUL.md"]);
+});
+
+test("an agent whose memory is held counts as set up without MEMORY.md (#384)", () => {
+  const dir = path.join(home, "agent-no-memory-file");
+  mkdirSync(dir, { recursive: true });
+  for (const f of ["SOUL.md", "PrimaryUser.md"]) writeFileSync(path.join(dir, f), `# ${f}\n`);
+  assert.equal(isInitialised(dir), false, "without a holder, MEMORY.md is asked for");
+  globalThis.holding.keeper = true;
+  assert.equal(isInitialised(dir), true, "while the memory is held, MEMORY.md is not read, so it is not asked for");
+  assert.equal(agentFileStatus(dir).initialised, true);
+  globalThis.holding.keeper = false;
+  assert.equal(isInitialised(dir), false, "once nothing holds it, the file is asked for again");
 });
 
 test("a project linked to an agent has the memory unless it does without it; a blank project never has it", async () => {

@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { type Page } from '@playwright/test';
-import { test, expect, mockPortal, reply, DONE } from '../../../../tests/browser/portal-mock';
+import { test, expect, mockPortal, openSteps, reply, DONE, togglePanel, openPanels, panelTile } from '../../../../tests/browser/portal-mock';
 
 /**
  * The Documents extension's page: its own browser half (extensions/docs/web),
@@ -196,6 +196,7 @@ test('a call of one of the agent\'s document tools is drawn as what became of th
   await expect(edited).toContainText('documents/plan.md · Revision 2 to 3 · 2 edits');
 
   await calls('e2', 'doc_edit', { id: PLAN_AT.id }, 'No change', { ...PLAN_AT, action: 'edit', revision: 3, from: 3, edits: 1, changed: false });
+  await openSteps(page);
   await expect(page.locator('.pd-call').nth(1)).toContainText('documents/plan.md · No change · 1 edit');
   await calls('c1', 'doc_create', { title: 'The plan' }, 'Created', { ...PLAN_AT, action: 'create', revision: 1 });
   await expect(page.locator('.pd-call').nth(2)).toContainText('Created a document');
@@ -224,8 +225,9 @@ test('a chat has a Documents panel beside it: its folder\'s documents, opened in
   await page.setViewportSize({ width: 1300, height: 800 });
   const { made } = await portal(page);
   await page.goto('/s/a');
-  // The chat's header has its button (the sidebar has the page's).
-  const toggle = page.locator('.panel-toggle[aria-label="Documents"]');
+  // The chat's panel drawer has it (the sidebar has the page's).
+  const toggle = panelTile(page, 'Documents');
+  await openPanels(page);
   await expect(toggle).toHaveAttribute('title', "The documents of this chat's folder, to read, edit and comment on");
   await toggle.click();
   const panels = page.getByRole('complementary', { name: 'Panels' });
@@ -353,6 +355,7 @@ test('a comment, a reply, a changed or deleted comment, a resolved thread and an
   await calls('k4', 'doc_edit', { id: PLAN_AT.id, thread }, 'Edited', { ...PLAN_AT, action: 'edit', revision: 4, from: 3, edits: 1, changed: true, thread, replied: true });
   await calls('k5', 'doc_edit_comment', { id: PLAN_AT.id, thread, comment_id: 'c1', comment: 'Fixed.' }, 'Changed', { ...PLAN_AT, action: 'edit_comment', revision: 4, thread, comment: 'c1' });
   await calls('k6', 'doc_delete_comment', { id: PLAN_AT.id, thread, comment_id: 'c1' }, 'Deleted', { ...PLAN_AT, action: 'delete_comment', revision: 4, thread, comment: 'c1', removed: 'comment' });
+  await openSteps(page);
   const cards = page.locator('.tool-row .pd-call');
   await expect(cards).toHaveCount(6);
   await expect(cards.nth(0)).toContainText('Commented on a document');
@@ -380,6 +383,7 @@ test('the cards of the agent\'s comments are in German in a German portal', asyn
   await calls('k4', 'doc_edit', { id: PLAN_AT.id }, 'Edited', { ...PLAN_AT, action: 'edit', revision: 4, from: 3, edits: 1, changed: true, thread });
   await calls('k5', 'doc_edit_comment', { id: PLAN_AT.id }, 'Changed', { ...PLAN_AT, action: 'edit_comment', revision: 4, thread, comment: 'c1' });
   await calls('k6', 'doc_delete_comment', { id: PLAN_AT.id }, 'Deleted', { ...PLAN_AT, action: 'delete_comment', revision: 4, thread, comment: 'c1', removed: 'comment' });
+  await openSteps(page);
   const cards = page.locator('.tool-row .pd-call');
   await expect(cards.nth(4)).toContainText('Kommentar geändert');
   await expect(cards.nth(5)).toContainText('Kommentar gelöscht');
@@ -585,7 +589,7 @@ test('the panel beside a chat lists every document of its folder, another chat\'
   ];
   await portal(page, [{ ...FOLDERS[0], documents }, FOLDERS[1]]);
   await page.goto('/s/a');
-  await page.locator('.panel-toggle[aria-label="Documents"]').click();
+  await togglePanel(page, 'Documents');
   const panels = page.getByRole('complementary', { name: 'Panels' });
   await expect(panels.getByRole('listitem')).toHaveCount(3);
   await expect(panels.getByRole('button', { name: /Scratch pad/ })).toContainText('scratch.md · From the chat Second chat · Changed');
@@ -595,7 +599,7 @@ test('Markdown files are uploaded into the chat\'s folder from the panel, with t
   await page.setViewportSize({ width: 1300, height: 800 });
   const { uploaded } = await portal(page);
   await page.goto('/s/a');
-  await page.locator('.panel-toggle[aria-label="Documents"]').click();
+  await togglePanel(page, 'Documents');
   const panels = page.getByRole('complementary', { name: 'Panels' });
   await expect(panels.getByRole('button', { name: 'Upload' })).toBeVisible();
   const picker = panels.locator('input[type="file"]');
@@ -630,7 +634,7 @@ test('a file that is not UTF-8 is not uploaded and the list says so; a UTF-8 fil
   await page.setViewportSize({ width: 1300, height: 800 });
   const { uploaded } = await portal(page);
   await page.goto('/s/a');
-  await page.locator('.panel-toggle[aria-label="Documents"]').click();
+  await togglePanel(page, 'Documents');
   const panels = page.getByRole('complementary', { name: 'Panels' });
   const picker = panels.locator('input[type="file"]');
   await picker.setInputFiles([
@@ -650,7 +654,7 @@ test('a document open in the panel opens on a page of its own, the whole of it, 
   await page.setViewportSize({ width: 1300, height: 800 });
   await portal(page);
   await page.goto('/s/a');
-  await page.locator('.panel-toggle[aria-label="Documents"]').click();
+  await togglePanel(page, 'Documents');
   const panels = page.getByRole('complementary', { name: 'Panels' });
   await panels.getByRole('button', { name: /The plan/ }).click();
   await expect(panels.getByRole('toolbar', { name: 'Formatting' })).toBeVisible();
@@ -665,7 +669,7 @@ test('a document open in the panel is a page that fills it to its bottom, with n
   await page.setViewportSize({ width: 1300, height: 1300 });
   await portal(page);
   await page.goto('/s/a');
-  await page.locator('.panel-toggle[aria-label="Documents"]').click();
+  await togglePanel(page, 'Documents');
   const panels = page.getByRole('complementary', { name: 'Panels' });
   await panels.getByRole('button', { name: /The plan/ }).click();
   await expect(panels.getByRole('heading', { name: 'The plan', level: 1 })).toBeVisible();
