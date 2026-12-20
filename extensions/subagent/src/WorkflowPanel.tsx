@@ -185,12 +185,22 @@ function RunDetails({ chat, run, panel, nav }: { chat: Chat; run: RunView; panel
         </div>
       )}
 
-      {(run.result !== undefined || run.log.length > 0) && (
+      {(run.result !== undefined || run.output !== undefined || run.log.length > 0) && (
         <div key={`end:${run.id}`} className="wf-folds">
           {run.result !== undefined && (
             <Fold title={t("Result")}>
               <div className="wf-result">
                 <portal.ui.Markdown>{returned(run.result)}</portal.ui.Markdown>
+              </div>
+            </Fold>
+          )}
+          {run.output !== undefined && (
+            // What the script printed, which the agent got with its result: the chat no longer shows it.
+            <Fold title={t("Output")} size={tp(run.output.split("\n").length, "{n} line", "{n} lines")}>
+              <div className="wf-log">
+                {run.output.split("\n").map((line, i) => (
+                  <div key={i}>{line}</div>
+                ))}
               </div>
             </Fold>
           )}

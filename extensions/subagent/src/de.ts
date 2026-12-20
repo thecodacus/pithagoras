@@ -95,6 +95,7 @@ export const de: Record<string, string | Plural> = {
   "{at} of {n}": "{at} von {n}",
   "The run after": "Der Lauf danach",
   "Result": "Ergebnis",
+  "Output": "Ausgabe",
   "Agents": "Agenten",
   "not started": "nicht begonnen",
   "Log": "Protokoll",
@@ -109,6 +110,6 @@ export const de: Record<string, string | Plural> = {
   "With Swarm on in a chat (its effort menu), the agent can run a {tool}: a short script that hands parts of a task to many agents and brings their results back as one. A run starts at most this many; how many work at once is Subagents at once.":
     "Mit Schwarm an in einem Chat (in seinem Aufwand-Menü) kann der Agent einen {tool} ausführen: ein kurzes Skript, das Teile einer Aufgabe an viele Agenten gibt und ihre Ergebnisse als eine zurückbringt. Ein Lauf startet höchstens so viele; wie viele gleichzeitig arbeiten, sagt Subagents gleichzeitig.",
   "Workflows in the background": "Workflows im Hintergrund",
-  "A workflow's call returns at once, whatever the mode above: the chat stays free while its agents work, you can go on talking to the agent, and the result arrives as a message. Stop it from its card or the Swarm panel. Off, the agent waits for the workflow's result, and the chat's Stop stops it. In the background the agent and the workflow's agents can run at once: on local hosting that is several model calls at the same time.":
-    "Der Aufruf eines Workflows kehrt sofort zurück, gleich welcher Modus oben gilt: Der Chat bleibt frei, während seine Agenten arbeiten, du kannst weiter mit dem Agenten sprechen, und das Ergebnis kommt als Nachricht. Gestoppt wird er auf seiner Karte oder im Schwarm-Panel. Aus wartet der Agent auf das Ergebnis des Workflows, und Stoppen im Chat stoppt ihn. Im Hintergrund können der Agent und die Agenten des Workflows gleichzeitig laufen: Bei lokalem Hosting sind das mehrere Modellaufrufe zur selben Zeit.",
+  "A workflow's call returns at once, whatever the mode above: the chat stays free while its agents work, you can go on talking to the agent, and the result goes to the agent as a message; you see it in the Swarm panel, which the run's card opens. Stop it from either. Off, the agent waits for the workflow's result, and the chat's Stop stops it. In the background the agent and the workflow's agents can run at once: on local hosting that is several model calls at the same time.":
+    "Der Aufruf eines Workflows kehrt sofort zurück, gleich welcher Modus oben gilt: Der Chat bleibt frei, während seine Agenten arbeiten, du kannst weiter mit dem Agenten sprechen, und das Ergebnis geht als Nachricht an den Agenten; du siehst es im Schwarm-Panel, das die Karte des Laufs öffnet. Gestoppt wird er an beiden Stellen. Aus wartet der Agent auf das Ergebnis des Workflows, und Stoppen im Chat stoppt ihn. Im Hintergrund können der Agent und die Agenten des Workflows gleichzeitig laufen: Bei lokalem Hosting sind das mehrere Modellaufrufe zur selben Zeit.",
 };

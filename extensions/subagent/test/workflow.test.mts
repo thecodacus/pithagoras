@@ -445,6 +445,18 @@ test('a run of a deleted chat that settles after it is gone writes nothing; runs
   assert.equal(readAll('kept-chat').length, 1);
 });
 
+test("what a script prints is kept on its run for the Swarm panel, as well as handed to the agent with what it returned", async () => {
+  const { run } = start(`text("Checked login"); console.log("Checked", 2, "files"); return "No bugs";`);
+  const outcome = await run.finished;
+  assert.equal(run.view.result, 'No bugs');
+  assert.equal(run.view.output, 'Checked login\nChecked 2 files');
+  assert.match(resultText(run.view, outcome, 0), /Output:\nChecked login\nChecked 2 files\n\nResult:\nNo bugs$/);
+  // Nothing printed, nothing kept.
+  const quiet = start(`return 1;`);
+  await quiet.run.finished;
+  assert.equal(quiet.run.view.output, undefined);
+});
+
 test('the key an answer is kept by is its prompt, schema and model, not its label or phase', () => {
   const k = (raw: any) => keyOf(checkRequest(raw));
   assert.equal(k({ prompt: 'p', opts: { label: 'A', phase: 'x' } }), k({ prompt: 'p' }));
@@ -621,7 +633,7 @@ test("with workflows not in the background the parent's stop stops the run, whic
   current = settingsOf({});
 });
 
-test("by default, whatever a subagent's mode, the call returns at once, the chat's stop leaves the run going, and the result arrives as a message that starts a turn", async () => {
+test("by default, whatever a subagent's mode, the call returns at once, the chat's stop leaves the run going, and the result arrives as a message for the agent that starts a turn", async () => {
   current = settingsOf({ mode: 'interrupt' });
   const { tool, sent } = loadTool();
   const stop = new AbortController();
@@ -631,6 +643,8 @@ test("by default, whatever a subagent's mode, the call returns at once, the chat
   assert.match(result.content[0].text, /^Started workflow "Sweep" in the background \(run wf-/);
   await until(() => sent.length === 1);
   assert.equal(sent[0].message.customType, 'workflow');
+  // Not drawn in the chat: the run's card and the Swarm panel show its result.
+  assert.equal(sent[0].message.display, false);
   assert.match(sent[0].message.content, /^Workflow "Sweep" finished/);
   assert.deepEqual(sent[0].options, { deliverAs: 'followUp', triggerTurn: true });
   assert.equal(readJournal('parent', result.details.run)!.view.result, 'done: go');
@@ -653,7 +667,9 @@ test('when its session ends, a run of its in the background is stopped', async (
   await until(() => [...liveRuns.values()].some((r) => r.view.agents[0]?.status === 'running'));
   hooks.get('session_shutdown')!();
   await until(() => sent.length === 1);
+  // Waits for the person's next message, and is not drawn in the chat either.
   assert.deepEqual(sent[0].options, { deliverAs: 'nextTurn' });
+  assert.equal(sent[0].message.display, false);
   current = settingsOf({});
 });
 
