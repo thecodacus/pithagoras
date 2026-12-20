@@ -122,20 +122,22 @@ export function linked(pictures: ViewerPicture[], current: ViewerPicture): { ori
 export const DRAWN_ONLY = /^image\/(png|jpeg|gif|webp|avif|bmp)$/;
 
 /**
- * The kind of the bytes of a `data:` address, as it says it, read as a browser reads one (in any case, with spaces
- * round it). Nothing for any other address.
+ * The kind of the bytes of a `data:` address, as a browser reads it: in any case, with spaces round it, and with
+ * whatever is before the first `;` or `,`, a `?` too (which makes it no kind a browser draws). Empty for one with no
+ * comma, which has no bytes. Nothing for any other address.
  */
 export function dataType(src: string): string | undefined {
-  const comma = src.indexOf(",");
-  if (comma < 0) return undefined;
   let url: URL;
   try {
-    url = new URL(src.slice(0, comma + 1));
+    url = new URL(src.slice(0, src.indexOf(",") + 1) || src);
   } catch {
     return undefined;
   }
   if (url.protocol !== "data:") return undefined;
-  return url.pathname.split(/[;,]/)[0].trim().toLowerCase();
+  url.hash = "";
+  const head = url.href.slice("data:".length);
+  const comma = head.indexOf(",");
+  return comma < 0 ? "" : head.slice(0, comma).split(";")[0].trim().toLowerCase();
 }
 
 /**

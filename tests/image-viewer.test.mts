@@ -90,8 +90,12 @@ test("a data: address is read as a browser reads one: the kind of its bytes, in 
   assert.equal(dataType("data:text/html,<script>x</script>"), "text/html");
   assert.equal(dataType("Data:image/svg+xml;charset=utf-8,<svg/>"), "image/svg+xml");
   assert.equal(dataType("data:,plain"), "");
+  // As a browser reads it: a query is part of the kind, which is then none it draws, and with no comma there is none.
+  assert.equal(dataType("data:image/png?;base64,iVBORw0K"), "image/png?");
+  assert.equal(dataType("data:image/png"), "");
+  assert.equal(dataType("data:image/png#a,b"), "");
   // Any other address, or none: nothing.
-  for (const src of ["/api/sessions/a/picture?path=x.png", "https://example.com/a,b.png", "blob:https://example.com/1", "data:image/png"]) assert.equal(dataType(src), undefined, src);
+  for (const src of ["/api/sessions/a/picture?path=x.png", "https://example.com/a,b.png", "blob:https://example.com/1"]) assert.equal(dataType(src), undefined, src);
 });
 
 test("only a kind of picture a browser only draws is opened at an address of its own", () => {
