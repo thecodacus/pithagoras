@@ -445,6 +445,18 @@ test('a run of a deleted chat that settles after it is gone writes nothing; runs
   assert.equal(readAll('kept-chat').length, 1);
 });
 
+test("what a script prints is kept on its run for the Swarm panel, as well as handed to the agent with what it returned", async () => {
+  const { run } = start(`text("Checked login"); console.log("Checked", 2, "files"); return "No bugs";`);
+  const outcome = await run.finished;
+  assert.equal(run.view.result, 'No bugs');
+  assert.equal(run.view.output, 'Checked login\nChecked 2 files');
+  assert.match(resultText(run.view, outcome, 0), /Output:\nChecked login\nChecked 2 files\n\nResult:\nNo bugs$/);
+  // Nothing printed, nothing kept.
+  const quiet = start(`return 1;`);
+  await quiet.run.finished;
+  assert.equal(quiet.run.view.output, undefined);
+});
+
 test('the key an answer is kept by is its prompt, schema and model, not its label or phase', () => {
   const k = (raw: any) => keyOf(checkRequest(raw));
   assert.equal(k({ prompt: 'p', opts: { label: 'A', phase: 'x' } }), k({ prompt: 'p' }));

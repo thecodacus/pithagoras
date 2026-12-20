@@ -147,8 +147,8 @@ export default function workflowTool(pi: any, given: WorkflowGiven) {
         void said().then(({ outcome, text }) => {
           try {
             pi.sendMessage(
-              // For the agent only: the person sees how the run ended, and what it returned, on its card and in the
-              // Swarm panel, so the chat does not say it again.
+              // For the agent only: the person sees how the run ended on its card, and what it returned and printed in
+              // the Swarm panel, so the chat does not say it again.
               { customType: "workflow", content: text, display: false, details: { run: run.view.id, status: outcome.status } },
               // A stop is the person's: it waits for them rather than starting a turn.
               outcome.status === "stopped" ? { deliverAs: "nextTurn" } : { deliverAs: "followUp", triggerTurn: true },

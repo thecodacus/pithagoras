@@ -222,7 +222,7 @@ export function SubagentSettings() {
         <div data-setting={t("Workflows in the background")}>
           <ui.SwitchRow
             title={t("Workflows in the background")}
-            detail={t("A workflow's call returns at once, whatever the mode above: the chat stays free while its agents work, you can go on talking to the agent, and the result goes to the agent as a message; you see it on the run's card and in the Swarm panel. Stop it from either. Off, the agent waits for the workflow's result, and the chat's Stop stops it. In the background the agent and the workflow's agents can run at once: on local hosting that is several model calls at the same time.")}
+            detail={t("A workflow's call returns at once, whatever the mode above: the chat stays free while its agents work, you can go on talking to the agent, and the result goes to the agent as a message; you see it in the Swarm panel, which the run's card opens. Stop it from either. Off, the agent waits for the workflow's result, and the chat's Stop stops it. In the background the agent and the workflow's agents can run at once: on local hosting that is several model calls at the same time.")}
             on={s.workflowBackground}
             disabled={busy}
             onChange={(workflowBackground) => void change({ workflowBackground })}
