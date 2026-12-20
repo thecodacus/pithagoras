@@ -201,6 +201,15 @@ the portal's own extensions, so a package that registers one of these names
 would have its own run in the chat as the portal. That tool is off in every
 chat instead, and the chat says which package took the name.
 
+The `bash` the agent calls stops a command run without a timeout once it has
+printed nothing for 15 minutes, and says so in the result: a server started in
+the foreground or a prompt waiting for an answer does not hold the chat for
+hours. Anything it prints, on stdout or stderr, starts the 15 minutes again,
+and a command given a timeout is held to that alone. With the sandbox off, this
+`bash` comes from the portal's own `shell` extension, which is how the tools
+list files it. A package that registers `bash` has its own in its place, as it
+would replace pi's.
+
 ## Configuring
 
 An extension that reads settings gets its own page in the settings navigation,
