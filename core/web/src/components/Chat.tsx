@@ -1321,7 +1321,12 @@ export function Chat({
       anchorFor.current = null;
       return;
     }
-    scroller.anchorTo(box, el.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop);
+    // Measured again when the chat changes size, from the row as it is then.
+    const at = () => {
+      const row = keyed(key);
+      return row && box.isConnected ? row.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop : null;
+    };
+    scroller.anchorTo(box, at()!, at);
   }, [items, answerIds, voiceMode]);
 
   useEffect(() => () => resizeCleanupRef.current?.(), []);

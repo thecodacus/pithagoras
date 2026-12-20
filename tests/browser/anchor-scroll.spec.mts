@@ -166,3 +166,29 @@ test("a message sent again while its picture is fetched, with another said meanw
   await expect.poll(startFromTop).toBeLessThanOrEqual(2);
   expect(await left(page)).toBeGreaterThan(100);
 });
+
+test("a short answer held at its start stays there when the chat is made smaller", async ({ page }) => {
+  // Tall at first: the answer fits, so it is held at the end, which can be scrolled no further.
+  await page.setViewportSize({ width: 900, height: 1000 });
+  await page.addInitScript(() => {
+    localStorage.setItem("pithagoras.anchorFollow", "1");
+    (window as any).answerLines = 6;
+  });
+  await page.goto("/tests/chat.html?phase=model&answers");
+  const box = page.getByRole("textbox").last();
+  await box.click();
+  await box.fill("Eine Frage");
+  await box.press("Enter");
+  await expect(page.getByText("Line 6 of the new answer")).toBeVisible();
+  await page.waitForTimeout(500);
+  const startFromTop = () => scroller(page).evaluate((el) => {
+    const row = [...el.querySelectorAll<HTMLElement>("[data-key]")].find((r) => r.textContent?.includes("Line 1 of the new answer"));
+    return row ? row.getBoundingClientRect().top - el.getBoundingClientRect().top : -Infinity;
+  });
+  expect(await startFromTop()).toBeGreaterThanOrEqual(0);
+  // Smaller, as when the keyboard comes up: the answer is now taller than the chat, and its start is still at the top.
+  await page.setViewportSize({ width: 900, height: 480 });
+  await page.waitForTimeout(500);
+  expect(Math.abs(await startFromTop())).toBeLessThanOrEqual(2);
+  expect(await left(page)).toBeGreaterThan(50);
+});

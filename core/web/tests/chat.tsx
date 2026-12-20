@@ -5,7 +5,7 @@
 // &answers=tools for one whose first message only calls a tool, &answers=both for one whose reasoning and first words
 // arrive together, &answers=notice for one after a notice of the portal's, &answers=queued for a message
 // sent mid-run, held back as queued until the run takes it in. Each send is answered on its own stream, the first as
-// "the new answer" and those after it as "answer 2", "answer 3"…; `window.echoDelay` (ms) holds a sent message back
+// "the new answer" and those after it as "answer 2", "answer 3"…; `window.answerLines` makes the answers that long (30 lines unless set); `window.echoDelay` (ms) holds a sent message back
 // before it joins the transcript, as a slow network would.
 import React from 'react';
 import { createRoot } from 'react-dom/client';
@@ -398,7 +398,7 @@ function Fixture() {
         { seq: ++seq, type: 'message_end', at: Date.now(), payload: { message: { role: 'assistant', content: [kind === 'thinks' ? { type: 'thinking', thinking: 'The answer needs the notes first.' } : { type: 'toolCall', id: 'a1', name: 'read', arguments: { path: 'notes.md' } }] } } },
         { seq: ++seq, type: 'tool_execution_start', at: Date.now(), payload: { toolCallId: 'a1', toolName: 'read', args: { path: 'notes.md' } } },
         { seq: ++seq, type: 'tool_execution_end', at: Date.now(), payload: { toolCallId: 'a1', toolName: 'read', result: { content: [{ type: 'text', text: 'notes' }] } } }]);
-      for (let i = 1; i <= 30; i++) {
+      for (let i = 1; i <= ((window as any).answerLines ?? 30); i++) {
         setTimeout(() => setShownEvents((list) => [...list, { seq: ++seq, type: 'message_update', at: Date.now(), payload: { streamId: `new-${n}`, assistantMessageEvent: { type: 'text_delta', delta: `\n\nLine ${i} of ${n === 1 ? 'the new answer' : `answer ${n}`}: it reads the files, checks them and writes what it found. Then it writes that down again, so the answer grows long enough to scroll.` } } }]), (kind === 'queued' ? 900 : 0) + i * 120);
       }
     }} onEditMessage={noop} onDeleteMessage={async (seq: number) => { (window as any).deleted = [...((window as any).deleted ?? []), seq]; }} onTakeBackQueued={noop} onSendQueuedNow={noop} onAbort={noop} onClientCommand={noop} onRename={noop} onSetMode={noop} loading={new URLSearchParams(location.search).has('loading')} /></div>

@@ -110,6 +110,8 @@ export function useFollowBottom<T extends HTMLElement>({ paused, nested = false 
   // Held at an anchor (see anchorTo): growth keeps calling anchorTo, and only
   // the person's own scrolling releases it.
   const anchored = useRef(false);
+  // Where that anchor is, measured again whenever the box changes size (see anchorTo).
+  const anchorAt = useRef<() => number | null>(() => null);
   // A button pressed in the box, for a moment: what it opens does not move it.
   const held = useRef<{ el: Element; item: Element; expanded: string | null; top: number; height: number; until: number } | null>(null);
   const isPaused = useRef(paused);
@@ -124,10 +126,13 @@ export function useFollowBottom<T extends HTMLElement>({ paused, nested = false 
    * Put a given content offset at the top edge once, and stop following: the
    * content then grows under the reader — the start of a new answer read from
    * the top — and what the person does next, scrolling up or back down to the
-   * end, behaves as in reading mode.
+   * end, behaves as in reading mode. `at` measures it again: a box made
+   * smaller (the keyboard, the composer, the window) puts it back there,
+   * for as long as it is held, rather than following the end.
    */
-  const anchorTo = useCallback((el: HTMLElement, contentTop: number) => {
+  const anchorTo = useCallback((el: HTMLElement, contentTop: number, at?: () => number | null) => {
     anchored.current = true;
+    anchorAt.current = at ?? (() => contentTop);
     el.scrollTop = anchorTop(contentTop, el.scrollHeight, el.clientHeight);
     top.current = el.scrollTop;
     follows(false);
@@ -271,7 +276,19 @@ export function useFollowBottom<T extends HTMLElement>({ paused, nested = false 
     const observer = new ResizeObserver(() => {
       if (isPaused.current?.() || keepHeld(el)) return;
       heard(el);
-      if (following.current) toEnd(el);
+      // Still held: at its start again, not at the end. A short answer is held
+      // at the end, which reads as following; only the person lets it go.
+      // Its row not drawn just now (being redrawn): left where it is. Only
+      // the box is moved: whether it follows stays as heard, which keeps the
+      // browser's own anchoring off at the end (see anchor), as before.
+      if (anchored.current) {
+        const at = anchorAt.current();
+        if (at !== null) {
+          el.scrollTop = anchorTop(at, el.scrollHeight, el.clientHeight);
+          top.current = el.scrollTop;
+        }
+        setAway(!following.current && !atEnd(el));
+      } else if (following.current) toEnd(el);
       else setAway(!atEnd(el));
     });
     observer.observe(el);
