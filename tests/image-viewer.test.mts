@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { MAX_ZOOM, clampView, fitScale, fitted, isFitted, linked, stepped, toggled, zoomAt, type ViewerPicture } from "../core/web/src/image-viewer.ts";
+import { DRAWN_ONLY, MAX_ZOOM, clampView, dataBytes, dataType, fitScale, fitted, isFitted, linked, stepped, toggled, zoomAt, type ViewerPicture } from "../core/web/src/image-viewer.ts";
 
 const stage = { w: 1000, h: 600 };
 const big = { w: 2000, h: 1200 };
@@ -82,4 +82,41 @@ test("the viewer's own motion steps aside for reduced motion, and the flourish w
   // Every rule that starts an `fx-` animation is under the page's own say-so.
   const loose = [...css.matchAll(/([^{}]+)\{[^{}]*animation:[^;}]*\bfx-[\w-]+/g)].map((m) => m[1].trim()).filter((s) => !s.startsWith('[data-motion="fancy"]'));
   assert.deepEqual(loose, []);
+});
+
+test("a data: address is read as a browser reads one: the kind of its bytes, in any case, with spaces round it", () => {
+  assert.equal(dataType("data:image/png;base64,iVBORw0KGgo="), "image/png");
+  assert.equal(dataType("  DATA:IMAGE/PNG ;BASE64,iVBORw0KGgo="), "image/png");
+  assert.equal(dataType("data:text/html,<script>x</script>"), "text/html");
+  assert.equal(dataType("Data:image/svg+xml;charset=utf-8,<svg/>"), "image/svg+xml");
+  assert.equal(dataType("data:,plain"), "");
+  // As a browser reads it: a query is part of the kind, which is then none it draws, and with no comma there is none.
+  assert.equal(dataType("data:image/png?;base64,iVBORw0K"), "image/png?");
+  assert.equal(dataType("data:image/png"), "");
+  assert.equal(dataType("data:image/png#a,b"), "");
+  // Any other address, or none: nothing.
+  for (const src of ["/api/sessions/a/picture?path=x.png", "https://example.com/a,b.png", "blob:https://example.com/1"]) assert.equal(dataType(src), undefined, src);
+});
+
+test("only a kind of picture a browser only draws is opened at an address of its own", () => {
+  for (const type of ["image/png", "image/jpeg", "image/gif", "image/webp", "image/avif", "image/bmp"]) assert.ok(DRAWN_ONLY.test(type), type);
+  for (const type of ["image/svg+xml", "text/html", "application/xhtml+xml", "", "image/png2"]) assert.ok(!DRAWN_ONLY.test(type), type);
+});
+
+test("the bytes of a data: address are read as a browser reads them", () => {
+  const png = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a];
+  const bytes = (src: string) => [...(dataBytes(src) ?? [])];
+  assert.deepEqual(bytes("data:image/png;base64,iVBORw0K"), png);
+  // Percent escapes are bytes, not UTF-8 text, and one in base64 is read before the base64 is.
+  assert.deepEqual(bytes("data:image/png,%89PNG%0D%0a"), png);
+  assert.deepEqual(bytes("data:image/png;base64,iVBORw0KGgo%3D"), [...png, 0x1a, 0x0a]);
+  // A fragment is not part of it; an escaped # is.
+  assert.deepEqual(bytes("data:image/png;base64,iVBORw0K#preview"), png);
+  assert.deepEqual(bytes("data:image/png,a%23b#c"), [0x61, 0x23, 0x62]);
+  // A character that is not ASCII is its UTF-8; the scheme and base64 in any case, with spaces round them.
+  assert.deepEqual(bytes("data:image/png,\u00e9"), [0xc3, 0xa9]);
+  assert.deepEqual(bytes(" DATA:image/png; BASE64,iVBORw0K "), png);
+  // Base64 that is not: nothing.
+  assert.equal(dataBytes("data:image/png;base64,***"), undefined);
+  assert.equal(dataBytes("data:image/png#a,b"), undefined, "its only comma is in the fragment");
 });

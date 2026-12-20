@@ -6,7 +6,7 @@ import { useLeaveRef } from "../motion";
 import { usePanZoom } from "../use-pan-zoom";
 import { useBackToClose } from "../use-back-to-close";
 import { useScrollLock } from "../use-scroll-lock";
-import { linked, stepped, type Size, type ViewerPicture } from "../image-viewer";
+import { dataBytes, dataType, DRAWN_ONLY, linked, stepped, type Size, type ViewerPicture } from "../image-viewer";
 import { t } from "../i18n";
 
 /** Wide enough for a finger on a phone, and for the pointer beside it. */
@@ -14,6 +14,29 @@ export const iconButton = "grid h-10 w-10 shrink-0 place-items-center rounded-lg
 /** The viewer's own buttons, with a look for the ones that are on: the ones a page adds in `actions` match them. */
 export const viewerButton = `${iconButton} aria-pressed:bg-accent/15 aria-pressed:text-accent`;
 const textButton = "inline-flex h-10 min-w-10 shrink-0 items-center justify-center gap-1.5 rounded-lg px-2.5 text-xs text-fg-muted transition hover:bg-fg/10 hover:text-fg sm:h-9";
+
+/** The `blob:` address each picture given by its bytes was opened at, by its `data:` address: see openInTab. */
+const opened = new Map<string, string>();
+
+/**
+ * Open in a new tab, for a picture given by its bytes (a `data:` address: what a call's answer held). A browser does
+ * not open a `data:` address in a tab of its own, and opens the same bytes at a `blob:` one. That address is kept for
+ * as long as the page is open, as the tab may still be reading it, and the same picture opened again opens it again.
+ * Any other address the link opens as it is. Only a picture of a kind in DRAWN_ONLY is offered it.
+ */
+function openInTab(e: ReactMouseEvent, src: string) {
+  const type = dataType(src);
+  if (type === undefined) return;
+  e.preventDefault();
+  let url = opened.get(src);
+  if (!url) {
+    const bytes = dataBytes(src);
+    if (!bytes) return;
+    // Of the kind it says, which is one in DRAWN_ONLY: the link is offered for no other.
+    opened.set(src, (url = URL.createObjectURL(new Blob([bytes], { type }))));
+  }
+  window.open(url, "_blank", "noreferrer");
+}
 
 /** What can take the keyboard: the viewer's own buttons, and what a page puts in `actions`. */
 const FOCUSABLE = 'a[href], button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])';
@@ -178,6 +201,7 @@ export function ImageViewer({
   const many = pictures.length > 1;
   const closeOnBlank = (e: ReactMouseEvent) => e.target === e.currentTarget && onClose();
   const broken = failed === id;
+  const type = dataType(picture.src);
 
   return createPortal(
     <div ref={leaving} className="ui-backdrop image-viewer fixed inset-0 z-[55] bg-canvas/95 backdrop-blur-md">
@@ -198,9 +222,11 @@ export function ImageViewer({
           )}
           <div className="flex-1" onClick={closeOnBlank} />
           {actions?.(picture)}
-          <a href={picture.src} target="_blank" rel="noreferrer" className={iconButton} aria-label={t("Open in a new tab")} title={t("Open in a new tab")}>
-            <LuExternalLink aria-hidden className="h-[18px] w-[18px]" />
-          </a>
+          {(type === undefined || DRAWN_ONLY.test(type)) && (
+            <a href={picture.src} target="_blank" rel="noreferrer" onClick={(e) => openInTab(e, picture.src)} className={iconButton} aria-label={t("Open in a new tab")} title={t("Open in a new tab")}>
+              <LuExternalLink aria-hidden className="h-[18px] w-[18px]" />
+            </a>
+          )}
           <a href={picture.src} download={picture.fileName ?? ""} className={iconButton} aria-label={t("Download the picture")} title={t("Download the picture")}>
             <LuDownload aria-hidden className="h-[18px] w-[18px]" />
           </a>

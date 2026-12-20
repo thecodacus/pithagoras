@@ -511,6 +511,8 @@ const de: Locale = {
     "Show every step": "Alle Schritte zeigen",
     "{n} steps": { one: "{n} Schritt", other: "{n} Schritte" },
     "{n} failed": { one: "{n} fehlgeschlagen", other: "{n} fehlgeschlagen" },
+    // components/StepPictures.tsx
+    "{n} more pictures": { one: "{n} weiteres Bild", other: "{n} weitere Bilder" },
     // components/ChatActivity.tsx
     "Thinking": "Denkt nach",
     "Thought for {time}": "Hat {time} nachgedacht",

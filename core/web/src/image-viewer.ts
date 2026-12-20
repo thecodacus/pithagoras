@@ -114,3 +114,47 @@ export function linked(pictures: ViewerPicture[], current: ViewerPicture): { ori
     edits: pictures.filter((p) => p.from === current.id && p.id !== current.id),
   };
 }
+
+/**
+ * The kinds of picture a browser only ever draws. Bytes of any other kind (a page, an SVG with a script in it), opened
+ * at an address of the portal's own, would run as the portal, where in the viewer an <img> only draws them.
+ */
+export const DRAWN_ONLY = /^image\/(png|jpeg|gif|webp|avif|bmp)$/;
+
+/**
+ * The kind of the bytes of a `data:` address, as a browser reads it: in any case, with spaces round it, and with
+ * whatever is before the first `;` or `,`, a `?` too (which makes it no kind a browser draws). Empty for one with no
+ * comma, which has no bytes. Nothing for any other address.
+ */
+export function dataType(src: string): string | undefined {
+  let url: URL;
+  try {
+    url = new URL(src.slice(0, src.indexOf(",") + 1) || src);
+  } catch {
+    return undefined;
+  }
+  if (url.protocol !== "data:") return undefined;
+  url.hash = "";
+  const head = url.href.slice("data:".length);
+  const comma = head.indexOf(",");
+  return comma < 0 ? "" : head.slice(0, comma).split(";")[0].trim().toLowerCase();
+}
+
+/**
+ * The bytes of a `data:` address, as a browser reads them: without its fragment, its percent escapes as bytes (a
+ * character that is not ASCII as its UTF-8, as the address's own parsing writes it), then from base64 where it says so.
+ * Nothing for bytes that are not there to read, such as base64 that is not.
+ */
+export function dataBytes(src: string): Uint8Array<ArrayBuffer> | undefined {
+  try {
+    const url = new URL(src);
+    url.hash = "";
+    const href = url.href;
+    const comma = href.indexOf(",");
+    if (comma < 0) return undefined;
+    const binary = href.slice(comma + 1).replace(/%([0-9a-f]{2})/gi, (_, hex: string) => String.fromCharCode(parseInt(hex, 16)));
+    return Uint8Array.from(/;\s*base64$/i.test(href.slice(5, comma).trimEnd()) ? atob(binary) : binary, (c) => c.charCodeAt(0));
+  } catch {
+    return undefined;
+  }
+}
