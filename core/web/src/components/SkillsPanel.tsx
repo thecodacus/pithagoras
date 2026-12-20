@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import {
+  LuBlocks,
   LuCheck,
   LuChevronLeft,
   LuChevronRight,
@@ -185,7 +186,7 @@ export function SkillsPanel({ onError }: { onError: (e: string) => void }) {
       {theirs.length > 0 && (
         <section className="mb-6">
           <h3 className="text-xs font-semibold uppercase tracking-wider text-fg-subtle">
-            {t("Built in and from packages ({n})", { n: theirs.length })}
+            {t("Built in, from packages and extensions ({n})", { n: theirs.length })}
           </h3>
           <ul className={`mt-2 ${gridCls}`}>
             {theirs.map((s) => (
@@ -246,6 +247,12 @@ function SkillRow({
             <p className="mt-0.5 flex items-center gap-1 truncate text-[10px] text-fg-faint">
               <LuGithub className="h-2.5 w-2.5 shrink-0" />
               {s.source.spec}
+            </p>
+          )}
+          {s.extension && (
+            <p className="mt-0.5 flex items-center gap-1 truncate text-[10px] text-fg-faint">
+              <LuBlocks className="h-2.5 w-2.5 shrink-0" />
+              {s.extension}
             </p>
           )}
         </div>
@@ -478,7 +485,9 @@ function SkillDetail({
         <div className="flex items-start gap-2 rounded-xl border border-line bg-raised/40 px-3 py-2 text-xs text-fg-subtle">
           <LuLock className="mt-0.5 h-3.5 w-3.5 shrink-0 text-fg-faint" />
           <p>
-            {t("This skill came with a package. Editing it here would be undone by the next update, so it is read-only — change it by removing or replacing the package in Extensions.")}
+            {s.extension
+              ? tx("The extension {extension} gives chats this skill, and it is listed here only while it does. It is read-only: it changes with the extension, in Extensions.", { extension: <span className="font-mono">{s.extension}</span> })
+              : t("This skill came with a package. Editing it here would be undone by the next update, so it is read-only — change it by removing or replacing the package in Extensions.")}
           </p>
         </div>
       )}
