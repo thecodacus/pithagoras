@@ -621,7 +621,7 @@ test("with workflows not in the background the parent's stop stops the run, whic
   current = settingsOf({});
 });
 
-test("by default, whatever a subagent's mode, the call returns at once, the chat's stop leaves the run going, and the result arrives as a message that starts a turn", async () => {
+test("by default, whatever a subagent's mode, the call returns at once, the chat's stop leaves the run going, and the result arrives as a message for the agent that starts a turn", async () => {
   current = settingsOf({ mode: 'interrupt' });
   const { tool, sent } = loadTool();
   const stop = new AbortController();
@@ -631,6 +631,8 @@ test("by default, whatever a subagent's mode, the call returns at once, the chat
   assert.match(result.content[0].text, /^Started workflow "Sweep" in the background \(run wf-/);
   await until(() => sent.length === 1);
   assert.equal(sent[0].message.customType, 'workflow');
+  // Not drawn in the chat: the run's card and the Swarm panel show its result.
+  assert.equal(sent[0].message.display, false);
   assert.match(sent[0].message.content, /^Workflow "Sweep" finished/);
   assert.deepEqual(sent[0].options, { deliverAs: 'followUp', triggerTurn: true });
   assert.equal(readJournal('parent', result.details.run)!.view.result, 'done: go');
@@ -653,7 +655,9 @@ test('when its session ends, a run of its in the background is stopped', async (
   await until(() => [...liveRuns.values()].some((r) => r.view.agents[0]?.status === 'running'));
   hooks.get('session_shutdown')!();
   await until(() => sent.length === 1);
+  // Waits for the person's next message, and is not drawn in the chat either.
   assert.deepEqual(sent[0].options, { deliverAs: 'nextTurn' });
+  assert.equal(sent[0].message.display, false);
   current = settingsOf({});
 });
 

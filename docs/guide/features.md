@@ -270,8 +270,9 @@ run may start. How many work at once is **Subagents at once**, shared with the
 
 A workflow runs in the background, whatever **Mode** says of a subagent: the
 call returns at once, so the chat stays free while the agents work and you can
-go on talking to the agent. The result arrives as a message, which starts a
-turn, or waits for the one going on. The chat's Stop leaves a workflow in the
+go on talking to the agent. The result goes to the agent as a message, which
+starts a turn, or waits for the one going on; you see it on the run's card and
+in the Swarm panel, not again in the chat. The chat's Stop leaves a workflow in the
 background running: stop it from its card or the Swarm panel. With **Workflows
 in the background** off, the call waits for the result instead, and the chat's
 Stop stops it. A message you send meanwhile then waits for the whole workflow,
