@@ -14,6 +14,11 @@ function atEnd(el: { scrollHeight: number; scrollTop: number; clientHeight: numb
   return distance(el) <= NEAR_END;
 }
 
+/** The scroll offset that puts a given content offset at the top edge of a box, clamped to what the box can show. */
+export function anchorTop(contentTop: number, scrollHeight: number, clientHeight: number): number {
+  return Math.max(0, Math.min(contentTop, scrollHeight - clientHeight));
+}
+
 /**
  * Keep a growing box scrolled to its end — until the person scrolls away.
  *
@@ -102,6 +107,11 @@ export function useFollowBottom<T extends HTMLElement>({ paused, nested = false 
   );
   // Not drawn at all — the chat, while voice mode shows instead.
   const hidden = useRef(false);
+  // Held at an anchor (see anchorTo): growth keeps calling anchorTo, and only
+  // the person's own scrolling releases it.
+  const anchored = useRef(false);
+  // Where that anchor is, measured again whenever the box changes size (see anchorTo).
+  const anchorAt = useRef<() => number | null>(() => null);
   // A button pressed in the box, for a moment: what it opens does not move it.
   const held = useRef<{ el: Element; item: Element; expanded: string | null; top: number; height: number; until: number } | null>(null);
   const isPaused = useRef(paused);
@@ -113,12 +123,45 @@ export function useFollowBottom<T extends HTMLElement>({ paused, nested = false 
   }, []);
 
   /**
+   * Put a given content offset at the top edge once, and stop following: the
+   * content then grows under the reader — the start of a new answer read from
+   * the top — and what the person does next, scrolling up or back down to the
+   * end, behaves as in reading mode. `at` measures it again: a box made
+   * smaller (the keyboard, the composer, the window) puts it back there,
+   * for as long as it is held, rather than following the end.
+   */
+  const anchorTo = useCallback((el: HTMLElement, contentTop: number, at?: () => number | null) => {
+    anchored.current = true;
+    anchorAt.current = at ?? (() => contentTop);
+    el.scrollTop = anchorTop(contentTop, el.scrollHeight, el.clientHeight);
+    top.current = el.scrollTop;
+    follows(false);
+    setAway(!following.current && !atEnd(el));
+  }, [follows]);
+
+  /** Whether the box is where the anchor it is held at puts it. */
+  const atAnchor = useCallback((el: HTMLElement) => {
+    if (!anchored.current) return false;
+    const at = anchorAt.current();
+    return at !== null && Math.abs(el.scrollTop - anchorTop(at, el.scrollHeight, el.clientHeight)) <= 1;
+  }, []);
+
+  /**
    * Where the box has been taken since it was last seen. Its scroll event says
    * so, but only with the next frame: a touch or a drag of the scrollbar has
    * moved it before then, and a word arriving in between was put at the end
    * over it — so what grows asks first, too.
    */
   const heard = useCallback((el: HTMLElement) => {
+    // The person's own movement, however small, releases an anchor: what
+    // anchorTo set is where they left it, not where it stays. Not the browser's
+    // own: content that shrinks below it (a group of steps folding up as the
+    // next one comes) pulls the box back to its new end, which no one did.
+    const clamped = el.scrollTop < top.current && el.scrollTop >= el.scrollHeight - el.clientHeight - 1;
+    // Nor the browser's anchoring, which keeps the held row in place when what
+    // is above it wraps again (a narrower or wider chat): the box is then just
+    // where the anchor puts it.
+    if (el.scrollTop !== top.current && !clamped && !atAnchor(el)) anchored.current = false;
     // A box that is not drawn measures nothing, which reads as being at its
     // end: whoever had scrolled back to read was taken to the end on coming
     // back. Drawn again, it is where it was last seen — put back there, should
@@ -141,7 +184,7 @@ export function useFollowBottom<T extends HTMLElement>({ paused, nested = false 
     // Back down to near the end picks it up again.
     else if (el.scrollTop > top.current + 0.5 && left <= NEAR_END) follows(true);
     top.current = el.scrollTop;
-  }, [follows]);
+  }, [follows, atAnchor]);
 
   /** Wire to the box's onScroll. */
   const onScroll = useCallback(() => {
@@ -224,6 +267,7 @@ export function useFollowBottom<T extends HTMLElement>({ paused, nested = false 
     if (!el) return;
     if (force) {
       follows(true);
+      anchored.current = false;
       held.current = null;
     } else if (keepHeld(el)) return;
     else heard(el);
@@ -242,7 +286,21 @@ export function useFollowBottom<T extends HTMLElement>({ paused, nested = false 
     const observer = new ResizeObserver(() => {
       if (isPaused.current?.() || keepHeld(el)) return;
       heard(el);
-      if (following.current) toEnd(el);
+      // Still held: at its start again, not at the end. A short answer is held
+      // at the end, which reads as following; only the person lets it go.
+      // Its row not drawn just now (being redrawn): left where it is. Put
+      // there, it follows only if that is the end: a short answer the chat
+      // got too small for is read from its start, with the way to the end
+      // offered, and what comes next does not take it there.
+      if (anchored.current) {
+        const at = anchorAt.current();
+        if (at !== null) {
+          el.scrollTop = anchorTop(at, el.scrollHeight, el.clientHeight);
+          top.current = el.scrollTop;
+          follows(distance(el) <= AT_END);
+        }
+        setAway(!following.current && !atEnd(el));
+      } else if (following.current) toEnd(el);
       else setAway(!atEnd(el));
     });
     observer.observe(el);
@@ -260,7 +318,7 @@ export function useFollowBottom<T extends HTMLElement>({ paused, nested = false 
       observer.disconnect();
       added.disconnect();
     };
-  }, [node, toEnd, keepHeld, heard]);
+  }, [node, toEnd, keepHeld, heard, follows]);
 
   /**
    * Following again if it is near the end, whichever way it got there: after
@@ -270,6 +328,7 @@ export function useFollowBottom<T extends HTMLElement>({ paused, nested = false 
   const settle = useCallback(() => {
     const el = ref.current;
     if (!el) return;
+    anchored.current = false;
     top.current = el.scrollTop;
     follows(atEnd(el));
     if (following.current) toEnd(el);
@@ -277,5 +336,8 @@ export function useFollowBottom<T extends HTMLElement>({ paused, nested = false 
   }, [toEnd, follows]);
 
   // Not `following` itself: read as it is, it misses a move not yet heard.
-  return { ref, attach, onScroll, onWheel, hold, follow, settle, isFollowing, away };
+  /** Whether a new answer is being held at its start (see anchorTo). */
+  const isAnchored = useCallback(() => anchored.current, []);
+
+  return { ref, attach, onScroll, onWheel, hold, follow, settle, isFollowing, isAnchored, anchorTo, away };
 }
