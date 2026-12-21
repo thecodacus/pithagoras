@@ -192,3 +192,57 @@ test("a short answer held at its start stays there when the chat is made smaller
   expect(Math.abs(await startFromTop())).toBeLessThanOrEqual(2);
   expect(await left(page)).toBeGreaterThan(50);
 });
+
+const startFromTop = (page: Page) => scroller(page).evaluate((el) => {
+  const row = [...el.querySelectorAll<HTMLElement>("[data-key]")].find((r) => r.textContent?.includes("Line 1 of the new answer"));
+  return row ? row.getBoundingClientRect().top - el.getBoundingClientRect().top : -Infinity;
+});
+
+test("a held answer stays held when the chat is made narrower or wider and the browser keeps it in place", async ({ page }) => {
+  await page.setViewportSize({ width: 600, height: 900 });
+  await page.addInitScript(() => {
+    localStorage.setItem("pithagoras.anchorFollow", "1");
+    (window as any).answerLines = 12;
+  });
+  await page.goto("/tests/chat.html?phase=model&answers");
+  const box = page.getByRole("textbox").last();
+  await box.click();
+  // Long enough to wrap again when the chat changes width: what is above the answer gets taller or shorter.
+  await box.fill("A question long enough to take more lines in a narrow chat than in a wide one. ".repeat(8));
+  await box.press("Enter");
+  await expect(page.getByText("Line 12 of the new answer")).toBeVisible();
+  await page.waitForTimeout(500);
+  expect(Math.abs(await startFromTop(page))).toBeLessThanOrEqual(2);
+  // Wider: the question takes fewer lines, and the browser moves the box to keep the answer where it was.
+  await page.setViewportSize({ width: 1600, height: 900 });
+  await page.waitForTimeout(400);
+  // Taller: the answer now fits, and is held at the end.
+  await page.setViewportSize({ width: 1600, height: 1300 });
+  await page.waitForTimeout(400);
+  // Smaller again, as when the keyboard comes up: the answer still starts at the top.
+  await page.setViewportSize({ width: 1600, height: 450 });
+  await page.waitForTimeout(500);
+  expect(Math.abs(await startFromTop(page))).toBeLessThanOrEqual(2);
+  expect(await left(page)).toBeGreaterThan(50);
+});
+
+test("a short answer put back at its start when the chat is made smaller offers the way to the end", async ({ page }) => {
+  await page.setViewportSize({ width: 900, height: 1000 });
+  await page.addInitScript(() => {
+    localStorage.setItem("pithagoras.anchorFollow", "1");
+    (window as any).answerLines = 4;
+  });
+  await page.goto("/tests/chat.html?phase=model&answers");
+  const box = page.getByRole("textbox").last();
+  await box.click();
+  await box.fill("Eine Frage");
+  await box.press("Enter");
+  await expect(page.getByText("Line 4 of the new answer")).toBeVisible();
+  await page.waitForTimeout(500);
+  await expect(page.getByRole("button", { name: /^(Jump to the end|Latest output)$/ })).toHaveCount(0);
+  await page.setViewportSize({ width: 900, height: 450 });
+  await page.waitForTimeout(500);
+  expect(Math.abs(await startFromTop(page))).toBeLessThanOrEqual(2);
+  expect(await left(page)).toBeGreaterThan(50);
+  await expect(page.getByRole("button", { name: /^(Jump to the end|Latest output)$/ })).toBeVisible();
+});
