@@ -154,8 +154,10 @@ export function getDb(): Database.Database {
   db = new Database(dbFile());
   db.pragma("journal_mode = WAL");
   // All of it or none: a failure part way leaves the database as it was, at
-  // its old version, rather than half changed and marked done.
-  db.transaction(() => schema(db!))();
+  // its old version, rather than half changed and marked done. Immediate: it reads before it writes, and a write of
+  // another process beside it (`npm run reset-password`) could fail it at once, whatever the busy timeout. This way
+  // it waits for that write, as long as the timeout allows.
+  db.transaction(() => schema(db!)).immediate();
   return db;
 }
 
