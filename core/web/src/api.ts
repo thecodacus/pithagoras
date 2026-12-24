@@ -30,6 +30,16 @@ export interface Session {
   listed?: boolean;
   /** For a child chat: it waits on a person, with a dialog or a question of its agent's open. */
   asking?: boolean;
+  /** The chat folder it is gathered in, for tidiness only (see ChatFolder); null or left out where it is not. */
+  folder?: string | null;
+}
+
+/** One of the person's own folders to gather the chats of one agent's home or one project in: only where they are listed, the chat works where it was made to. */
+export interface ChatFolder {
+  id: string;
+  /** Whose folders these are, in the key the chats are gathered by: "agent:<id>" or "project:<name>". */
+  owner: string;
+  name: string;
 }
 
 /** A mode a chat can be put in, as the portal offers it to that chat. */
@@ -615,9 +625,9 @@ export const api = {
       body: JSON.stringify({ workspace, title }),
     }),
   projects: () => json<{ root: string; home: string; agents?: { id: string; name: string; home: string; newChats?: boolean }[]; projects: Project[] }>("/api/projects"),
-  /** Only where Home is and which projects there are, without their counts: see /api/projects. */
+  /** Only where Home is, which projects there are and the chat folders, without their counts: see /api/projects. */
   places: () =>
-    json<{ root: string; home: string; agents?: { id: string; name: string; home: string; newChats?: boolean }[]; projects: { name: string; path: string; agent?: string }[] }>(
+    json<{ root: string; home: string; agents?: { id: string; name: string; home: string; newChats?: boolean }[]; projects: { name: string; path: string; agent?: string }[]; folders?: ChatFolder[] }>(
       "/api/projects?bare=1"
     ),
   /**
@@ -684,6 +694,16 @@ export const api = {
     }),
   renameSession: (id: string, title: string) =>
     json<Session>(`/api/sessions/${id}`, { method: "PATCH", body: JSON.stringify({ title }) }),
+  /** Gathers a chat in one of the folders of the agent or project it works in; null lists it where its folder puts it. */
+  setSessionFolder: (id: string, folder: string | null) =>
+    json<Session>(`/api/sessions/${id}`, { method: "PATCH", body: JSON.stringify({ folder }) }),
+  /** Makes one of the person's own folders to gather the chats of one agent's home or one project in. */
+  createChatFolder: (owner: string, name: string) =>
+    json<ChatFolder>("/api/chat-folders", { method: "POST", body: JSON.stringify({ owner, name }) }),
+  renameChatFolder: (id: string, name: string) =>
+    json<ChatFolder>(`/api/chat-folders/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify({ name }) }),
+  /** Deletes a folder; its chats are listed where their folder puts them again. */
+  deleteChatFolder: (id: string) => json<{ ok: true }>(`/api/chat-folders/${encodeURIComponent(id)}`, { method: "DELETE" }),
   /** The modes the chat may be put in: none where it may not choose one. */
   chatModes: (id: string) => json<{ modes: ChatMode[] }>(`/api/sessions/${id}/modes`),
   /** Puts a chat that has said nothing yet in a mode; `confirmed`, for one that asks first, once the person said yes. */
