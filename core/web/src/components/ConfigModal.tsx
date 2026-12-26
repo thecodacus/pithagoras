@@ -32,6 +32,7 @@ import {
   LuUsers,
 } from "react-icons/lu";
 import { api, EXTENSIONS_CHANGED, SIGNED_OUT, type ExtensionInfo, type GlobalSettings, type ReportTarget, type ReportTo } from "../api";
+import { useAnchorFollow } from "../use-anchor-follow";
 import { ChannelsPanel } from "./ChannelsPanel";
 import { SkillsPanel } from "./SkillsPanel";
 import { McpPanel } from "./McpPanel";
@@ -674,6 +675,19 @@ function Animations() {
   );
 }
 
+/** Anchor follow: while an answer arrives, hold its start at the top edge and let the text grow under the reader. */
+function AnchorFollow() {
+  const [on, setOn] = useAnchorFollow();
+  return (
+    <SwitchRow
+      title={t("Hold answers at the top")}
+      detail={t("While the agent writes, the chat scrolls only so far that the start of the answer is at the top edge of the window; the text then grows downward and you read at your own pace. Off, the chat follows the end as before.")}
+      on={on}
+      onChange={setOn}
+    />
+  );
+}
+
 /**
  * What a command starts with in the message box: "/" until another is picked.
  *
@@ -879,6 +893,9 @@ function BrowserPanel({ onError }: { onError: (e: string) => void }) {
       </Section>
       <Section title={t("Animations")}>
         <Animations />
+      </Section>
+      <Section title={t("Reading answers")}>
+        <AnchorFollow />
       </Section>
       <Section title={t("Language")} hint={t("The portal's own words. What the agent writes is up to the agent.")}>
         <LanguagePicker />
