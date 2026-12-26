@@ -162,6 +162,17 @@ test("tidying up now runs Understory's own pass and keeps what came of it; one t
   assert.deepEqual([failed.status, failed.body.error, failed.body.run.ok], [502, "the model is gone", false]);
 });
 
+test("a pass that ran out of steps says so, with the limit it ran under, not the one now saved", async () => {
+  await call("PUT", "/config", { llm: { source: "auto" }, dreamInterval: "", dreamAt: "", agentMaxSteps: "60" });
+  // Saving the schedule alone, without the field, keeps the limit.
+  await call("PUT", "/config", { llm: { source: "auto" }, dreamInterval: "6h", dreamAt: "" });
+  assert.equal((await state()).managed.config.agentMaxSteps, "60");
+  scripts.dream = () => ({ out: `${JSON.stringify({ ran: true, summary: "dream run failed: the agent used all 12 steps before it finished", filesChanged: ["/a.md"] })}
+` });
+  const stopped = await call("POST", "/dream");
+  assert.deepEqual([stopped.body.run.ok, stopped.body.run.said], [false, "Stopped short at 12 steps — 1 file changed, possibly half written. Raise the step limit in Understory's settings if this repeats."]);
+});
+
 test("a run given up on is ended in the container too, before the next goes ahead", async () => {
   const limits = { ...service.runLimits };
   service.runLimits.run = 200;

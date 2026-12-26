@@ -763,14 +763,18 @@ export async function dreamNow(): Promise<DreamRun> {
     // apart, because the remedy (raise AGENT_MAX_STEPS) is a number the operator can change.
     const summary = String(report.summary ?? "");
     const failed = summary.startsWith("dream run failed:");
-    const outOfSteps = /used all \d+ steps/.test(summary);
+    // The limit the pass actually ran under is the one in its own report: the portal's current
+    // setting may already have been raised since, and would name a pass that never ran.
+    const stepsMatch = failed ? summary.match(/used all (\d+) steps/) : null;
+    const outOfSteps = stepsMatch !== null;
+    const limit = (stepsMatch?.[1] ?? agentMaxSteps(config())) || MIN_AGENT_MAX_STEPS;
     const files = `${report.filesChanged?.length ?? 0} ${report.filesChanged?.length === 1 ? "file" : "files"}`;
     result = {
       at: new Date().toISOString(),
       ok: !failed,
       ran: report.ran === true,
       said: outOfSteps
-        ? `Stopped short at ${agentMaxSteps(config()) || MIN_AGENT_MAX_STEPS} steps — ${files} changed, possibly half written. Raise the step limit in Understory's settings if this repeats.`
+        ? `Stopped short at ${limit} steps — ${files} changed, possibly half written. Raise the step limit in Understory's settings if this repeats.`
         : failed
           ? `${files} changed — ${summary}`
           : report.ran

@@ -177,8 +177,10 @@ export function understoryRoutes(router: Router): void {
     const dreamAt = typeof req.body?.dreamAt === "string" ? req.body.dreamAt.trim() : "";
     if (!service.validTime(dreamAt)) return res.status(400).json({ error: "Tidying up at a time takes one like 03:00" });
     // Absent from the request means unchanged, so saving the schedule alone cannot drop a step limit.
-    const agentMaxSteps =
-      typeof req.body?.agentMaxSteps === "string" ? req.body.agentMaxSteps.trim() : service.config().agentMaxSteps;
+    // The value read here is only for the check below: it is read again, immediately before the
+    // synchronous save, so a change made while the check was awaited is not overwritten with a stale one.
+    const stepsOmitted = typeof req.body?.agentMaxSteps !== "string";
+    let agentMaxSteps = stepsOmitted ? service.config().agentMaxSteps : req.body.agentMaxSteps.trim();
     if (!service.validSteps(agentMaxSteps)) return res.status(400).json({ error: "The step limit takes a whole number from 12 to 200, or nothing for the default" });
     // What Understory would be started with, worked out first: a choice it
     // could not be started with is refused, not saved.
@@ -192,6 +194,7 @@ export function understoryRoutes(router: Router): void {
     // Made anew as it was: one stopped stays stopped, and runs no pass meanwhile.
     const wasRunning = wasInstalled && (await service.status()).container === "running";
     try {
+      if (stepsOmitted) agentMaxSteps = service.config().agentMaxSteps;
       service.saveConfig({ llm, dreamInterval, dreamAt, agentMaxSteps });
       if (wasInstalled) await service.install({ start: wasRunning });
       res.json({ understory: await understoryState() });

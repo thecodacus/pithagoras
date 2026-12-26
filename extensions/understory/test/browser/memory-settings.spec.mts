@@ -161,7 +161,7 @@ test('the portal runs Understory: a provider and model set up here, how often it
   await expect(here.getByText('running')).toBeVisible();
   await expect(settings.getByRole('switch', { name: "Use Understory as the agent's memory" })).toHaveAttribute('aria-checked', 'true');
   expect(sent.map((s) => [s.path, s.body])).toEqual([
-    [`${BASE}/config`, { llm: { source: 'provider', provider: 'llama-swap', model: 'Small' }, dreamInterval: '6h', dreamAt: '' }],
+    [`${BASE}/config`, { llm: { source: 'provider', provider: 'llama-swap', model: 'Small' }, dreamInterval: '6h', dreamAt: '', agentMaxSteps: '' }],
     [`${BASE}/install`, null],
   ]);
 
