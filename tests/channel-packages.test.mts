@@ -1,5 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { chmod, mkdtemp, writeFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
 
 // The builtin channel packages against a stand-in for their platform, which is
 // all they talk to: Telegram over fetch.
@@ -63,6 +66,173 @@ test("a Telegram button is answered only by somebody the portal says may, and st
     controller.abort();
     await channel.stop();
     api.restore();
+  }
+});
+
+test("a Telegram photo reaches the agent as a picture, a voice note as its transcript, and what is not taken is said to be left out", async () => {
+  const jpeg = Buffer.from([0xff, 0xd8, 0xff, 1, 2, 3]);
+  const posts: { url: string; body: any }[] = [];
+  const inbox: any[] = [];
+  const sent: string[] = [];
+  const asked: { text: string; meta: any }[] = [];
+  const real = globalThis.fetch;
+  globalThis.fetch = (async (url: string, init: any = {}) => {
+    const u = String(url);
+    const method = u.split("/").pop()!;
+    const body = typeof init.body === "string" ? JSON.parse(init.body) : init.body;
+    posts.push({ url: u, body });
+    if (u.includes("/file/")) return new Response(jpeg);
+    if (u.endsWith("/audio/transcriptions")) {
+      assert.ok(body instanceof FormData, "the recording goes as a multipart upload");
+      return json({ text: "hello world" });
+    }
+    if (method === "getUpdates") {
+      while (!inbox.length) {
+        if (init.signal?.aborted) throw Object.assign(new Error("aborted"), { name: "AbortError" });
+        await sleep(5);
+      }
+      return json({ ok: true, result: inbox.splice(0) });
+    }
+    if (method === "getMe") return json({ ok: true, result: { username: "bot" } });
+    if (method === "getFile") return json({ ok: true, result: { file_path: `files/${body.file_id}` } });
+    if (method === "sendMessage") sent.push(String(body.text));
+    return json({ ok: true, result: {} });
+  }) as any;
+  const controller = new AbortController();
+  try {
+    const { start } = await import("../channels/telegram/index.js");
+    const channel = await start({
+      config: { botToken: "t", transcribeUrl: "https://stt.test/v1", transcribeKey: "k" },
+      log() {},
+      signal: controller.signal,
+      ask: async (text: string, meta: any) => (asked.push({ text, meta }), "got it"),
+    });
+    inbox.push({
+      update_id: 1,
+      message: {
+        chat: { id: 7 },
+        from: { id: 42, first_name: "Kim" },
+        message_id: 3,
+        photo: [{ file_id: "p1", file_size: jpeg.length }, { file_id: "p2", file_size: jpeg.length }],
+        caption: "what is this?",
+        voice: { file_id: "v1", file_size: 100 },
+        sticker: { file_id: "s1" },
+      },
+    });
+    await until(() => asked.length === 1, "the agent was asked");
+    await until(() => sent.includes("got it"), "the answer came back");
+
+    assert.equal(asked[0].text, "what is this?\n\n[voice note transcript] hello world", "the caption and the transcript reach the agent together");
+    assert.equal(asked[0].meta.images.length, 1, "the largest photo size is the one fetched");
+    assert.equal(asked[0].meta.images[0].mimeType, "image/jpeg");
+    assert.equal(asked[0].meta.images[0].data, jpeg.toString("base64"));
+    assert.ok(posts.some((p) => p.url.endsWith("/file/files/p2")), "the last photo size is the one downloaded");
+    assert.ok(sent.some((s) => /left out a sticker/.test(s)), "what is not taken is said to be left out");
+    controller.abort();
+    await channel.stop();
+  } finally {
+    globalThis.fetch = real;
+  }
+});
+
+test("a Telegram voice note is transcribed by the local whisper in its folder, set up once and reused", async () => {
+  const ogg = Buffer.from([0x4f, 0x67, 0x67, 0x53, 1, 2, 3]);
+  const dir = await mkdtemp(path.join(tmpdir(), "tg-whisper-"));
+  await writeFile(
+    path.join(dir, "run.sh"),
+    "#!/bin/sh\necho hello from local whisper\n"
+  );
+  await chmod(path.join(dir, "run.sh"), 0o755);
+  const sent: string[] = [];
+  const asked: string[] = [];
+  const inbox: any[] = [];
+  const real = globalThis.fetch;
+  globalThis.fetch = (async (url: string, init: any = {}) => {
+    const u = String(url);
+    const method = u.split("/").pop()!;
+    if (u.includes("/file/")) return new Response(ogg);
+    if (method === "getUpdates") {
+      while (!inbox.length) {
+        if (init.signal?.aborted) throw Object.assign(new Error("aborted"), { name: "AbortError" });
+        await sleep(5);
+      }
+      return json({ ok: true, result: inbox.splice(0) });
+    }
+    if (method === "getMe") return json({ ok: true, result: { username: "bot" } });
+    if (method === "getFile") return json({ ok: true, result: { file_path: `files/${JSON.parse(init.body).file_id}` } });
+    if (method === "sendMessage") sent.push(String(JSON.parse(init.body).text));
+    return json({ ok: true, result: {} });
+  }) as any;
+  const controller = new AbortController();
+  try {
+    const { start } = await import("../channels/telegram/index.js");
+    const channel = await start({
+      config: { botToken: "t", whisperDir: dir },
+      log() {},
+      signal: controller.signal,
+      ask: async (text: string) => (asked.push(text), "got it"),
+    });
+    const voiceNote = (id: number) => ({
+      update_id: id,
+      message: { chat: { id: 7 }, from: { id: 42 }, message_id: id, voice: { file_id: `v${id}`, file_size: ogg.length } },
+    });
+    inbox.push(voiceNote(1));
+    await until(() => asked.length === 1, "the first voice note was transcribed");
+    assert.match(asked[0], /\[voice note transcript\] hello from local whisper/);
+    inbox.push(voiceNote(2));
+    await until(() => asked.length === 2, "the second voice note was transcribed");
+    assert.match(asked[1], /\[voice note transcript\] hello from local whisper/);
+    assert.equal(sent.filter((s) => /setting up local speech recognition/.test(s)).length, 0, "an install already in place is not announced again");
+    controller.abort();
+    await channel.stop();
+  } finally {
+    globalThis.fetch = real;
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("a Telegram voice note falls back to the local command when no endpoint is set, and its output is the transcript", async () => {
+  const ogg = Buffer.from([0x4f, 0x67, 0x67, 0x53, 1, 2, 3]);
+  const sent: string[] = [];
+  const asked: string[] = [];
+  const inbox: any[] = [];
+  const real = globalThis.fetch;
+  globalThis.fetch = (async (url: string, init: any = {}) => {
+    const u = String(url);
+    const method = u.split("/").pop()!;
+    if (u.includes("/file/")) return new Response(ogg);
+    if (method === "getUpdates") {
+      while (!inbox.length) {
+        if (init.signal?.aborted) throw Object.assign(new Error("aborted"), { name: "AbortError" });
+        await sleep(5);
+      }
+      return json({ ok: true, result: inbox.splice(0) });
+    }
+    if (method === "getMe") return json({ ok: true, result: { username: "bot" } });
+    if (method === "getFile") return json({ ok: true, result: { file_path: `files/${JSON.parse(init.body).file_id}` } });
+    if (method === "sendMessage") sent.push(String(JSON.parse(init.body).text));
+    return json({ ok: true, result: {} });
+  }) as any;
+  const controller = new AbortController();
+  try {
+    const { start } = await import("../channels/telegram/index.js");
+    const channel = await start({
+      config: { botToken: "t", transcribeCommand: "echo 'hello from the local machine'" },
+      log() {},
+      signal: controller.signal,
+      ask: async (text: string) => (asked.push(text), "got it"),
+    });
+    inbox.push({
+      update_id: 1,
+      message: { chat: { id: 7 }, from: { id: 42 }, message_id: 1, voice: { file_id: "v1", file_size: ogg.length } },
+    });
+    await until(() => asked.length === 1, "the agent was asked");
+    assert.equal(asked[0], "[voice note transcript] hello from the local machine", "the command's output is the transcript");
+    assert.ok(sent.includes("got it"));
+    controller.abort();
+    await channel.stop();
+  } finally {
+    globalThis.fetch = real;
   }
 });
 
