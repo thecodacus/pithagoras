@@ -516,6 +516,34 @@ export class IsolatedChild {
     this.dropChat(chat.id);
     const load = ++this.lastId;
     this.byChat.set(chat.id, load);
+    try {
+      await this.give(own, chat, load);
+    } catch (e) {
+      this.dropChat(chat.id);
+      throw e;
+    }
+  }
+
+  /**
+   * As extend, for a look that is no chat's load (lookAtHalves in extension-host.ts): a load of its own, whichever chat
+   * it is for, so that two looks at once each keep theirs. What it answers lets go of it.
+   */
+  async look(own: any, chat: Chat): Promise<() => void> {
+    const load = ++this.lastId;
+    const release = () => {
+      if (this.loads.delete(load)) this.post({ t: "drop", load });
+    };
+    try {
+      await this.give(own, chat, load);
+    } catch (e) {
+      release();
+      throw e;
+    }
+    return release;
+  }
+
+  /** What the half's factories register for `load`, a load of `chat`'s pi, registered on `own`. */
+  private async give(own: any, chat: Chat, load: number): Promise<void> {
     this.loads.set(load, own);
     try {
       const { tools, handlers, commands } = (await this.ask("extend", { chat, load }, { ms: EXTEND_MS, what: "adding to a chat's pi" })) as {
@@ -535,7 +563,6 @@ export class IsolatedChild {
         own.registerCommand(name, handle === undefined ? options : { ...options, handler: (args: unknown) => this.ask("call", { handle, args: [args] }) });
       }
     } catch (e) {
-      this.dropChat(chat.id);
       console.error(`[extension ${this.host.name}] adding to a chat's pi failed:`, e);
       throw e;
     }

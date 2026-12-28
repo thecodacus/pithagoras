@@ -15,15 +15,21 @@ skill the page says is loaded is loaded.
 
 Your own skills are directories under `skills/` in pi's agent directory
 (`~/.pi/agent/skills`, or `PI_CODING_AGENT_DIR` when set). The path is printed
-at the top of the page. Two more kinds are listed under **Built in and from
-packages**, and both are read-only:
+at the top of the page. Three more kinds are listed under **Built in, from
+packages and extensions**, and all of them are read-only:
 
 - skills the portal ships, loaded from the image, such as `skill-creator`, see
   [Built-in skills](/guide/extensions#built-in-skills)
 - skills that arrived with an installed [extension package](/guide/extensions)
+- skills an extension's server half gives every chat, marked with the
+  extension's name
 
 A package owns its skills. Editing one in place would be undone by the next
 update without saying so, so change it by removing or replacing the package.
+An extension's server half decides which skills it gives, and the page lists
+them as it gives them now: when it stops giving one, the skill is gone from the
+list, as it is from the chats. A skill it gives only in its own mode's chats,
+such as [Creator mode](/guide/creator-mode)'s, is not listed.
 
 ## What the model reads
 

@@ -11,6 +11,7 @@ import path from "node:path";
 import { writeFileAtomic } from "../atomic-write.js";
 import { piAgentDir } from "../pi-settings.js";
 import { agentHome } from "../agent-home.js";
+import { lookAtHalves } from "../extension-host.js";
 import { builtinSkillsDir } from "../pi/sdk-client.js";
 import { isValidSlug, slugify } from "../slug.js";
 import { importFromGit, previewFromGit, readSource, type SkillSource } from "../skills/github.js";
@@ -24,7 +25,8 @@ import { isUnderText, realPath } from "../within.js";
  *
  * Only skills under the agent directory can be edited. A skill that arrived
  * with a package belongs to that package — editing it in place would be undone
- * by the next update, silently.
+ * by the next update, silently. One an extension's server half gives chats is
+ * that extension's, and is listed while it gives it.
  */
 
 /**
@@ -49,7 +51,7 @@ interface LoadedSkill {
   filePath: string;
   baseDir: string;
   disableModelInvocation?: boolean;
-  sourceInfo?: { scope?: string; origin?: string; path?: string };
+  sourceInfo?: { source?: string; scope?: string; origin?: string; path?: string };
 }
 
 /**
@@ -63,22 +65,58 @@ interface LoadedSkill {
 async function loadFromPi(): Promise<{ skills: LoadedSkill[]; diagnostics: any[] }> {
   const pi: any = await import("@earendil-works/pi-coding-agent");
   const builtin = builtinSkillsDir();
-  const loader = new pi.DefaultResourceLoader({
-    cwd: agentHome(),
-    agentDir: pi.getAgentDir(),
-    // Only the skills are wanted. Without this, every extension is imported
-    // and its factory run in the portal's own process on each look at this
-    // page, which also drops what pi keeps of them for the sessions that
-    // are open.
-    noExtensions: true,
-    // Same list a session gets, builtins included — this page disagreeing with
-    // what the model is offered is the failure it exists to prevent.
-    ...(builtin ? { additionalSkillPaths: [builtin] } : {}),
+  const cwd = agentHome();
+  // What the extensions' server halves give a chat's pi, as they would give it now: a skill one stops giving is gone.
+  return lookAtHalves(cwd, async (halves) => {
+    const loader = new pi.DefaultResourceLoader({
+      cwd,
+      agentDir: pi.getAgentDir(),
+      // Only the skills are wanted. Without this, every extension is imported
+      // and its factory run in the portal's own process on each look at this
+      // page, which also drops what pi keeps of them for the sessions that
+      // are open. The server halves' are not imported: they are the portal's,
+      // given inline as they are to a chat's pi.
+      noExtensions: true,
+      extensionFactories: halves,
+      // Same list a session gets, builtins included — this page disagreeing with
+      // what the model is offered is the failure it exists to prevent.
+      ...(builtin ? { additionalSkillPaths: [builtin] } : {}),
+    });
+    await loader.reload();
+    await discovered(pi, loader, cwd);
+    const result = loader.getSkills();
+    return { skills: result?.skills ?? [], diagnostics: result?.diagnostics ?? [] };
   });
-  await loader.reload();
-  const result = loader.getSkills();
-  return { skills: result?.skills ?? [], diagnostics: result?.diagnostics ?? [] };
 }
+
+/**
+ * How pi files a skill a server half gave in `resources_discover` (AgentSession's getExtensionSourceLabel): by the
+ * extension's path, `<inline:name>` for one given inline, which is how a chat's pi is given each server half.
+ */
+const HALF_SOURCE = "extension:inline:";
+
+/**
+ * The skills the loaded extensions give in `resources_discover`, added to the loader's as a chat's session adds them
+ * once its extensions are loaded (pi's AgentSession): after the others, filed under the extension that gave them.
+ */
+async function discovered(pi: any, loader: any, cwd: string): Promise<void> {
+  const { extensions, runtime } = loader.getExtensions();
+  const runner = new pi.ExtensionRunner(extensions, runtime, cwd, undefined, undefined);
+  runner.onError((e: { extensionPath: string; error: string }) => console.error(`[skills] ${e.extensionPath} could not say what skills it gives: ${e.error}`));
+  const { skillPaths } = await runner.emitResourcesDiscover(cwd, "startup");
+  loader.extendResources({
+    skillPaths: skillPaths.map(({ path: given, extensionPath }: { path: string; extensionPath: string }) => ({
+      path: given,
+      metadata: { source: `extension:${extensionPath.replace(/[<>]/g, "")}`, scope: "temporary", origin: "top-level" },
+    })),
+  });
+}
+
+/** The server half's package that gave a skill, where one did. */
+const extensionOf = (s: LoadedSkill): string | null => {
+  const source = s.sourceInfo?.source;
+  return source?.startsWith(HALF_SOURCE) ? source.slice(HALF_SOURCE.length) : null;
+};
 
 /**
  * Whether a path really leads somewhere inside the skills root, links
@@ -128,6 +166,8 @@ const toApi = (s: LoadedSkill, editable: boolean) => ({
   broken: false,
   enabled: true,
   source: editable ? readSource(skillDir(s.filePath)) : null,
+  // The extension whose server half gives it: it is there while that gives it, and is that extension's to change.
+  extension: extensionOf(s),
   content: editable ? readBody(s.filePath) : "",
 });
 
@@ -185,6 +225,7 @@ function brokenSkills(loaded: LoadedSkill[]) {
       broken: true,
       enabled: true,
       source: readSource(path.join(skillsRoot(), name)) as SkillSource | null,
+      extension: null,
       content: readBody(file),
     });
   }
@@ -217,6 +258,7 @@ function disabledSkills() {
       broken: false,
       enabled: false,
       source: readSource(path.join(skillsRoot(), name)) as SkillSource | null,
+      extension: null,
       content,
     });
   }
