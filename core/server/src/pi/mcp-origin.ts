@@ -31,6 +31,12 @@ export function mcpNamespaceOf(definition: unknown): string | undefined {
   const name = (definition as { namespace?: { name?: unknown } } | undefined)?.namespace?.name;
   return typeof name === "string" && name.startsWith("mcp__") ? name : undefined;
 }
+/** The exact tail of an MCP tool name after its namespace, or undefined for any other tool. Nested __ stays in the tail. */
+export function mcpToolTail(name: string, namespace: string | undefined): string | undefined {
+  if (!namespace?.startsWith("mcp__") || !name.startsWith(`${namespace}__`)) return undefined;
+  const tail = name.slice(namespace.length + 2);
+  return tail || undefined;
+}
 
 /**
  * The configured servers a namespace can be. One in the normal case; more than one where two names differ only by a hyphen

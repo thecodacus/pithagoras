@@ -466,6 +466,37 @@ test("a server's tool by the tail the hint shows it under is the tool to describ
   assert.match(textOf(results[3]), /There is no lazy tool called \\"pages_page\\"/);
 });
 
+test("tail lookup uses exact MCP namespace tails and the same folded-name precedence as the hint", async () => {
+  const { ToolSearch } = await import("../dist/pi/tool-search.js");
+  const tools = [
+    { name: "casesensitive" },
+    { name: "foo__read" },
+    { name: "mcp__hintone__CaseSensitive", namespace: { name: "mcp__hintone" } },
+    { name: "mcp__hinttwo__Search", namespace: { name: "mcp__hinttwo" } },
+    { name: "mcp__hintthree__search", namespace: { name: "mcp__hintthree" } },
+    { name: "mcp__hintaaa__a__b", namespace: { name: "mcp__hintaaa" } },
+    { name: "mcp__hintbbb__x__a__b", namespace: { name: "mcp__hintbbb" } },
+    { name: "mcp__hintpages__read", namespace: { name: "mcp__hintpages" } },
+  ].map((tool) => ({ ...tool, description: tool.name, parameters: { type: "object", properties: {} } }));
+  const search = new ToolSearch({ v: 1, lazy: [], direct: [], hint: "", outside: false, voice: [], tag: TAG });
+  search.attach({
+    session: () => ({ getAllTools: () => tools, getActiveToolNames: () => tools.map((tool) => tool.name) }),
+    lazy: () => true,
+    off: () => new Set(),
+    label: (tool) => tool.name,
+  });
+  const found = (name) => search.find(name, false);
+  // A folded full name wins before a tail; two folded MCP tails are ambiguous.
+  assert.equal(found("CaseSensitive").name, "casesensitive");
+  assert.equal(found("mcp__hintone__CaseSensitive").name, "mcp__hintone__CaseSensitive");
+  assert.throws(() => found("Search"), /There is no lazy tool called "Search"/);
+  assert.throws(() => found("search"), /There is no lazy tool called "search"/);
+  // Nested __ stays in the tail. A non-MCP lookalike has no tail and cannot make read ambiguous.
+  assert.equal(found("a__b").name, "mcp__hintaaa__a__b");
+  assert.equal(found("x__a__b").name, "mcp__hintbbb__x__a__b");
+  assert.equal(found("read").name, "mcp__hintpages__read");
+});
+
 test("a call without what the tool requires says what is missing, and does not run it", async () => {
   const { results } = await run([via("call", { name: "docs_export", args: {} })], lazy);
   assert.equal(results[0].isError, true);

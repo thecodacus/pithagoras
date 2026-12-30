@@ -1,9 +1,9 @@
 import { Type } from "typebox";
 import { randomBytes } from "node:crypto";
-import { mcpNamespaceOf } from "./mcp-origin.js";
+import { mcpNamespaceOf, mcpToolTail } from "./mcp-origin.js";
 import { fail, say } from "./tool-result.js";
 import { deface } from "./guard.js";
-import { LISTED_TOOLS_KEY, TOOL_SEARCH } from "./tool-search-names.js";
+import { LISTED_TOOLS_KEY, TOOL_SEARCH, foldedToolName as folded } from "./tool-search-names.js";
 import { rank, type Rankable } from "./tool-rank.js";
 import type { LazyHead } from "../tool-lazy.js";
 
@@ -190,6 +190,8 @@ interface Lazy extends Rankable {
   guidelines: string[];
   /** The name of its set, as the person knows it. */
   label: string;
+  /** The exact MCP tail used by the hint, if pi registered this as an MCP tool. */
+  mcpTail?: string;
 }
 
 /** A result of a search or a describe, with the names of the tools whose words it holds: see LISTED_TOOLS_KEY. */
@@ -235,8 +237,6 @@ function argsOf(raw: unknown): Record<string, unknown> {
   return { ...(value as Record<string, unknown>) };
 }
 
-/** A name as a model repeats it from memory: hyphens, dots and case are not told apart. */
-const folded = (name: string): string => name.toLowerCase().replace(/[-.\s]+/g, "_");
 
 export class ToolSearch {
   private host?: SearchHost;
@@ -353,6 +353,7 @@ export class ToolSearch {
       .filter((tool) => String(tool.name) !== TOOL_SEARCH && host.lazy(tool) && active.has(String(tool.name)) && !off.has(String(tool.name)))
       .map((tool) => ({
         name: String(tool.name),
+        mcpTail: mcpToolTail(String(tool.name), mcpNamespaceOf(tool)),
         description: typeof tool.description === "string" ? tool.description : "",
         parameters: tool.parameters,
         params: Object.keys((tool.parameters as { properties?: object } | undefined)?.properties ?? {}),
@@ -434,7 +435,7 @@ export class ToolSearch {
       }
       // The tail of a server's tool's name after a `__`, as the hint shows it: the prefix is the group's name, already known.
       for (const asked of wanted) {
-        const tails = known.filter((t) => folded(t.name).endsWith(`__${folded(asked)}`));
+        const tails = known.filter((t) => t.mcpTail !== undefined && folded(t.mcpTail) === folded(asked));
         if (tails.length === 1) return tails[0];
       }
       return undefined;

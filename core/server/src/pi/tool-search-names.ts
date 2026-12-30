@@ -5,6 +5,8 @@
 
 /** The tool that finds, describes and calls the tools a conversation has as lazy. pi's own tool search has the same name. */
 export const TOOL_SEARCH = "tool_search";
+/** A name as a model repeats it from memory: hyphens, dots and case are not told apart. */
+export const foldedToolName = (name: string): string => name.toLowerCase().replace(/[-.\s]+/g, "_");
 
 /**
  * What this tool was called before: `tools`. Chats that were written then have its calls in their history, and the pages
