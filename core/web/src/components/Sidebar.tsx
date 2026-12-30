@@ -25,7 +25,7 @@ import { filterSessions } from "../session-filter";
 import { isEscape } from "../shortcuts";
 import { pick, useFlip, useLeaveRef } from "../motion";
 import { useDismiss } from "../use-dismiss";
-import { HOME, folderKeys, hasMoreThanHome, folderName, folderNameOf, groupByFolder, ownerKeyOf, sortFolders, type Places } from "../session-folders";
+import { HOME, filterFolderMatches, folderKeys, folderSessions, hasMoreThanHome, folderName, folderNameOf, groupByFolder, ownerKeyOf, sortFolders, type Places } from "../session-folders";
 import { useFolderPrefs, useOpenFolders } from "../use-session-folders";
 import { t, useLanguage } from "../i18n";
 import { titleOf, useSlot, type Registered } from "../extensions/slots";
@@ -165,9 +165,10 @@ export const Sidebar = memo(function Sidebar({
       ]),
     );
     const anyListed = (f: (typeof all)[number]) => listed.get(f.key)!.length > 0 || (f.children ?? []).some((c) => listed.get(c.key)!.length > 0);
+    const visible = searching ? filterFolderMatches(all, (f) => listed.get(f.key)!.length > 0) : all;
     return {
       // Elsewhere is only there for chats to show in it; searching, only the folders with a match are.
-      folders: all.filter((f) => (f.kind !== "elsewhere" && !searching) || anyListed(f)),
+      folders: visible.filter((f) => (f.kind !== "elsewhere" && !searching) || anyListed(f)),
       listed,
     };
   }, [byFolder, found, places, sort, order, searching]);
@@ -386,13 +387,14 @@ export const Sidebar = memo(function Sidebar({
             >
               {(f) => {
                 const chats = listed.get(f.key)!;
+                const childHasChats = (f.children ?? []).some((child) => folderSessions(child).length > 0);
                 const first = searching ? chats : chats.slice(0, FOLDER_LIMIT);
                 // The chat that is open is listed, however far down its folder it is: or the chat it is a sub-chat of.
                 const open = first.some((s) => s.id === activeTop) ? null : chats.find((s) => s.id === activeTop);
                 const shown = open ? [...first, open] : first;
                 return (
                   <>
-                    {chats.length === 0 && (
+                    {chats.length === 0 && !childHasChats && (
                       <p className="px-2.5 py-1 text-xs text-fg-faint">{f.sessions.length ? t("Only pinned chats, above.") : t("No chats yet.")}</p>
                     )}
                     {shown.map(item)}

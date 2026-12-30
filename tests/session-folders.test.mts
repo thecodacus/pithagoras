@@ -15,6 +15,8 @@ import {
   sortFolders,
   folderKeys,
   folderNameOf,
+  folderSessions,
+  filterFolderMatches,
   hasMoreThanHome,
 } from "../core/web/src/session-folders.ts";
 
@@ -273,4 +275,34 @@ test("chats are gathered by folder when there is a project or a second agent, no
   assert.equal(hasMoreThanHome({ ...bare, agents: [agent("home")] }), false);
   assert.equal(hasMoreThanHome({ ...bare, agents: [agent("home"), agent("scout")] }), true);
   assert.equal(hasMoreThanHome({ ...bare, agents: [agent("home")], projects: [{ name: "site", path: "/w/site" }] }), true);
+  assert.equal(hasMoreThanHome({ ...bare, agents: [agent("home")], folders: [chatFolder("f1", "agent:home", "Trips")] }), true);
+});
+
+test("a search keeps a matching child folder, its parent, and no empty siblings", () => {
+  const withFolders = {
+    ...places,
+    folders: [chatFolder("f1", "agent:home", "Trips"), chatFolder("f2", "agent:home", "Able"), chatFolder("f3", "project:site", "Drafts")],
+  };
+  const gathered = [
+    { ...chat("a", "/data/agent", "1"), folder: "f1" },
+    { ...chat("b", "/w/site", "2"), folder: "f3" },
+  ];
+  const visible = filterFolderMatches(groupByFolder(gathered, withFolders), (f) => f.sessions.some((s) => s.id === "a"));
+  assert.deepEqual(keys(visible), [HOME]);
+  assert.deepEqual(visible[0].children!.map((f) => f.key), ["chatfolder:f1"]);
+  assert.deepEqual(folderSessions(visible[0]).map((s) => s.id), ["a"]);
+});
+
+test("a sub-chat follows its parent's folder for search, while an orphan keeps its own", () => {
+  const withFolders = {
+    ...places,
+    folders: [chatFolder("f1", "project:site", "Drafts"), chatFolder("f2", "agent:home", "Trips")],
+  };
+  const family = [
+    { ...chat("parent", "/data/agent", "1"), folder: "f2" },
+    { ...chat("child", "/w/site", "2"), parent: "parent", folder: "f1" },
+    { ...chat("orphan", "/w/site", "3"), parent: "missing", folder: "f1" },
+  ];
+  const nameOf = folderNameOf(family, withFolders);
+  assert.deepEqual(family.map((s) => nameOf(s)), ["Trips", "Trips", "Drafts"]);
 });

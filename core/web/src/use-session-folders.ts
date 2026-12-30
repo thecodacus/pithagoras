@@ -165,6 +165,10 @@ export function usePlaces(sessions: readonly { id: string; workspace: string }[]
    * says of the folders from then on, and not this.
    */
   const addFolder = useCallback((folder: ChatFolder) => {
+    // A places answer already on its way was read before this folder existed.
+    // Do not let it remove the folder again; a successful move reloads places,
+    // and a failed move keeps the folder that the server did create.
+    asked.current++;
     setPlaces((known) => {
       if (!known || (known.folders ?? []).some((f) => f.id === folder.id)) return known;
       const now: Places = { ...known, folders: [...(known.folders ?? []), folder] };

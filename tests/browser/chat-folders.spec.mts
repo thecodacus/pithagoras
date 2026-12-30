@@ -1,5 +1,5 @@
-import { type Page } from '@playwright/test';
-import { test, expect, mockPortal, reply, HANG } from './portal-mock';
+import { type Page, type Route } from '@playwright/test';
+import { test, expect, mockPortal, reply, HANG, DONE } from './portal-mock';
 
 /**
  * The chat folders: the person's own to gather the chats of one agent's home or
@@ -146,7 +146,9 @@ test('a move that fails after the folder was made is asked again without making 
   await dialog.getByRole('button', { name: 'Create' }).click();
   // The folder is made, the move into it refused: the error is shown and the dialog stays.
   await expect(dialog.getByRole('alert')).toContainText('the move did not take');
-  // Asked again: the folder made is the one asked for, not another made beside it.
+  // Asked again with different case: the folder made is the one asked for,
+  // not another made beside it (the server refuses names case-insensitively).
+  await dialog.getByLabel('Folder name').fill('drafts');
   await dialog.getByRole('button', { name: 'Create' }).click();
   await expect.poll(() => sent.filter((s) => s.method === 'POST' && s.path === '/api/chat-folders').length).toBe(1);
   await expect.poll(() => sent.filter((s) => s.method === 'PATCH').map((s) => s.body)).toEqual([{ folder: 'f1' }, { folder: 'f1' }]);
@@ -159,4 +161,108 @@ test('the chat opened in a folder of a shut folder is shown, its folder opened w
   const side = sidebar(page);
   // The project is shut in the sidebar by default; the folder of the chat opens with it, or the chat is not drawn at all.
   await expect(side.getByRole('group', { name: 'Drafts' }).getByText('Site chat')).toBeVisible();
+});
+
+test('a places response from before a new folder cannot remove it', async ({ page }) => {
+  const held: Route[] = [];
+  let hold = true;
+  const folders: { id: string; owner: string; name: string }[] = [];
+  const projects = [{ name: 'site', path: '/w/site', isGit: false, hasInstructions: false, sessions: 0, lastActive: null }];
+  await page.addInitScript(({ home, projects }) => localStorage.setItem('knownPlaces', JSON.stringify({ home, projects, folders: [] })), { home: HOME, projects });
+  await mockPortal(page, ({ path: p, method, route, json }) => {
+    const body = json();
+    if (p === '/api/sessions' && method === 'GET') return { sessions: [chat('s1', 'Site chat', '/w/site', 5)], executor: 'host' };
+    if (p === '/api/projects') {
+      if (hold) {
+        held.push(route);
+        return DONE;
+      }
+      return { root: '/w', home: HOME, projects, folders };
+    }
+    if (p === '/api/chat-folders' && method === 'POST') {
+      const made = { id: 'f1', owner: body.owner, name: body.name };
+      folders.push(made);
+      return made;
+    }
+    if (p === '/api/sessions/s1' && method === 'PATCH') return reply(500, { error: 'move failed' });
+    if (p === '/api/models') return { models: [], providers: {} };
+    return undefined;
+  }, { settings: true });
+  await page.goto('/sessions');
+  const main = page.getByRole('main');
+  await main.getByRole('button', { name: 'Move Site chat to a folder' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('Folder name').fill('Drafts');
+  await dialog.getByRole('button', { name: 'Create' }).click();
+  await expect(dialog.getByRole('alert')).toContainText('move failed');
+  await expect(dialog.getByRole('radio', { name: 'Drafts' })).toBeVisible();
+
+  hold = false;
+  for (const route of held.splice(0)) {
+    await route.fulfill({ json: { root: '/w', home: HOME, projects, folders: [] } });
+  }
+  await expect(dialog.getByRole('radio', { name: 'Drafts' })).toBeVisible();
+});
+
+test('folder hierarchy and search include descendant chats without empty siblings', async ({ page }) => {
+  const plain = Array.from({ length: 12 }, (_, i) => chat(`p${i}`, `Plain ${i}`, HOME, i + 2, { folder: 'f2' }));
+  await portal(page, [
+    ...plain,
+    chat('running', 'Running trip', HOME, 1, { folder: 'f1', status: 'running' }),
+  ], [
+    { id: 'f1', owner: 'agent:home', name: 'Trips' },
+    { id: 'f2', owner: 'agent:home', name: 'Empty' },
+  ]);
+  await page.goto('/sessions');
+  const side = sidebar(page);
+  const main = page.getByRole('main');
+
+  // Home has no direct chats, but its child folders do. It is not empty, and
+  // its closed line marks the running chat gathered in Trips.
+  await expect(side.getByRole('group', { name: 'Home' }).getByText('No chats yet.')).toHaveCount(0);
+  await expect(main.getByRole('group', { name: 'Home' }).getByText('No chats yet.')).toHaveCount(0);
+  await folder(side, 'Home').click();
+  await expect(side.locator('[data-folder="home"] > div').first().locator('.status-working')).toHaveCount(1);
+
+  await side.getByLabel('Search chats').fill('Running trip');
+  await expect(side.locator('[data-folder="chatfolder:f1"]')).toBeVisible();
+  await expect(side.locator('[data-folder="chatfolder:f2"]')).toHaveCount(0);
+  await expect(side.getByRole('group', { name: 'Trips' }).getByText('Running trip')).toBeVisible();
+
+  const search = main.getByPlaceholder('Search by name or folder…');
+  await search.fill('Running trip');
+  await expect(main.locator('[data-folder="chatfolder:f1"]')).toBeVisible();
+  await expect(main.locator('[data-folder="chatfolder:f2"]')).toHaveCount(0);
+  await search.fill('nothing matches this');
+  await expect(main.getByText('Nothing matches that.')).toBeVisible();
+});
+
+test('a move finishing after its dialog closed cannot close a newer dialog', async ({ page }) => {
+  const sent = await portal(page, [chat('s1', 'Site chat', '/w/site', 5), chat('s2', 'Other chat', '/w/site', 4)], [{ id: 'f1', owner: 'project:site', name: 'Drafts' }]);
+  let release!: () => void;
+  const held = new Promise<void>((r) => (release = r));
+  let moves = 0;
+  await page.route('**/api/sessions/s1', async (route) => {
+    if (route.request().method() === 'PATCH' && moves++ === 0) {
+      await held;
+      const session = sent.sessions.find((s) => s.id === 's1')!;
+      return route.fulfill({ json: { ...session, folder: 'f1' } });
+    }
+    return route.fallback();
+  });
+  await page.goto('/sessions');
+  const main = page.getByRole('main');
+  await main.getByRole('button', { name: 'Move Site chat to a folder' }).click();
+  const first = page.getByRole('dialog');
+  await first.getByRole('radio', { name: 'Drafts' }).click();
+  await expect.poll(() => moves).toBe(1);
+  await first.getByRole('button', { name: 'Close' }).click();
+  await expect(first).toHaveCount(0);
+
+  await main.getByRole('button', { name: 'Move Other chat to a folder' }).click();
+  const newer = page.getByRole('dialog');
+  await expect(newer).toBeVisible();
+  release();
+  await expect(newer).toBeVisible();
+  await expect(page.getByRole('dialog', { name: 'Move “Site chat” to a folder' })).toHaveCount(0);
 });

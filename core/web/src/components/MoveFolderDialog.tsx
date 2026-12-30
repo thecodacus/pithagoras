@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api, type ChatFolder, type Session } from "../api";
 import { ownerKeyOf, ownerName, type Places } from "../session-folders";
 import { t } from "../i18n";
@@ -32,6 +32,15 @@ export function MoveFolderDialog({
   // A folder made here whose move did not take: it is on the server, so asking
   // again makes only the move, not the folder a second time.
   const [made, setMade] = useState<ChatFolder | null>(null);
+  // An async completion belongs to this dialog instance, not to a newer one
+  // opened after this one was closed.
+  const alive = useRef(true);
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+    };
+  }, []);
   // A chat in neither (Elsewhere) has no folders to be gathered in; its row offers no move.
   if (!owner) return null;
   const folders = (places.folders ?? []).filter((f) => f.owner === owner);
@@ -43,8 +52,9 @@ export function MoveFolderDialog({
     setErr(null);
     try {
       await onMove(session.id, folder);
-      onClose();
+      if (alive.current) onClose();
     } catch (e) {
+      if (!alive.current) return;
       setErr((e as Error).message);
       setBusy(false);
     }
@@ -57,12 +67,13 @@ export function MoveFolderDialog({
     setErr(null);
     try {
       // The folder made before whose move failed is made once; another name is a folder of its own.
-      const folder = made && made.owner === owner && made.name === n ? made : await api.createChatFolder(owner, n);
+      const folder = made && made.owner === owner && made.name.toLowerCase() === n.toLowerCase() ? made : await api.createChatFolder(owner, n);
       setMade(folder);
       onFolderCreated(folder);
       await onMove(session.id, folder.id);
-      onClose();
+      if (alive.current) onClose();
     } catch (e) {
+      if (!alive.current) return;
       setErr((e as Error).message);
       setBusy(false);
     }

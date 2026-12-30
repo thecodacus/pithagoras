@@ -12,7 +12,7 @@ import { StatusDot, workingText } from "./StatusDot";
 import { TitleInput } from "./TitleInput";
 import { ChatsHeading, FolderTree } from "./FolderTree";
 import { RowsSkeleton } from "./Skeleton";
-import { folderFrom, folderKeys, hasMoreThanHome, folderName, folderNameOf, groupByFolder, ownerKeyOf, sortFolders, type Places } from "../session-folders";
+import { filterFolderMatches, folderFrom, folderKeys, folderSessions, hasMoreThanHome, folderName, folderNameOf, groupByFolder, ownerKeyOf, sortFolders, type Places } from "../session-folders";
 import { useFolderPrefs, useOpenFolders } from "../use-session-folders";
 import { keep, useFlip } from "../motion";
 import { useNow } from "../use-now";
@@ -110,7 +110,10 @@ export const SessionsPage = memo(function SessionsPage({
 
   const { grouping, sort, order, setGrouping, setSort, move } = useFolderPrefs();
   const hasPlaces = !!places && hasMoreThanHome(places);
-  const folders = useMemo(() => (places ? sortFolders(groupByFolder(matches, places), sort, order) : []), [matches, places, sort, order]);
+  const folders = useMemo(() => {
+    const grouped = places ? sortFolders(groupByFolder(matches, places), sort, order) : [];
+    return query.trim() ? filterFolderMatches(grouped, (f) => f.sessions.length > 0) : grouped;
+  }, [matches, places, sort, order, query]);
   const [params, setParams] = useSearchParams();
   /** The one folder shown, with all its chats, when a link or its filter asked for it. */
   const asked = params.get("folder");
@@ -426,12 +429,12 @@ export const SessionsPage = memo(function SessionsPage({
             </p>
           ) : byFolder ? (
             <div className="mt-2">
-              {searching && folders.every((f) => f.sessions.length === 0 && (f.children ?? []).every((c) => c.sessions.length === 0)) && (
+              {searching && folders.length === 0 && (
                 <p className="py-12 text-center text-sm text-fg-subtle">{t("Nothing matches that.")}</p>
               )}
               <FolderTree
                 size="md"
-                folders={searching ? folders.filter((f) => f.sessions.length > 0 || (f.children ?? []).some((c) => c.sessions.length > 0)) : folders}
+                folders={folders}
                 isOpen={openFolders.isOpen}
                 onToggle={openFolders.toggle}
                 running={(s) => familyRunning(s, all.under.get(s.id))}
@@ -450,9 +453,9 @@ export const SessionsPage = memo(function SessionsPage({
                 )}
               >
                 {(f) =>
-                  f.sessions.length === 0 ? (
+                  folderSessions(f).length === 0 ? (
                     <p className="px-3 py-1 text-xs text-fg-faint">{t("No chats yet.")}</p>
-                  ) : (
+                  ) : f.sessions.length === 0 ? null : (
                     <ul className="space-y-1">{f.sessions.map(family)}</ul>
                   )
                 }

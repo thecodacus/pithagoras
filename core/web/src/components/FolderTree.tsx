@@ -2,7 +2,7 @@ import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type Poin
 import { LuBot, LuChevronRight, LuFolder, LuFolderOpen, LuFolderSearch, LuFolderTree, LuGripVertical, LuHouse, LuList, LuPlus } from "react-icons/lu";
 import type { SessionStatus } from "../api";
 import { followPointer } from "../pointer-drag";
-import { HOME, folderName, type Folder, type FolderSort } from "../session-folders";
+import { HOME, folderName, folderSessions, type Folder, type FolderSort } from "../session-folders";
 import type { Grouping } from "../use-session-folders";
 import { Select } from "./Select";
 import { StatusDot } from "./StatusDot";
@@ -149,7 +149,7 @@ export function FolderTree<S extends { status: SessionStatus }>({
         // Where the line shows: before the folder that would come after the one carried.
         const before = drag && !carried && drag.to === other;
         if (!carried) other++;
-        const running = !open && f.sessions.some(runs);
+        const running = !open && folderSessions(f).some(runs);
         // The house marks the agent that New starts chats with; every other agent's home is a bot. A server that does not say
         // which that is (no `newChats`) keeps the house on the first agent's.
         const Icon = f.kind === "home" ? ((f.newChats ?? f.key === HOME) ? LuHouse : LuBot) : f.kind === "elsewhere" ? LuFolderSearch : open ? LuFolderOpen : LuFolder;

@@ -45,6 +45,11 @@ export type Folder<S> = {
   children?: Folder<S>[];
 };
 
+/** Every chat a folder shows, including the chats gathered in its child folders. */
+export function folderSessions<S>(folder: Folder<S>): S[] {
+  return [...folder.sessions, ...(folder.children ?? []).flatMap((child) => folderSessions(child))];
+}
+
 /**
  * What a folder is called where it is shown: an agent's home and a project as
  * they are named, and a chat folder after the name it was given, Home (from a
@@ -74,9 +79,6 @@ export type Places = {
 const agentsOf = (places: Places): PlaceAgent[] =>
   places.agents?.length ? [...places.agents] : places.home ? [{ id: "home", name: "", home: places.home }] : [];
 
-/** Whether there is more than one place to gather chats in: a project, or a second agent's home. */
-export const hasMoreThanHome = (places: Places) => places.projects.length > 0 || agentsOf(places).length > 1;
-
 /**
  * The projects that are folders of their own: not one that is an agent's
  * home, which a home made inside the workspace root would be listed as.
@@ -84,6 +86,16 @@ export const hasMoreThanHome = (places: Places) => places.projects.length > 0 ||
 const projectsOf = (places: Places) => {
   const homes = new Set([places.home, ...agentsOf(places).map((a) => a.home)]);
   return places.projects.filter((p) => !homes.has(p.path));
+};
+
+/** Whether there is more than one place to gather chats in, including a chat folder of a place. */
+export const hasMoreThanHome = (places: Places) => {
+  const agents = agentsOf(places);
+  const owners = new Set([
+    ...agents.map((a) => `agent:${a.id}`),
+    ...projectsOf(places).map((p) => projectKey(p.name)),
+  ]);
+  return places.projects.length > 0 || agents.length > 1 || (places.folders ?? []).some((f) => owners.has(f.owner));
 };
 
 /** The keys of every folder there can be with these places: the agents' homes, the projects, the chat folders, and Elsewhere. */
@@ -226,7 +238,7 @@ function gatherFolders<S extends { updated_at: string; folder?: string | null }>
  * that name it per chat (the Sessions page's rows, the search) instead of its path.
  * "" until the places are known.
  */
-export function folderNameOf<S extends { id: string; workspace: string; updated_at: string }>(
+export function folderNameOf<S extends { id: string; workspace: string; updated_at: string; parent?: string }>(
   sessions: readonly S[],
   places: Places | null | undefined,
 ): (s: S) => string {
@@ -237,7 +249,28 @@ export function folderNameOf<S extends { id: string; workspace: string; updated_
       // The chats gathered in one of the person's own folders: named after the folder they are gathered in.
       for (const child of f.children ?? []) for (const s of child.sessions) names.set(s.id, child.name);
     }
+  // A sub-chat is shown under its parent, not in its own folder row. If the
+  // child was moved on its own, its folder must not make search show it in a
+  // different place from the family. An orphan is listed on its own and keeps
+  // its own folder name.
+  const byId = new Map(sessions.map((s) => [s.id, s]));
+  for (const s of sessions) {
+    const parent = s.parent ? byId.get(s.parent) : undefined;
+    if (parent) names.set(s.id, names.get(parent.id) ?? "");
+  }
   return (s) => names.get(s.id) ?? "";
+}
+
+/**
+ * During a search, keep only folders with a match. A child match keeps its
+ * parent, but sibling child folders without a match are not drawn.
+ */
+export function filterFolderMatches<S>(
+  folders: readonly Folder<S>[],
+  hasMatch: (folder: Folder<S>) => boolean,
+): Folder<S>[] {
+  const visible = folders.map((f) => ({ ...f, children: f.children?.filter((child) => hasMatch(child)) }));
+  return visible.filter((f) => hasMatch(f) || (f.children?.length ?? 0) > 0);
 }
 
 /** How the folders are ordered: by their latest chat, by name, or as they were put. */

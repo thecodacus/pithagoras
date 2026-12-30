@@ -7,6 +7,7 @@ import { GUARD_RULE_NAMES } from "./pi/guard-rule-names.js";
 import { BUILT_IN_SET, PI_BUILT_IN_TOOLS, defaultsFor, lazyToolEntry, toolEnabled, toolSetOf } from "./tool-policy.js";
 import { DEFAULT_LIMITS, guessTokens, isLazy, parseMarks, resolveThreshold, type LazyHead, type Limits, type Mark, type Marks, type Resolution, type SizedTool } from "./tool-lazy.js";
 import { projectOf, workspaceRoot } from "./workspaces.js";
+import { listProjects } from "./projects.js";
 import { connectingServers, onMcpWritten, readMcpFile, serversAndBrowsers } from "./api/mcp.js";
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, rmdirSync } from "node:fs";
 import path from "node:path";
@@ -1444,6 +1445,8 @@ export function createSession(row: {
   id: string;
   title: string;
   workspace: string;
+  /** The person's folder this chat is gathered in, if it has one. */
+  folder?: string | null;
   executor: string;
   kind?: "task" | "agent" | "routine" | "heartbeat";
   channel_slug?: string | null;
@@ -1467,13 +1470,14 @@ export function createSession(row: {
 }): void {
   getDb()
     .prepare(
-      `INSERT INTO sessions (id, title, workspace, executor, kind, channel_slug, channel_key, routine_slug, auto_title,
+      `INSERT INTO sessions (id, title, workspace, folder, executor, kind, channel_slug, channel_key, routine_slug, auto_title,
                              parent_id, listed, creator, unattended, tools_from, role, last_person_key, mode, provider, model, thinking_level, tools_off, tools_on)
-       VALUES (@id, @title, @workspace, @executor, @kind, @channel_slug, @channel_key, @routine_slug, @auto_title,
+       VALUES (@id, @title, @workspace, @folder, @executor, @kind, @channel_slug, @channel_key, @routine_slug, @auto_title,
                @parent_id, @listed, @creator, @unattended, @tools_from, @role, @last_person_key, @mode, @provider, @model, @thinking_level, @tools_off, @tools_on)`
     )
     .run({
       kind: "task",
+      folder: null,
       auto_title: 0,
       channel_slug: null,
       channel_key: null,
@@ -3170,15 +3174,20 @@ export function setSessionFolder(id: string, folder: string | null): void {
 export function folderOwnerOf(workspace: string | null | undefined): string | null {
   if (!workspace) return null;
   const at = path.resolve(workspace);
-  // The deepest home that holds it; homes cannot hold each other, but the sort
-  // costs nothing and says the same as ownerKeyOf's, homes before projects.
-  const home = agentHomes()
-    .filter((a) => isWithinText(a.home, at))
-    .sort((a, b) => b.home.length - a.home.length)[0];
-  const project = projectOf(workspace);
-  if (!home) return project ? `project:${project}` : null;
-  const held = project ? path.join(workspaceRoot(), project) : null;
-  return held && held.length > home.home.length ? `project:${project}` : `agent:${home.id}`;
+  const homes = agentHomes().filter((a) => a.home);
+  // The web groups by the paths it was given, not by where a link really leads.
+  // Use the same textual paths here: a link inside a project is still in that
+  // project for the folder the person sees, even when it points at another one.
+  const root = workspaceRoot();
+  const homePaths = new Set([agentHomePath(), ...homes.map((a) => a.home)]);
+  const projects = existsSync(root)
+    ? listProjects(root).filter((p) => !homePaths.has(path.resolve(p.path)))
+    : [];
+  const owners = [
+    ...homes.map((a) => ({ owner: `agent:${a.id}`, path: a.home })),
+    ...projects.map((p) => ({ owner: `project:${p.name}`, path: p.path })),
+  ].sort((a, b) => b.path.length - a.path.length);
+  return owners.find((owner) => isWithinText(owner.path, at))?.owner ?? null;
 }
 
 /**

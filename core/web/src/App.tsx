@@ -246,13 +246,23 @@ function Shell({
   const [sessionsAsked, setSessionsAsked] = useState(false);
   const { places, reload: reloadPlaces, addFolder } = usePlaces(sessions, sessionsAsked);
 
-  /** Lists asked for, by number: only the latest answer is drawn. One asked for before a change made here (a move, say) can arrive after it, and would set back what the change already showed. */
+  /**
+   * List requests are numbered. A response is drawn only if it is newer than
+   * the last response drawn and was not invalidated by a local change. An
+   * older response may still be the best one when a newer request failed.
+   */
   const listAsks = useRef(0);
-  const refreshSessions = useCallback(async () => {
+  const listApplied = useRef(0);
+  const listInvalidated = useRef(0);
+  const refreshSessions = useCallback(async (invalidate = false) => {
+    if (invalidate) listInvalidated.current = listAsks.current;
     const n = ++listAsks.current;
     const r = await api.sessions();
-    // Superseded by a later ask: what it says is not the latest, and not this state's to change.
-    if (n !== listAsks.current) return r.sessions;
+    // An older response cannot set back a newer applied response, or a local
+    // change made after it was asked for. It can still fill in after a newer
+    // request failed, when no newer response has been applied.
+    if (n <= listInvalidated.current || n < listApplied.current) return r.sessions;
+    listApplied.current = n;
     // What is installed changed since the page last went through it, wherever it was changed: it goes through it again.
     followInstalled(r.extensions);
     // Kept as it was when it says the same: a list asked for every few seconds is
@@ -268,7 +278,7 @@ function Shell({
   /** A chat started in `workspace`, or where "New" goes (the agent picked for new chats) without one, and opened. */
   const startChat = useStable(async (workspace?: string) => {
     const s = await api.createSession(workspace);
-    await refreshSessions();
+    await refreshSessions(true);
     setMobileNav(false);
     navigate(`/s/${s.id}`);
   });
@@ -399,7 +409,7 @@ function Shell({
           // working or never stopped, and the activity line ran forever.
           setOther((prev) => (prev?.id === sessionId && prev.status !== status ? { ...prev, status } : prev));
         }
-        refreshSessions().catch(() => {});
+        refreshSessions(true).catch(() => {});
       };
       // Dialogs an extension is blocking on. notify/setStatus/setWidget are
       // one-way and must not open a modal.
@@ -651,7 +661,7 @@ function Shell({
     // It need not be listed: a sub-chat an extension keeps out of the list is fetched by its id (`active`).
     const open = sessionId === id || active?.parent === id;
     await api.deleteSession(id);
-    const list = await refreshSessions();
+    const list = await refreshSessions(true);
     // A sub-chat gone takes its page back to its chat, if that is listed; a chat gone, to the latest chat of its own.
     const parent = gone?.parent;
     const next = parent && sessions.some((s) => s.id === parent) ? parent : splitSubChats(list).top[0]?.id;
@@ -659,11 +669,11 @@ function Shell({
   });
   const onRenameChat = useStable(async (id: string, title: string) => {
     await api.renameSession(id, title);
-    refreshSessions();
+    refreshSessions(true);
   });
   const onPin = useStable(async (id: string, pinned: boolean) => {
     await api.pinSession(id, pinned);
-    refreshSessions();
+    refreshSessions(true);
   });
   const onOpenSettings = useStable(() => navigate(sessionId ? `/s/${sessionId}/settings/general` : "/settings/general"));
   const openUpdate = useStable(() => navigate(sessionId ? `/s/${sessionId}/settings/about` : "/settings/about"));
@@ -677,7 +687,7 @@ function Shell({
   const openChat = useStable((id: string) => navigate(`/s/${id}`));
   const deleteListed = useStable(async (id: string) => {
     await api.deleteSession(id);
-    await refreshSessions();
+    await refreshSessions(true);
   });
   const deleteListedMany = useStable(async (ids: string[]) => {
     const failed: { id: string; error: string }[] = [];
@@ -690,7 +700,7 @@ function Shell({
       }
     }
     // Deleted by now, and shown so, whether or not the list then loads.
-    await refreshSessions().catch(() => {});
+    await refreshSessions(true).catch(() => {});
     return failed;
   });
   const renameListed = useStable(async (id: string, title: string) => {
@@ -698,7 +708,7 @@ function Shell({
     // Saved by now, and shown so, whether or not the list then loads:
     // a list that fails to load is not a rename that failed.
     setSessions((all) => all.map((s) => (s.id === id ? { ...s, title } : s)));
-    await refreshSessions().catch(() => {});
+    await refreshSessions(true).catch(() => {});
   });
   // The chat being gathered in one of the folders of its home or project (see MoveFolderDialog).
   const [moving, setMoving] = useState<Session | null>(null);
@@ -713,8 +723,8 @@ function Shell({
     reloadPlaces();
     // Best-effort, and not waited for: the move is saved and shown already, and
     // a list still on its way does not hold the dialog. One asked for before
-    // the move is not drawn when it comes (see listAsks).
-    refreshSessions().catch(() => {});
+    // the move is not drawn when it comes (see listInvalidated).
+    refreshSessions(true).catch(() => {});
   });
 
   return (
@@ -787,11 +797,11 @@ function Shell({
             onOpenChat={(id) => navigate(`/s/${id}`)}
             onNewChat={async (workspace) => {
               const s = await api.createSession(workspace);
-              await refreshSessions();
+              await refreshSessions(true);
               navigate(`/s/${s.id}`);
             }}
             onChanged={() => {
-              refreshSessions();
+              refreshSessions(true);
               reloadPlaces();
             }}
           />
@@ -830,12 +840,12 @@ function Shell({
             }}
             onSend={async (msg, options) => {
               await api.prompt(active.id, msg, options);
-              refreshSessions();
+              refreshSessions(true);
             }}
             versions={versions}
             onEditMessage={async (seq, message) => {
               await api.editMessage(active.id, seq, message);
-              refreshSessions();
+              refreshSessions(true);
             }}
             onDeleteMessage={async (seq) => {
               await api.deleteMessage(active.id, seq);
@@ -845,19 +855,19 @@ function Shell({
             }}
             onSendQueuedNow={async (seq) => {
               await api.sendQueuedNow(active.id, seq);
-              refreshSessions();
+              refreshSessions(true);
             }}
             onAbort={async () => {
               await api.abort(active.id);
-              refreshSessions();
+              refreshSessions(true);
             }}
             onRename={async (title) => {
               await api.renameSession(active.id, title);
-              await refreshSessions();
+              await refreshSessions(true);
             }}
             onSetMode={async (mode, confirmed) => {
               await api.setMode(active.id, mode, confirmed);
-              await refreshSessions();
+              await refreshSessions(true);
             }}
             onOpenNavigation={() => setMobileNav(true)}
             parentTitle={active.parent ? sessions.find((s) => s.id === active.parent)?.title : undefined}
@@ -867,12 +877,12 @@ function Shell({
               } else if (name === "new" || name === "clear") {
                 // A fresh chat in the same project, or in Home.
                 const s = await api.createSession(active.workspace);
-                await refreshSessions();
+                await refreshSessions(true);
                 setMobileNav(false);
                 navigate(`/s/${s.id}`);
               } else if (name === "name" && args.trim()) {
                 await api.renameSession(active.id, args.trim());
-                refreshSessions();
+                refreshSessions(true);
               }
             }}
           />
@@ -897,7 +907,7 @@ function Shell({
 
       {/* Gathering a chat in one of the folders of its home or project: only where there is one to gather it in. */}
       {moving && places && ownerKeyOf(moving, places) && (
-        <MoveFolderDialog session={moving} places={places} onClose={() => setMoving(null)} onMove={moveChat} onFolderCreated={addFolder} />
+        <MoveFolderDialog key={moving.id} session={moving} places={places} onClose={() => setMoving(null)} onMove={moveChat} onFolderCreated={addFolder} />
       )}
 
       {/* Their code is fetched when one opens, and a file that is gone must not take the portal with it. */}
@@ -917,7 +927,7 @@ function Shell({
             onClose={() => setSetup(false)}
             onStartChat={async () => {
               const s = await api.createSession();
-              await refreshSessions();
+              await refreshSessions(true);
               navigate(`/s/${s.id}`);
             }}
           />

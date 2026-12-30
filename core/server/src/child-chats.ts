@@ -128,6 +128,7 @@ export function newChildChat(options: unknown, creator: string): SessionRow {
     id,
     title,
     workspace: parent.workspace,
+    folder: parent.folder,
     executor: parent.executor,
     kind: "task",
     parent_id: parent.id,

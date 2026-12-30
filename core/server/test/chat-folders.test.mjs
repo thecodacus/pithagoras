@@ -1,6 +1,6 @@
 import { test, before } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync } from "node:fs";
+import { mkdirSync, symlinkSync } from "node:fs";
 import path from "node:path";
 import { freePort, inProcessHome, serverEnv, startServer } from "./server-harness.mjs";
 
@@ -13,6 +13,7 @@ import { freePort, inProcessHome, serverEnv, startServer } from "./server-harnes
  */
 const home = inProcessHome("pithagoras-chat-folders-");
 const { createSession, folderOwnerOf, getDb } = await import("../dist/db.js");
+const { newChildChat } = await import("../dist/child-chats.js");
 const workspace = process.env.WORKSPACE_ROOT;
 // A project to gather chats in, and a chat of the workspace root itself: one with no owner, listed under Elsewhere.
 const site = path.join(workspace, "site");
@@ -161,6 +162,18 @@ test("the folder owner is the deepest place that holds the chat, as the web gath
   }
 });
 
+test("folder ownership follows the stored path through a link, as the web gathers it", async () => {
+  const notes = path.join(workspace, "notes");
+  mkdirSync(notes, { recursive: true });
+  const linked = path.join(site, "linked");
+  symlinkSync(notes, linked, "dir");
+  assert.equal(folderOwnerOf(linked), "project:site");
+  const chat = await newChat(linked);
+  const drafts = await newFolder("project:site", "Linked drafts");
+  assert.equal((await move(chat.id, drafts.id)).status, 200);
+  assert.equal(await folderOf(chat.id), drafts.id);
+});
+
 test("a refused folder leaves the title and the pin as they were", async () => {
   const chat = await newChat();
   const drafts = await newFolder("project:site", "Whole drafts");
@@ -202,6 +215,15 @@ test("a child is gathered with its chat, and moving the child alone leaves the c
   assert.equal((await move("kid", null)).status, 200);
   assert.equal(await folderOf("kid"), null);
   assert.equal(await folderOf(chat.id), trips.id, "the chat is gathered where it was, whatever a child does");
+});
+
+test("a child made after its chat moved inherits the folder", async () => {
+  const chat = await newChat();
+  const trips = await newFolder(`agent:${firstAgent}`, "Later kid trips");
+  assert.equal((await move(chat.id, trips.id)).status, 200);
+  const kid = newChildChat({ parent: chat.id, title: "Made after the move" }, "helper");
+  assert.equal(kid.folder, trips.id);
+  assert.equal(await folderOf(kid.id), trips.id);
 });
 
 test("a chat that is no chat is unknown", async () => {
