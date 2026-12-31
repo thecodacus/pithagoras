@@ -25,7 +25,7 @@ import { filterSessions } from "../session-filter";
 import { isEscape } from "../shortcuts";
 import { pick, useFlip, useLeaveRef } from "../motion";
 import { useDismiss } from "../use-dismiss";
-import { HOME, folderKeys, hasMoreThanHome, folderName, folderNameOf, groupByFolder, sortFolders, type Places } from "../session-folders";
+import { HOME, filterFolderMatches, folderKeys, folderSessions, hasMoreThanHome, folderName, folderNameOf, groupByFolder, ownerKeyOf, sortFolders, type Places } from "../session-folders";
 import { useFolderPrefs, useOpenFolders } from "../use-session-folders";
 import { t, useLanguage } from "../i18n";
 import { titleOf, useSlot, type Registered } from "../extensions/slots";
@@ -64,6 +64,7 @@ export const Sidebar = memo(function Sidebar({
   onDelete,
   onRename,
   onPin,
+  onMoveFolder,
   onOpenSettings,
   onNavigate,
   onOpenFolder,
@@ -82,6 +83,8 @@ export const Sidebar = memo(function Sidebar({
   onDelete: (id: string) => Promise<void>;
   onRename: (id: string, title: string) => Promise<void>;
   onPin: (id: string, pinned: boolean) => Promise<void>;
+  /** Asks which folder to gather a chat in; only where its home or project has any (see MoveFolderDialog). */
+  onMoveFolder?: (s: Session) => void;
   onOpenSettings: () => void;
   onNavigate: (to: Destination) => void;
   /** The Sessions page, showing only the chats in the folder `key` (see session-folders). */
@@ -140,6 +143,11 @@ export const Sidebar = memo(function Sidebar({
   }, [all, sessions, searching, query, byFolder, places]);
   const pinned = found.filter((s) => s.pinned);
   const recents = found.filter((s) => !s.pinned);
+  // Which chats have a home or a project to be gathered in: not one in Elsewhere (see ownerKeyOf).
+  const movable = useMemo(
+    () => (places ? new Set(sessions.filter((s) => ownerKeyOf(s, places)).map((s) => s.id)) : new Set<string>()),
+    [sessions, places],
+  );
   // A search looks through all of them, not only the dozen that are listed.
   const shownRecents = searching ? recents : recents.slice(0, RECENTS_LIMIT);
 
@@ -148,10 +156,19 @@ export const Sidebar = memo(function Sidebar({
   // top rather than in it (`listed`).
   const { folders, listed } = useMemo(() => {
     const all = byFolder && places ? sortFolders(groupByFolder(found, places), sort, order) : [];
-    const listed = new Map(all.map((f) => [f.key, f.sessions.filter((s) => !s.pinned)]));
+    // The chats a folder lists, the ones gathered in its chat folders under them (see session-folders).
+    const chatsOf = (f: (typeof all)[number]) => f.sessions.filter((s) => !s.pinned);
+    const listed = new Map(
+      all.flatMap((f) => [
+        [f.key, chatsOf(f)] as const,
+        ...(f.children ?? []).map((c) => [c.key, chatsOf(c)] as const),
+      ]),
+    );
+    const anyListed = (f: (typeof all)[number]) => listed.get(f.key)!.length > 0 || (f.children ?? []).some((c) => listed.get(c.key)!.length > 0);
+    const visible = searching ? filterFolderMatches(all, (f) => listed.get(f.key)!.length > 0) : all;
     return {
       // Elsewhere is only there for chats to show in it; searching, only the folders with a match are.
-      folders: all.filter((f) => (f.kind !== "elsewhere" && !searching) || listed.get(f.key)!.length > 0),
+      folders: visible.filter((f) => (f.kind !== "elsewhere" && !searching) || anyListed(f)),
       listed,
     };
   }, [byFolder, found, places, sort, order, searching]);
@@ -163,15 +180,24 @@ export const Sidebar = memo(function Sidebar({
   // The chat opened is in a folder that is open, however it was opened — once
   // for each chat opened and the folder it is in: a folder shut while its chat
   // is open stays shut, and a chat first put in Elsewhere, before its project
-  // was known, still has its project opened once it is.
-  const activeFolder = useMemo(() => folders.find((f) => listed.get(f.key)!.some((s) => s.id === activeTop))?.key, [folders, listed, activeTop]);
+  // was known, still has its project opened once it is. A chat gathered in one
+  // of the person's folders opens that folder and the home or project above it:
+  // one of them shut would keep the chat from being drawn at all.
+  const activeFolders = useMemo(() => {
+    for (const f of folders) {
+      if (listed.get(f.key)!.some((s) => s.id === activeTop)) return [f.key];
+      const child = (f.children ?? []).find((c) => listed.get(c.key)!.some((s) => s.id === activeTop));
+      if (child) return [f.key, child.key];
+    }
+    return [];
+  }, [folders, listed, activeTop]);
   const openedFor = useRef<string | null>(null);
   useEffect(() => {
-    const opened = `${activeId}\n${activeFolder}`;
-    if (!activeFolder || openedFor.current === opened) return;
+    const opened = `${activeId}\n${activeFolders.join("\n")}`;
+    if (!activeFolders.length || openedFor.current === opened) return;
     openedFor.current = opened;
-    openFolders.set(activeFolder, true);
-  }, [activeId, activeFolder]);
+    for (const key of activeFolders) openFolders.set(key, true);
+  }, [activeId, activeFolders]);
   // A chat's sub-chats are shut until opened, and open while one of them works or waits for you; the one opened is
   // shown the way its folder is, once for each time it is opened.
   const parents = useMemo(() => [...all.under.keys()], [all]);
@@ -195,7 +221,7 @@ export const Sidebar = memo(function Sidebar({
   // Rows slide to their new places, and new ones come in (see motion.ts): not
   // while a search is typed, which moves them with every key.
   // A chat's sub-chats are rows of their own once shown, after it.
-  const rowsOrder = [byFolder ? "folders" : "recents", ...pinned, "|", ...(byFolder ? folders.flatMap((f) => listed.get(f.key)!) : shownRecents)]
+  const rowsOrder = [byFolder ? "folders" : "recents", ...pinned, "|", ...(byFolder ? folders.flatMap((f) => [...(f.children ?? []).flatMap((c) => listed.get(c.key)!), ...listed.get(f.key)!]) : shownRecents)]
     .flatMap((s) => (typeof s === "string" ? [s] : [s.id, ...subsShown(s.id).map((c) => c.id)]))
     .join();
   const list = useFlip<HTMLDivElement>(rowsOrder, searching);
@@ -219,6 +245,8 @@ export const Sidebar = memo(function Sidebar({
       onRename={onRename}
       onDelete={onDelete}
       onPin={onPin}
+      onMoveFolder={onMoveFolder}
+      canMove={movable.has(s.id)}
       onError={setStartError}
     />
   );
@@ -359,13 +387,14 @@ export const Sidebar = memo(function Sidebar({
             >
               {(f) => {
                 const chats = listed.get(f.key)!;
+                const childHasChats = (f.children ?? []).some((child) => folderSessions(child).length > 0);
                 const first = searching ? chats : chats.slice(0, FOLDER_LIMIT);
                 // The chat that is open is listed, however far down its folder it is: or the chat it is a sub-chat of.
                 const open = first.some((s) => s.id === activeTop) ? null : chats.find((s) => s.id === activeTop);
                 const shown = open ? [...first, open] : first;
                 return (
                   <>
-                    {chats.length === 0 && (
+                    {chats.length === 0 && !childHasChats && (
                       <p className="px-2.5 py-1 text-xs text-fg-faint">{f.sessions.length ? t("Only pinned chats, above.") : t("No chats yet.")}</p>
                     )}
                     {shown.map(item)}
@@ -679,6 +708,8 @@ function SessionItem({
   onRename,
   onDelete,
   onPin,
+  onMoveFolder,
+  canMove,
   onError,
 }: {
   session: Session;
@@ -693,6 +724,8 @@ function SessionItem({
   onRename: (id: string, title: string) => Promise<void>;
   onDelete: (id: string) => Promise<void>;
   onPin: (id: string, pinned: boolean) => Promise<void>;
+  onMoveFolder?: (s: Session) => void;
+  canMove: boolean;
   onError: (message: string | null) => void;
 }) {
   const [renaming, setRenaming] = useState(false);
@@ -743,7 +776,7 @@ function SessionItem({
 
         {/* Without a mouse there is no hover: the open chat's row keeps them. */}
         <div className={`ml-auto hidden shrink-0 items-center gap-0.5 group-focus-within:flex group-hover:flex ${active ? "[@media(hover:none)]:flex" : ""}`}>
-          <SessionActions session={s} subChats={subChats} nested={nested} small onPin={onPin} onStartRename={() => setRenaming(true)} onDelete={onDelete} onError={onError} />
+          <SessionActions session={s} subChats={subChats} nested={nested} small onPin={onPin} onStartRename={() => setRenaming(true)} onDelete={onDelete} onMoveFolder={onMoveFolder} canMove={canMove} onError={onError} />
         </div>
       </div>
     </div>

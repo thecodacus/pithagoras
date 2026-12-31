@@ -18,13 +18,15 @@ import { freePort, inProcessHome } from "./server-harness.mjs";
 // src/schema-version.ts (once for the release, not once for each change),
 // pin the new version and fingerprint here, and have an upgrade test for what
 // changed (below) that starts from a database made before it.
-const PINNED = { version: 16, fingerprint: "883e02458ea38ea3ed30a993b1c3c14e1cc53d88406409b15cdcc7f2a465ed3c" };
-/** The schema 16 had before a routine could set a limit of its own on a run: a portal built from it is at version 16, and gets the column when it starts. */
-const V16_WITHOUT_ROUTINE_TIMEOUT = "a62e9d26db4cbd874add924a1ccb9f5a32d4a5cd20aa0ebb002d66ff4a3d2785";
-/** The schema 16 had before a chat froze what is lazy in it, and a mode or an agent could keep tools in the model's list: a portal built from it is at version 16, and gets the columns when it starts. */
-const V16_WITHOUT_LAZY_HEAD = "4881a2f81ac22f97f43990ab83a069821ebf03e86ec21bb7c9603d5a7bc4a0db";
-/** The schema 16 had before a mode could set a temperature: a portal built from it is at version 16, and gets the column when it starts. */
-const V16_WITHOUT_TEMPERATURE = "ba52cad83d268b2700843d8970a6f880eaa924ae3076b3ab66414b2af22eeb1a";
+const PINNED = { version: 17, fingerprint: "891bccbf6331678e84f31865e81c889d444670e387e5deaa06f531b6954bcfe5" };
+/** The schema 17 without a routine's limit of its own on a run: a portal built from it is at version 17, and gets the column when it starts. */
+const V17_WITHOUT_ROUTINE_TIMEOUT = "e4d1b8dec2b1812fd5c33b6edc8f1a17523559d261bef5483ca03bbb7dbd654a";
+/** The schema 17 without a chat's frozen lazy tools, and a mode's or an agent's kept tools: a portal built from it is at version 17, and gets the columns when it starts. */
+const V17_WITHOUT_LAZY_HEAD = "173030682549899ddace38bf4b8bede52dd67a1bc470bc558b4b357cb303f6dd";
+/** The schema 17 without a mode's temperature: a portal built from it is at version 17, and gets the column when it starts. */
+const V17_WITHOUT_TEMPERATURE = "2b90c94ff8fb8e5841a5cebd52c093cc8f783e593534c4c616e49de8b52b4e62";
+/** The schema of version 16, the one pinned before: no folders to gather the chats of a home or a project in. */
+const V16_FINGERPRINT = "883e02458ea38ea3ed30a993b1c3c14e1cc53d88406409b15cdcc7f2a465ed3c";
 /** The schema of version 15, the one pinned before: no chat is one nobody attends, and every child takes its parent's tools. */
 const V15_FINGERPRINT = "830934df6dce1dd977d16b086c0bbe883bfc18a3463f84e9f22f31efa43fc0cd";
 /** The schema of version 14: no index on the questions a chat asked. */
@@ -45,7 +47,7 @@ const home = inProcessHome("pithagoras-schema-");
 const { SCHEMA_VERSION } = await import("../dist/schema-version.js");
 const { getDb } = await import("../dist/db.js");
 
-/** A database of the schema 16 had before a routine could set a limit of its own on a run, at `file`, open: a fresh one without that column. */
+/** A database of the schema 17 without a routine's limit of its own on a run, at `file`, open: a fresh one without that column. */
 function freshWithoutRoutineTimeout(file) {
   getDb().exec(`VACUUM INTO '${file}'`);
   const d = new Database(file);
@@ -53,24 +55,36 @@ function freshWithoutRoutineTimeout(file) {
   return d;
 }
 
-/** A database of the schema 16 had before a chat froze its lazy tools, at `file`, open: one without a routine's limit, and without those columns. */
+/** A database of the schema 17 without a chat's frozen lazy tools and kept tools, at `file`, open: one without a routine's limit, and without those columns. */
 function freshWithoutLazyHead(file) {
   const d = freshWithoutRoutineTimeout(file);
   d.exec("ALTER TABLE sessions DROP COLUMN lazy_head; ALTER TABLE chat_modes DROP COLUMN keep_direct; ALTER TABLE agent_tools DROP COLUMN keep_direct");
   return d;
 }
 
-/** A database of the schema 16 had before a mode could set a temperature, at `file`, open: a fresh one without that column. */
+/** A database of the schema 17 without a mode's temperature, at `file`, open: a fresh one without that column. */
 function freshWithoutTemperature(file) {
   const d = freshWithoutLazyHead(file);
   d.exec("ALTER TABLE chat_modes DROP COLUMN temperature");
   return d;
 }
 
-/** A database of the schema of version 15 at `file`, open: one whose chats are all attended and whose children take their parents' tools, and whose modes set no temperature. */
+/** A database of the schema of version 16 at `file`, open: one with no folders to gather the chats of a home or a project in. */
+function freshAt16(file) {
+  getDb().exec(`VACUUM INTO '${file}'`);
+  const d = new Database(file);
+  d.exec("DROP TABLE chat_folders; ALTER TABLE sessions DROP COLUMN folder;");
+  return d;
+}
+
+/** A database of the schema of version 15 at `file`, open: one of version 16, without everything added since version 15. */
 function freshAt15(file) {
-  const d = freshWithoutTemperature(file);
-  d.exec("ALTER TABLE sessions DROP COLUMN unattended; ALTER TABLE sessions DROP COLUMN tools_from;");
+  const d = freshAt16(file);
+  d.exec(
+    "ALTER TABLE sessions DROP COLUMN unattended; ALTER TABLE sessions DROP COLUMN tools_from;" +
+      "ALTER TABLE routines DROP COLUMN timeout_min; ALTER TABLE sessions DROP COLUMN lazy_head;" +
+      "ALTER TABLE chat_modes DROP COLUMN keep_direct; ALTER TABLE agent_tools DROP COLUMN keep_direct; ALTER TABLE chat_modes DROP COLUMN temperature;",
+  );
   return d;
 }
 
@@ -1666,6 +1680,32 @@ test("a database of version 15, or of 14, is backed up and given chats nobody at
   }
 });
 
+test("a database of version 16 is backed up and given the folders the chats of a home or a project are gathered in at schema 17, its chats kept as they were", async () => {
+  const dir = path.join(home, "folders-from-16");
+  mkdirSync(dir, { recursive: true });
+  const d = freshAt16(path.join(dir, "portal.db"));
+  d.pragma("user_version = 16");
+  assert.equal(schemaFingerprint(d), V16_FINGERPRINT, "the schema of version 16");
+  d.prepare("INSERT INTO sessions (id, title, workspace, kind) VALUES ('c1', 'Kites', '/w/site', 'task')").run();
+  d.prepare("INSERT INTO chat_modes (id, label, instructions, model) VALUES ('coder', 'Coder', 'Be exact.', 'm')").run();
+  d.close();
+  assert.deepEqual(upgradeCheck(path.join(dir, "portal.db")), { needed: true, from: 16 });
+  assert.match(await upgraded(dir), new RegExp(`upgrading the database from version 16 to ${SCHEMA_VERSION}`));
+  const backups = backupsIn(path.join(dir, "backups"));
+  assert.equal(backups.length, 1, "one backup, of version 16");
+  assert.match(path.basename(backups[0]), /^portal-v16-\d{8}-\d{6}\.db$/);
+
+  const now = new Database(path.join(dir, "portal.db"), { readonly: true });
+  try {
+    assert.deepEqual([now.pragma("user_version", { simple: true }), schemaFingerprint(now)], [SCHEMA_VERSION, PINNED.fingerprint]);
+    // Every chat is listed where its folder puts it, until it is gathered in one of the person's own.
+    assert.deepEqual(now.prepare("SELECT id, title, folder FROM sessions ORDER BY id").all(), [{ id: "c1", title: "Kites", folder: null }]);
+    assert.deepEqual(now.prepare("SELECT id, owner, name FROM chat_folders").all(), []);
+  } finally {
+    now.close();
+  }
+});
+
 // A portal at v0.2.0 (schema 11) that used the subagent tool, as v0.2.0 kept it: its settings in pi's settings.json, and
 // what each chat said its subagents run on in the database, beside chats of each kind, one in Code mode. One start takes
 // it through every step of 0.3.0 (12 to 16) with one backup, portal-v11-….db, and leaves both for the extension at their
@@ -1726,16 +1766,16 @@ test("a portal at v0.2.0 that used the subagent tool is brought to this version 
   assert.deepEqual(JSON.parse(readFileSync(left("subagent-chats", "models.json"), "utf8")), { c1: "provider-a/model-b", c2: "auto" });
 });
 
-test("a portal built before a mode could set a temperature, already at version 16, gets the column when it starts, its modes kept", async () => {
-  const dir = path.join(home, "temperature-at-16");
+test("a portal built before a mode could set a temperature, already at version 17, gets the column when it starts, its modes kept", async () => {
+  const dir = path.join(home, "temperature-at-17");
   mkdirSync(dir, { recursive: true });
   const d = freshWithoutTemperature(path.join(dir, "portal.db"));
-  d.pragma("user_version = 16");
-  assert.equal(schemaFingerprint(d), V16_WITHOUT_TEMPERATURE, "the schema 16 had before");
+  d.pragma("user_version = 17");
+  assert.equal(schemaFingerprint(d), V17_WITHOUT_TEMPERATURE, "the schema 17 without");
   d.prepare("INSERT INTO chat_modes (id, label, instructions) VALUES ('coder', 'Coder', 'Be exact.')").run();
   d.close();
   // Not an upgrade: the version is the one pinned, so nothing is backed up, and migrate() adds the column at the start.
-  assert.deepEqual(upgradeCheck(path.join(dir, "portal.db")), { needed: false, from: 16 });
+  assert.deepEqual(upgradeCheck(path.join(dir, "portal.db")), { needed: false, from: 17 });
   await upgraded(dir);
   assert.equal(existsSync(path.join(dir, "backups")), false);
   const now = new Database(path.join(dir, "portal.db"), { readonly: true });
@@ -1749,12 +1789,12 @@ test("a portal built before a mode could set a temperature, already at version 1
   }
 });
 
-test("a portal built before a chat froze its lazy tools, already at version 16, gets the columns when it starts, and what was marked lazy is a mark", async () => {
-  const dir = path.join(home, "lazy-head-at-16");
+test("a portal built before a chat froze its lazy tools, already at version 17, gets the columns when it starts, and what was marked lazy is a mark", async () => {
+  const dir = path.join(home, "lazy-head-at-17");
   mkdirSync(dir, { recursive: true });
   const d = freshWithoutLazyHead(path.join(dir, "portal.db"));
-  d.pragma("user_version = 16");
-  assert.equal(schemaFingerprint(d), V16_WITHOUT_LAZY_HEAD, "the schema 16 had before");
+  d.pragma("user_version = 17");
+  assert.equal(schemaFingerprint(d), V17_WITHOUT_LAZY_HEAD, "the schema 17 without");
   d.prepare("INSERT INTO sessions (id, title, workspace, kind) VALUES ('c1', 'Kites', '/w/site', 'task')").run();
   d.prepare("INSERT INTO chat_modes (id, label, instructions) VALUES ('coder', 'Coder', 'Be exact.')").run();
   d.prepare("INSERT INTO agent_tools (agent, tools_off, tools_on) VALUES ('home', 'bash', '')").run();
@@ -1763,7 +1803,7 @@ test("a portal built before a chat froze its lazy tools, already at version 16, 
   setting.run("tools_lazy", "pi-web\n<tool>web_fetch");
   d.close();
   // Not an upgrade: the version is the one pinned, so nothing is backed up, and migrate() adds the columns and the marks at the start.
-  assert.deepEqual(upgradeCheck(path.join(dir, "portal.db")), { needed: false, from: 16 });
+  assert.deepEqual(upgradeCheck(path.join(dir, "portal.db")), { needed: false, from: 17 });
   await upgraded(dir);
   assert.equal(existsSync(path.join(dir, "backups")), false);
   const now = new Database(path.join(dir, "portal.db"), { readonly: true });
@@ -1890,16 +1930,16 @@ test("a data folder of v0.1.0 that used every part is brought to this version in
   assert.deepEqual(understoryLeft(dir, "settings.json"), UNDERSTORY_KEPT);
 });
 
-test("a portal built before a routine could set a limit of its own on a run, already at version 16, gets the column when it starts, each routine on the default", async () => {
-  const dir = path.join(home, "routine-timeout-at-16");
+test("a portal built before a routine could set a limit of its own on a run, already at version 17, gets the column when it starts, each routine on the default", async () => {
+  const dir = path.join(home, "routine-timeout-at-17");
   mkdirSync(dir, { recursive: true });
   const d = freshWithoutRoutineTimeout(path.join(dir, "portal.db"));
-  d.pragma("user_version = 16");
-  assert.equal(schemaFingerprint(d), V16_WITHOUT_ROUTINE_TIMEOUT, "the schema 16 had before");
+  d.pragma("user_version = 17");
+  assert.equal(schemaFingerprint(d), V17_WITHOUT_ROUTINE_TIMEOUT, "the schema 17 without");
   d.prepare("INSERT INTO routines (id, slug, name, schedule, instructions) VALUES ('r1', 'nightly', 'Nightly build', '@daily', 'build it')").run();
   d.close();
   // Not an upgrade: the version is the one pinned, so nothing is backed up, and migrate() adds the column at the start.
-  assert.deepEqual(upgradeCheck(path.join(dir, "portal.db")), { needed: false, from: 16 });
+  assert.deepEqual(upgradeCheck(path.join(dir, "portal.db")), { needed: false, from: 17 });
   await upgraded(dir);
   assert.equal(existsSync(path.join(dir, "backups")), false);
   const now = new Database(path.join(dir, "portal.db"), { readonly: true });

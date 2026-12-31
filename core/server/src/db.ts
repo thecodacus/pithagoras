@@ -1,11 +1,13 @@
 import Database from "better-sqlite3";
+import { nanoid } from "nanoid";
 import { inTurnWithSettings, piAgentDir, piSetting, readPiSettings, readProjectPiSettings, updatePiSettingsNow } from "./pi-settings.js";
 import { packageIndex, packageKey, packageLabel, sourceOf, toolAvailability } from "./extension-switch.js";
 import { isLocalSource, localPackagePath } from "./features.js";
 import { GUARD_RULE_NAMES } from "./pi/guard-rule-names.js";
 import { BUILT_IN_SET, PI_BUILT_IN_TOOLS, defaultsFor, lazyToolEntry, toolEnabled, toolSetOf } from "./tool-policy.js";
 import { DEFAULT_LIMITS, guessTokens, isLazy, parseMarks, resolveThreshold, type LazyHead, type Limits, type Mark, type Marks, type Resolution, type SizedTool } from "./tool-lazy.js";
-import { projectOf } from "./workspaces.js";
+import { projectOf, workspaceRoot } from "./workspaces.js";
+import { listProjects } from "./projects.js";
 import { connectingServers, onMcpWritten, readMcpFile, serversAndBrowsers } from "./api/mcp.js";
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, rmdirSync } from "node:fs";
 import path from "node:path";
@@ -114,6 +116,11 @@ export interface SessionRow {
    * change under a conversation. Null before the chat has started one.
    */
   lazy_head: string | null;
+  /**
+   * The chat folder the person gathered it in (chat_folders), for tidiness only: the chat works where it was made to, in
+   * the workspace it carries. Null for a chat listed where its folder puts it.
+   */
+  folder: string | null;
 }
 
 /**
@@ -186,6 +193,18 @@ function schema(db: Database.Database): void {
     -- CREATE TABLE IF NOT EXISTS is a no-op against an existing table, so on an
     -- upgrade these columns do not exist yet at this point and indexing them
     -- fails — which took the server down until the migration had run.
+
+    -- The person's own folders to gather the chats of one agent's home or one
+    -- project in, for tidiness only: a chat still works where it was made to
+    -- (sessions.workspace), and the folder it is listed in follows that. The
+    -- owner is the key the web gathers folders by, "agent:<id>" or
+    -- "project:<name>"; folders of an owner that is gone are not listed.
+    CREATE TABLE IF NOT EXISTS chat_folders (
+      id TEXT PRIMARY KEY,
+      owner TEXT NOT NULL,
+      name TEXT NOT NULL,
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
 
 
     -- Every event pi emits is appended here. This is what makes the portal
@@ -1208,6 +1227,8 @@ function migrate(d: Database.Database): void {
   if (!names.includes("parent_id")) d.exec("ALTER TABLE sessions ADD COLUMN parent_id TEXT");
   if (!names.includes("listed")) d.exec("ALTER TABLE sessions ADD COLUMN listed INTEGER NOT NULL DEFAULT 1");
   if (!names.includes("creator")) d.exec("ALTER TABLE sessions ADD COLUMN creator TEXT");
+  // The chat folder a chat is gathered in (schema 17): every chat before was listed where its folder put it.
+  if (!names.includes("folder")) d.exec("ALTER TABLE sessions ADD COLUMN folder TEXT");
   // Chats nobody attends (schema 16): every chat before was one a person could answer in.
   if (!names.includes("unattended")) d.exec("ALTER TABLE sessions ADD COLUMN unattended INTEGER NOT NULL DEFAULT 0");
   // And whose tools a child chat starts from (schema 16): every child before took its parent's switches.
@@ -1424,6 +1445,8 @@ export function createSession(row: {
   id: string;
   title: string;
   workspace: string;
+  /** The person's folder this chat is gathered in, if it has one. */
+  folder?: string | null;
   executor: string;
   kind?: "task" | "agent" | "routine" | "heartbeat";
   channel_slug?: string | null;
@@ -1447,13 +1470,14 @@ export function createSession(row: {
 }): void {
   getDb()
     .prepare(
-      `INSERT INTO sessions (id, title, workspace, executor, kind, channel_slug, channel_key, routine_slug, auto_title,
+      `INSERT INTO sessions (id, title, workspace, folder, executor, kind, channel_slug, channel_key, routine_slug, auto_title,
                              parent_id, listed, creator, unattended, tools_from, role, last_person_key, mode, provider, model, thinking_level, tools_off, tools_on)
-       VALUES (@id, @title, @workspace, @executor, @kind, @channel_slug, @channel_key, @routine_slug, @auto_title,
+       VALUES (@id, @title, @workspace, @folder, @executor, @kind, @channel_slug, @channel_key, @routine_slug, @auto_title,
                @parent_id, @listed, @creator, @unattended, @tools_from, @role, @last_person_key, @mode, @provider, @model, @thinking_level, @tools_off, @tools_on)`
     )
     .run({
       kind: "task",
+      folder: null,
       auto_title: 0,
       channel_slug: null,
       channel_key: null,
@@ -1595,6 +1619,7 @@ export function updateSession(
       | "role"
       | "last_person_key"
       | "lazy_head"
+      | "folder"
     >
   >
 ): void {
@@ -3085,6 +3110,84 @@ export function agentHomes(): AgentHome[] {
   // In the order agents.ts lists them (listAgents), so a folder is told to the same agent either way.
   const rows = getDb().prepare("SELECT id, home FROM agents ORDER BY id = 'home' DESC, created_at ASC, name ASC").all() as AgentHome[];
   return rows.map((a) => ({ id: a.id, home: a.id === "home" ? agentHomePath() : a.home }));
+}
+
+/**
+ * Chat folders (schema 17): the person's own folders to gather the chats of one
+ * agent's home or one project in, for tidiness only. A chat works where it was
+ * made to, in the workspace it carries; the folder is where it is listed, and
+ * only one of the same owner holds it (see folderOwnerOf).
+ */
+export interface ChatFolderRow {
+  id: string;
+  owner: string;
+  name: string;
+}
+
+export function listChatFolders(): ChatFolderRow[] {
+  return getDb().prepare("SELECT id, owner, name FROM chat_folders ORDER BY name, id").all() as ChatFolderRow[];
+}
+
+export function chatFolder(id: string): ChatFolderRow | undefined {
+  return getDb().prepare("SELECT id, owner, name FROM chat_folders WHERE id = ?").get(id) as ChatFolderRow | undefined;
+}
+
+export function createChatFolder(owner: string, name: string): ChatFolderRow {
+  const row = { id: nanoid(12), owner, name };
+  getDb().prepare("INSERT INTO chat_folders (id, owner, name) VALUES (?, ?, ?)").run(row.id, owner, name);
+  return row;
+}
+
+export function renameChatFolder(id: string, name: string): void {
+  getDb().prepare("UPDATE chat_folders SET name = ? WHERE id = ?").run(name, id);
+}
+
+/** Deletes a folder; the chats gathered in it are listed where their folder puts them again. */
+export function deleteChatFolder(id: string): void {
+  getDb().transaction(() => {
+    getDb().prepare("UPDATE sessions SET folder = NULL WHERE folder = ?").run(id);
+    getDb().prepare("DELETE FROM chat_folders WHERE id = ?").run(id);
+  })();
+}
+
+/**
+ * Puts a chat and its children in a folder (null for none), as one move of a
+ * chat takes its sub-chats with it. Only where it is listed changes: its last
+ * activity is when it last worked, not when it was moved.
+ */
+export function setSessionFolder(id: string, folder: string | null): void {
+  getDb()
+    .prepare("UPDATE sessions SET folder = ? WHERE id = ? OR parent_id = ?")
+    .run(folder, id, id);
+}
+
+/**
+ * The folder owner a chat working in `workspace` is gathered in: the deepest of
+ * the agents' homes and the projects that hold it, in the key the web lists
+ * folders by ("agent:<id>", "project:<name>", the ones session-folders.ts
+ * gathers by) — deepest first, as `ownerKeyOf` gathers them there, so an agent's
+ * home made inside a project's folder is the agent's, and a project whose folder
+ * is an agent's home is the agent's. Null for a chat in neither (the workspace
+ * root itself), which is listed under Elsewhere and has no folders to be
+ * gathered in.
+ */
+export function folderOwnerOf(workspace: string | null | undefined): string | null {
+  if (!workspace) return null;
+  const at = path.resolve(workspace);
+  const homes = agentHomes().filter((a) => a.home);
+  // The web groups by the paths it was given, not by where a link really leads.
+  // Use the same textual paths here: a link inside a project is still in that
+  // project for the folder the person sees, even when it points at another one.
+  const root = workspaceRoot();
+  const homePaths = new Set([agentHomePath(), ...homes.map((a) => a.home)]);
+  const projects = existsSync(root)
+    ? listProjects(root).filter((p) => !homePaths.has(path.resolve(p.path)))
+    : [];
+  const owners = [
+    ...homes.map((a) => ({ owner: `agent:${a.id}`, path: a.home })),
+    ...projects.map((p) => ({ owner: `project:${p.name}`, path: p.path })),
+  ].sort((a, b) => b.path.length - a.path.length);
+  return owners.find((owner) => isWithinText(owner.path, at))?.owner ?? null;
 }
 
 /**

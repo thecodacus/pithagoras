@@ -6,6 +6,8 @@ import {
   folderFrom,
   groupByFolder,
   moveFolder,
+  ownerKeyOf,
+  ownerName,
   projectKey,
   readFolderOrder,
   readFolderSort,
@@ -13,6 +15,8 @@ import {
   sortFolders,
   folderKeys,
   folderNameOf,
+  folderSessions,
+  filterFolderMatches,
   hasMoreThanHome,
 } from "../core/web/src/session-folders.ts";
 
@@ -182,6 +186,88 @@ test("a project says which agent it works with, by name; a blank slate or an age
   assert.equal(groupByFolder([], { home: "/data/agent", projects: [{ name: "site", path: "/w/site", agent: "home" }] })[1].with, undefined);
 });
 
+// The person's own chat folders: gatherFolders nests them under the home or project they belong to.
+const chatFolder = (id: string, owner: string, name: string) => ({ id, owner, name });
+
+test("a chat's folder owner is its agent's home or its project; Elsewhere has none", () => {
+  const withAgents = {
+    ...places,
+    agents: [
+      { id: "home", name: "Nova", home: "/data/agent" },
+      { id: "scout", name: "Scout", home: "/data/agents/scout" },
+    ],
+  };
+  assert.equal(ownerKeyOf(chat("a", "/data/agent", "1"), withAgents), "agent:home");
+  assert.equal(ownerKeyOf(chat("s", "/data/agents/scout", "1"), withAgents), "agent:scout");
+  assert.equal(ownerKeyOf(chat("b", "/w/site", "1"), withAgents), "project:site");
+  // A chat in a project's subfolder belongs to the project all the same.
+  assert.equal(ownerKeyOf(chat("c", "/w/site/docs", "1"), withAgents), "project:site");
+  assert.equal(ownerKeyOf(chat("e", "/w", "1"), withAgents), null);
+});
+
+test("the owner is the deepest place: a home inside a project, and a project that is a home", () => {
+  // An agent's home made inside a project's folder: the chats of it are the agent's.
+  const nested = {
+    home: "/w/site/home",
+    projects: [{ name: "site", path: "/w/site" }],
+    agents: [{ id: "home", name: "Nova", home: "/w/site/home" }],
+  };
+  assert.equal(ownerKeyOf(chat("x", "/w/site/home/docs", "1"), nested), "agent:home");
+  // A project whose folder is an agent's home is not listed as a project of its own.
+  const asHome = {
+    home: "/w/a",
+    projects: [{ name: "a", path: "/w/a" }, { name: "site", path: "/w/site" }],
+    agents: [{ id: "home", name: "Nova", home: "/w/a" }],
+  };
+  assert.equal(ownerKeyOf(chat("y", "/w/a/sub", "1"), asHome), "agent:home");
+});
+
+test("an owner is called after its agent or project, the first agent Home where no name is given", () => {
+  const withAgents = { ...places, agents: [{ id: "home", name: "Nova", home: "/data/agent" }] };
+  assert.equal(ownerName("agent:home", withAgents), "Nova");
+  assert.equal(ownerName("agent:home", places), "Home");
+  assert.equal(ownerName("agent:scout", places), "scout");
+  assert.equal(ownerName("project:site", places), "site");
+});
+
+test("chats gathered in a home's or a project's folders are listed under them, by the name they were kept in", () => {
+  const withFolders = {
+    ...places,
+    folders: [chatFolder("f1", "agent:home", "Trips"), chatFolder("f2", "agent:home", "Able"), chatFolder("f3", "project:site", "Drafts")],
+  };
+  const gathered = [
+    { ...chat("a", "/data/agent", "2026-09-28T10:00"), folder: "f1" },
+    { ...chat("b", "/w/site", "2026-09-28T12:00"), folder: "f3" },
+    { ...chat("c", "/w/site", "2026-09-27T09:00") },
+    // Stale: kept in a folder of another home, so it is not gathered anywhere.
+    { ...chat("d", "/w/notes", "2026-09-28T11:00"), folder: "f3" },
+  ];
+  const [home, site, notes] = groupByFolder(gathered, withFolders);
+  assert.deepEqual(home.sessions.map((s) => s.id), [], "the gathered chat is not in its home's own list");
+  assert.deepEqual(home.children!.map((c) => [c.name, c.sessions.map((s) => s.id)]), [["Able", []], ["Trips", ["a"]]], "children by the name they were kept in");
+  assert.equal(home.children![0].kind, "sub");
+  assert.equal(home.children![1].folderId, "f1");
+  assert.equal(home.children![1].owner, "agent:home");
+  assert.deepEqual(site.sessions.map((s) => s.id), ["c"]);
+  assert.deepEqual(site.children!.map((c) => c.sessions.map((s) => s.id)), [["b"]]);
+  assert.equal(notes.children, undefined, "a home or project without folders of its own has none");
+  assert.equal(home.lastActive, "2026-09-28T10:00", "a child's latest chat counts for the home");
+});
+
+test("a chat folder is a folder of its own by its key, and a link's folder is found by it", () => {
+  const withFolders = { ...places, folders: [chatFolder("f1", "agent:home", "Trips")] };
+  assert.ok(folderKeys(withFolders).includes("chatfolder:f1"));
+  const folders = groupByFolder([{ ...chat("a", "/data/agent", "1"), folder: "f1" }], withFolders);
+  assert.equal(folderFrom(folders, "chatfolder:f1")?.name, "Trips");
+});
+
+test("a chat gathered in one of the folders is named after it", () => {
+  const withFolders = { ...places, folders: [chatFolder("f1", "agent:home", "Trips")] };
+  const gathered = [{ ...chat("a", "/data/agent", "1"), folder: "f1" }, chat("e", "/w", "1")];
+  const nameOf = folderNameOf(gathered, withFolders);
+  assert.deepEqual(gathered.map((s) => nameOf(s)), ["Trips", "Elsewhere"]);
+});
+
 test("chats are gathered by folder when there is a project or a second agent, not for one agent alone", () => {
   const agent = (id: string) => ({ id, name: id, home: `/data/agents/${id}` });
   const bare = { home: "/data/agent", projects: [] };
@@ -189,4 +275,34 @@ test("chats are gathered by folder when there is a project or a second agent, no
   assert.equal(hasMoreThanHome({ ...bare, agents: [agent("home")] }), false);
   assert.equal(hasMoreThanHome({ ...bare, agents: [agent("home"), agent("scout")] }), true);
   assert.equal(hasMoreThanHome({ ...bare, agents: [agent("home")], projects: [{ name: "site", path: "/w/site" }] }), true);
+  assert.equal(hasMoreThanHome({ ...bare, agents: [agent("home")], folders: [chatFolder("f1", "agent:home", "Trips")] }), true);
+});
+
+test("a search keeps a matching child folder, its parent, and no empty siblings", () => {
+  const withFolders = {
+    ...places,
+    folders: [chatFolder("f1", "agent:home", "Trips"), chatFolder("f2", "agent:home", "Able"), chatFolder("f3", "project:site", "Drafts")],
+  };
+  const gathered = [
+    { ...chat("a", "/data/agent", "1"), folder: "f1" },
+    { ...chat("b", "/w/site", "2"), folder: "f3" },
+  ];
+  const visible = filterFolderMatches(groupByFolder(gathered, withFolders), (f) => f.sessions.some((s) => s.id === "a"));
+  assert.deepEqual(keys(visible), [HOME]);
+  assert.deepEqual(visible[0].children!.map((f) => f.key), ["chatfolder:f1"]);
+  assert.deepEqual(folderSessions(visible[0]).map((s) => s.id), ["a"]);
+});
+
+test("a sub-chat follows its parent's folder for search, while an orphan keeps its own", () => {
+  const withFolders = {
+    ...places,
+    folders: [chatFolder("f1", "project:site", "Drafts"), chatFolder("f2", "agent:home", "Trips")],
+  };
+  const family = [
+    { ...chat("parent", "/data/agent", "1"), folder: "f2" },
+    { ...chat("child", "/w/site", "2"), parent: "parent", folder: "f1" },
+    { ...chat("orphan", "/w/site", "3"), parent: "missing", folder: "f1" },
+  ];
+  const nameOf = folderNameOf(family, withFolders);
+  assert.deepEqual(family.map((s) => nameOf(s)), ["Trips", "Trips", "Drafts"]);
 });

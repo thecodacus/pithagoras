@@ -1,4 +1,4 @@
-import { LuPencil, LuPin, LuPinOff, LuTrash2 } from "react-icons/lu";
+import { LuFolderInput, LuPencil, LuPin, LuPinOff, LuTrash2 } from "react-icons/lu";
 import type { Session } from "../api";
 import { keep } from "../motion";
 import { t, tp } from "../i18n";
@@ -80,6 +80,8 @@ export function SessionActions({
   onStartRename,
   onDelete,
   onError,
+  onMoveFolder,
+  canMove = false,
 }: {
   session: Session;
   /** Its sub-chats, which a delete takes with it, and names. */
@@ -92,6 +94,10 @@ export function SessionActions({
   onStartRename: () => void;
   onDelete: (id: string) => Promise<void>;
   onError: (message: string | null) => void;
+  /** Asks which folder of the home or the project it works in to gather it in; only where there are any (see MoveFolderDialog). */
+  onMoveFolder?: (s: Session) => void;
+  /** The chat has a home or a project to be gathered in: not one in Elsewhere, and no sub-chat, which moves with its chat. */
+  canMove?: boolean;
 }) {
   const pad = small ? "p-1" : "p-1.5";
   const icon = small ? "h-3 w-3" : "h-3.5 w-3.5";
@@ -124,6 +130,20 @@ export function SessionActions({
       >
         <LuPencil aria-hidden className={icon} />
       </button>
+      {onMoveFolder && canMove && !nested && (
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            onMoveFolder(s);
+          }}
+          className={`rounded ${pad} text-fg-subtle hover:text-accent`}
+          title={t("Move to folder")}
+          aria-label={t("Move {name} to a folder", { name: s.title })}
+        >
+          <LuFolderInput aria-hidden className={icon} />
+        </button>
+      )}
       <button
         type="button"
         onClick={async (e) => {
