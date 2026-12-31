@@ -153,6 +153,7 @@ test('the portal runs Understory: a provider and model set up here, how often it
   await here.getByRole('combobox', { name: 'Model' }).click();
   await page.getByRole('option', { name: 'Small' }).click();
   await here.getByRole('radio', { name: 'On an interval' }).click();
+  await expect(here.getByText(/Interval runs are not included in Last portal run/)).toBeVisible();
   await expect(here.getByLabel('Tidy up at')).toHaveCount(0);
   await expect(here.getByRole('combobox', { name: 'How often' })).toContainText('Every 6 hours');
   await here.getByRole('button', { name: 'Save', exact: true }).click();
@@ -161,7 +162,7 @@ test('the portal runs Understory: a provider and model set up here, how often it
   await expect(here.getByText('running')).toBeVisible();
   await expect(settings.getByRole('switch', { name: "Use Understory as the agent's memory" })).toHaveAttribute('aria-checked', 'true');
   expect(sent.map((s) => [s.path, s.body])).toEqual([
-    [`${BASE}/config`, { llm: { source: 'provider', provider: 'llama-swap', model: 'Small' }, dreamInterval: '6h', dreamAt: '' }],
+    [`${BASE}/config`, { llm: { source: 'provider', provider: 'llama-swap', model: 'Small' }, dreamInterval: '6h', dreamAt: '', agentMaxSteps: '' }],
     [`${BASE}/install`, null],
   ]);
 
@@ -182,7 +183,7 @@ test('the portal runs Understory: a provider and model set up here, how often it
   expect(sent.at(-1)!.body).toMatchObject({ dreamInterval: '', dreamAt: '02:30' });
   await expect(here.getByText(/^Next: /)).toBeVisible();
   await here.getByRole('button', { name: 'Tidy up now' }).click();
-  await expect(here.getByText(/Last: .* — 2 files changed — merged two notes/)).toBeVisible();
+  await expect(here.getByText(/Last portal run: .* — 2 files changed — merged two notes/)).toBeVisible();
 
   await here.getByRole('button', { name: 'Stop' }).click();
   await expect(here.getByText('stopped')).toBeVisible();
