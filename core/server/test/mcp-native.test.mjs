@@ -168,7 +168,79 @@ test("what a chat's head makes of servers: one nothing has been seen of is lazy 
   // Once a chat has seen a server's tools, the threshold decides: a small server is in the list.
   db.rememberTools([db.remembered({ name: "mcp__alpha__ping", source: "alpha", mcp: "alpha", tokens: 50 }), db.remembered({ name: "mcp__alpha__echo", source: "alpha", mcp: "alpha", tokens: 50 })]);
   assert.deepEqual(buildLazyHead().lazy, ["gamma"]);
+  // While another configured server is unseen, its later tools are not in the count: keep the MCP names full.
+  // Once every server is seen, a marked lazy server's hint can use the tails without its repeated group prefix.
+  db.setToolMarks({ beta: "direct", alpha: "lazy" });
+  const unseen = buildLazyHead().hint;
+  assert.match(unseen, /alpha \(mcp__alpha__echo, mcp__alpha__ping\)/, "an unseen server can later bring a colliding tail");
+  db.setToolMarks({ beta: "direct", gamma: "direct", alpha: "lazy" });
+  const marked = buildLazyHead().hint;
+  assert.match(marked, /alpha \(echo, ping\)/);
+  assert.doesNotMatch(marked, /mcp__/);
   db.setToolMarks({});
+});
+
+test("a lazy tool whose tail is another tool's name too is named in full in the hint: beside an extension's own, and two servers sharing it", async () => {
+  const db = await import("../dist/db.js");
+  putConfig({ pages: server("pages"), aaa: server("aaa", "search,other"), bbb: server("bbb", "search,other") });
+  db.rememberTools([
+    db.remembered({ name: "page", source: "pages", tokens: 10 }),
+    db.remembered({ name: "mcp__pages__page", source: "pages", mcp: "pages", tokens: 50 }),
+    db.remembered({ name: "mcp__aaa__search", source: "aaa", mcp: "aaa", tokens: 50 }),
+    db.remembered({ name: "mcp__aaa__other", source: "aaa", mcp: "aaa", tokens: 50 }),
+    db.remembered({ name: "mcp__bbb__search", source: "bbb", mcp: "bbb", tokens: 50 }),
+    db.remembered({ name: "mcp__bbb__other", source: "bbb", mcp: "bbb", tokens: 50 }),
+  ]);
+  db.setToolMarks({ pages: "lazy", aaa: "lazy", bbb: "lazy" });
+  try {
+    const hint = buildLazyHead().hint;
+    // `page` is the extension tool's own name, and `search` and `other` are two servers' tails alike: shown in full, so
+    // every name in the hint answers to one tool. A tail nothing else has stays short (the test above).
+    assert.match(hint, /pages \(mcp__pages__page, page\)/);
+    assert.match(hint, /aaa \(mcp__aaa__other, mcp__aaa__search\)/);
+    assert.match(hint, /bbb \(mcp__bbb__other, mcp__bbb__search\)/);
+  } finally {
+    db.setToolMarks({});
+  }
+});
+
+test("hint shortening follows folded names and exact MCP tails", async () => {
+  const db = await import("../dist/db.js");
+  putConfig({
+    hintone: server("hintone", "CaseSensitive"),
+    hinttwo: server("hinttwo", "Search"),
+    hintthree: server("hintthree", "search"),
+    hintaaa: server("hintaaa", "a__b"),
+    hintbbb: server("hintbbb", "x__a__b"),
+    hintpages: server("hintpages", "read"),
+  });
+  db.rememberTools([
+    db.remembered({ name: "casesensitive", source: "hint-extension", tokens: 10 }),
+    db.remembered({ name: "foo__read", source: "hint-extension", tokens: 10 }),
+    db.remembered({ name: "mcp__hintone__CaseSensitive", source: "hintone", mcp: "hintone", tokens: 50 }),
+    db.remembered({ name: "mcp__hinttwo__Search", source: "hinttwo", mcp: "hinttwo", tokens: 50 }),
+    db.remembered({ name: "mcp__hintthree__search", source: "hintthree", mcp: "hintthree", tokens: 50 }),
+    db.remembered({ name: "mcp__hintaaa__a__b", source: "hintaaa", mcp: "hintaaa", tokens: 50 }),
+    db.remembered({ name: "mcp__hintbbb__x__a__b", source: "hintbbb", mcp: "hintbbb", tokens: 50 }),
+    db.remembered({ name: "mcp__hintpages__read", source: "hintpages", mcp: "hintpages", tokens: 50 }),
+  ]);
+  db.setToolMarks({
+    hintone: "lazy", hinttwo: "lazy", hintthree: "lazy", hintaaa: "lazy", hintbbb: "lazy", hintpages: "lazy",
+    "<tool>casesensitive": "lazy", "<tool>foo__read": "lazy",
+  });
+  try {
+    const hint = buildLazyHead().hint;
+    // A folded full name wins before a tail, and two folded tails are ambiguous: keep those MCP names full.
+    assert.match(hint, /hintone \(mcp__hintone__CaseSensitive\)/);
+    assert.match(hint, /hinttwo \(mcp__hinttwo__Search\)/);
+    assert.match(hint, /hintthree \(mcp__hintthree__search\)/);
+    // The tail is everything after the namespace. A nested __ is not a suffix collision, and a lookalike extension name is not an MCP tail.
+    assert.match(hint, /hintaaa \(a__b\)/);
+    assert.match(hint, /hintbbb \(x__a__b\)/);
+    assert.match(hint, /hintpages \(read\)/);
+  } finally {
+    db.setToolMarks({});
+  }
 });
 
 test("pi's three tools for a server's resources are a group of their own, filed under no server and not as the portal's own; the sandbox's rebinding finds pi's MCP support by the name it is registered under", async () => {

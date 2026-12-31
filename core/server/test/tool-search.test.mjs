@@ -449,6 +449,54 @@ test("a name that is a lazy tool's with another case, a hyphen or a dot is the t
   assert.equal(starts[2].args.name, "docs_export");
 });
 
+test("a server's tool by the tail the hint shows it under is the tool to describe, and a call is told the tool's own name", async () => {
+  const { results } = await run(
+    [via("describe", { name: "page" }), via("call", { name: "page", args: { url: "x" } }), via("describe", { name: "open" }), via("describe", { name: "pages_page" })],
+    { lazy: headOf("mcp__pages__page") },
+  );
+  assert.equal(results[0].isError, false);
+  assert.match(textOf(results[0]), /Read a web page/);
+  assert.equal(results[1].isError, true);
+  assert.match(textOf(results[1]), /\\"page\\" is called \\"mcp__pages__page\\": call it by that name/);
+  // A tail is what follows a `__`: neither `open`, which has no underscore at all, nor `pages_page`, whose one
+  // underscore is not the double one that starts the tail, is the tail of any tool's name.
+  assert.equal(results[2].isError, true);
+  assert.match(textOf(results[2]), /There is no lazy tool called \\"open\\"/);
+  assert.equal(results[3].isError, true);
+  assert.match(textOf(results[3]), /There is no lazy tool called \\"pages_page\\"/);
+});
+
+test("tail lookup uses exact MCP namespace tails and the same folded-name precedence as the hint", async () => {
+  const { ToolSearch } = await import("../dist/pi/tool-search.js");
+  const tools = [
+    { name: "casesensitive" },
+    { name: "foo__read" },
+    { name: "mcp__hintone__CaseSensitive", namespace: { name: "mcp__hintone" } },
+    { name: "mcp__hinttwo__Search", namespace: { name: "mcp__hinttwo" } },
+    { name: "mcp__hintthree__search", namespace: { name: "mcp__hintthree" } },
+    { name: "mcp__hintaaa__a__b", namespace: { name: "mcp__hintaaa" } },
+    { name: "mcp__hintbbb__x__a__b", namespace: { name: "mcp__hintbbb" } },
+    { name: "mcp__hintpages__read", namespace: { name: "mcp__hintpages" } },
+  ].map((tool) => ({ ...tool, description: tool.name, parameters: { type: "object", properties: {} } }));
+  const search = new ToolSearch({ v: 1, lazy: [], direct: [], hint: "", outside: false, voice: [], tag: TAG });
+  search.attach({
+    session: () => ({ getAllTools: () => tools, getActiveToolNames: () => tools.map((tool) => tool.name) }),
+    lazy: () => true,
+    off: () => new Set(),
+    label: (tool) => tool.name,
+  });
+  const found = (name) => search.find(name, false);
+  // A folded full name wins before a tail; two folded MCP tails are ambiguous.
+  assert.equal(found("CaseSensitive").name, "casesensitive");
+  assert.equal(found("mcp__hintone__CaseSensitive").name, "mcp__hintone__CaseSensitive");
+  assert.throws(() => found("Search"), /There is no lazy tool called "Search"/);
+  assert.throws(() => found("search"), /There is no lazy tool called "search"/);
+  // Nested __ stays in the tail. A non-MCP lookalike has no tail and cannot make read ambiguous.
+  assert.equal(found("a__b").name, "mcp__hintaaa__a__b");
+  assert.equal(found("x__a__b").name, "mcp__hintbbb__x__a__b");
+  assert.equal(found("read").name, "mcp__hintpages__read");
+});
+
 test("a call without what the tool requires says what is missing, and does not run it", async () => {
   const { results } = await run([via("call", { name: "docs_export", args: {} })], lazy);
   assert.equal(results[0].isError, true);

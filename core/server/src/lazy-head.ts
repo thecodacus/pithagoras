@@ -1,6 +1,7 @@
 import { knownTools, lazySetLabels, resolvedLazy, sizedTools, toolGroupNames, toolMarks, unseenMcpServers } from "./db.js";
 import { headLazy, ruleTag, type LazyHead } from "./tool-lazy.js";
-import { TOOL_SEARCH } from "./pi/tool-search-names.js";
+import { mcpNamespace, mcpToolTail } from "./pi/mcp-origin.js";
+import { foldedToolName, TOOL_SEARCH } from "./pi/tool-search-names.js";
 
 /** How many groups the hint names, and how many of a group's tools: it is in the system prompt of every request of the chat. */
 const HINT_GROUPS = 8;
@@ -53,6 +54,27 @@ export function buildLazyHead(pinned: readonly string[] = [], off: ReadonlySet<s
   const lazyTools = inHead.map((tool) => said.get(tool.name));
   const voice = [...new Set(lazyTools.flatMap((tool) => tool?.voice ?? []))];
   const given = toolGroupNames();
-  const groups = [...lazySetLabels(names), ...unseen.map((server) => ({ label: given[server] ?? server, tools: [] as string[] }))];
+  // The hint names a server's tools without pi's mcp prefix. Only a tail that find resolves to this tool is shown short.
+  // An unseen server can register a tool with any tail after this head is frozen, so while one is unseen every MCP name stays full.
+  const tailOf = (name: string): string | undefined => {
+    const server = said.get(name)?.mcp;
+    return mcpToolTail(name, server ? mcpNamespace(server) : undefined);
+  };
+  const candidates = tools.map((tool) => ({ name: tool.name, tail: tailOf(tool.name) }));
+  // Mirror find: exact full name, then a unique folded full name, then a unique folded MCP tail.
+  const resolves = (name: string, asked: string): boolean => {
+    const exact = candidates.find((tool) => tool.name === asked);
+    if (exact) return exact.name === name;
+    const folds = candidates.filter((tool) => foldedToolName(tool.name) === foldedToolName(asked));
+    if (folds.length === 1) return folds[0].name === name;
+    const tails = candidates.filter((tool) => tool.tail !== undefined && foldedToolName(tool.tail) === foldedToolName(asked));
+    return tails.length === 1 && tails[0].name === name;
+  };
+  const short = (name: string): string => {
+    if (unseen.length) return name;
+    const tail = tailOf(name);
+    return tail !== undefined && resolves(name, tail) ? tail : name;
+  };
+  const groups = [...lazySetLabels(names).map(({ label, tools }) => ({ label, tools: tools.map(short) })), ...unseen.map((server) => ({ label: given[server] ?? server, tools: [] as string[] }))];
   return { v: 1, ...head, hint: lazyHintOf(groups), outside: lazyTools.some((tool) => tool?.outside === true), voice, tag: ruleTag() };
 }
