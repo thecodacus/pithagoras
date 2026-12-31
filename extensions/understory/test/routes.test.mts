@@ -140,6 +140,9 @@ test("its model: a provider's with its key, a command's key refused, an address 
     [{ llm: { source: "auto" }, dreamInterval: "2m" }, "Tidying up takes an interval like 30m, 6h or 1d, of at least 5 minutes"],
     [{ llm: { source: "auto" }, dreamAt: "3am" }, "Tidying up at a time takes one like 03:00"],
     [{ llm: { source: "auto" }, agentMaxSteps: "6" }, "The step limit takes a whole number from 12 to 200, or nothing for the default"],
+    [{ llm: { source: "auto" }, agentMaxSteps: 60 }, "The step limit takes a whole number from 12 to 200, or nothing for the default"],
+    [{ llm: { source: "auto" }, agentMaxSteps: null }, "The step limit takes a whole number from 12 to 200, or nothing for the default"],
+    [{ llm: { source: "auto" }, agentMaxSteps: {} }, "The step limit takes a whole number from 12 to 200, or nothing for the default"],
   ] as const) {
     assert.deepEqual(await call("PUT", "/config", body), { status: 400, body: { error } });
   }

@@ -67,6 +67,9 @@ export interface UnderstoryConfig {
   agentMaxSteps: string;
 }
 
+/** A configuration write may omit the step limit to keep the saved value. */
+export type UnderstoryConfigInput = Omit<UnderstoryConfig, "agentMaxSteps"> & { agentMaxSteps?: string };
+
 /** Understory's own reading of an interval, and its floor: five minutes. */
 export function intervalMs(raw: string): number | null {
   const m = raw.trim().match(/^(\d+(?:\.\d+)?)\s*(m|h|d)$/i);
@@ -93,11 +96,11 @@ export const validSteps = (raw: string): boolean =>
   !raw || (/^\d+$/.test(raw) && Number(raw) >= MIN_AGENT_MAX_STEPS && Number(raw) <= MAX_AGENT_MAX_STEPS);
 
 /** What to hand the container, or empty to hand it nothing and let Understory answer for itself. */
-export const agentMaxSteps = (cfg: Pick<UnderstoryConfig, "agentMaxSteps">): string =>
+export const agentMaxSteps = (cfg: Pick<UnderstoryConfigInput, "agentMaxSteps">): string =>
   String(cfg.agentMaxSteps ?? "").trim();
 
 /** The environment line that carries it: none at all when nothing was said, so the container holds what was chosen. */
-const agentMaxStepsEnv = (cfg: Pick<UnderstoryConfig, "agentMaxSteps">): string[] => {
+const agentMaxStepsEnv = (cfg: Pick<UnderstoryConfigInput, "agentMaxSteps">): string[] => {
   const steps = agentMaxSteps(cfg);
   return steps ? [`AGENT_MAX_STEPS=${steps}`] : [];
 };
@@ -126,10 +129,12 @@ export function withSavedKey(llm: LlmChoice): LlmChoice {
   return llm;
 }
 
-export function saveConfig(next: UnderstoryConfig): UnderstoryConfig {
+export function saveConfig(next: UnderstoryConfigInput): UnderstoryConfig {
   const llm = withSavedKey(next.llm);
+  // Omission keeps the saved limit; only an explicit empty string restores Understory's default.
+  const agentMaxSteps = next.agentMaxSteps === undefined ? config().agentMaxSteps : next.agentMaxSteps;
   // A set time wins, and Understory's own timer is left off: two passes a day would be one too many.
-  putSettings({ config: { llm, dreamInterval: next.dreamAt ? "" : next.dreamInterval, dreamAt: next.dreamAt, agentMaxSteps: next.agentMaxSteps || "" } });
+  putSettings({ config: { llm, dreamInterval: next.dreamAt ? "" : next.dreamInterval, dreamAt: next.dreamAt, agentMaxSteps } });
   scheduleDreams();
   return config();
 }
@@ -214,7 +219,7 @@ const portalMade = (labels: Record<string, string>) => labels[LABEL] === "unders
  * The label stays as the portal wrote it, so a portal that goes back to an
  * older version still knows the container (Docker adds Understory's name).
  */
-export async function spec(cfg: UnderstoryConfig, auth: string, networkMode = "host") {
+export async function spec(cfg: UnderstoryConfigInput, auth: string, networkMode = "host") {
   const llm = await llmEnv(cfg.llm);
   return {
     Image: IMAGE,

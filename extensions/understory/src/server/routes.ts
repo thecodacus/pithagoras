@@ -176,10 +176,13 @@ export function understoryRoutes(router: Router): void {
     if (!service.validInterval(dreamInterval)) return res.status(400).json({ error: "Tidying up takes an interval like 30m, 6h or 1d, of at least 5 minutes" });
     const dreamAt = typeof req.body?.dreamAt === "string" ? req.body.dreamAt.trim() : "";
     if (!service.validTime(dreamAt)) return res.status(400).json({ error: "Tidying up at a time takes one like 03:00" });
-    // Absent from the request means unchanged, so saving the schedule alone cannot drop a step limit.
+    // Only an absent field means unchanged. Other JSON types are invalid input, not an omitted field.
     // The value read here is only for the check below: it is read again, immediately before the
     // synchronous save, so a change made while the check was awaited is not overwritten with a stale one.
-    const stepsOmitted = typeof req.body?.agentMaxSteps !== "string";
+    const stepsOmitted = req.body?.agentMaxSteps === undefined;
+    if (!stepsOmitted && typeof req.body.agentMaxSteps !== "string") {
+      return res.status(400).json({ error: "The step limit takes a whole number from 12 to 200, or nothing for the default" });
+    }
     let agentMaxSteps = stepsOmitted ? service.config().agentMaxSteps : req.body.agentMaxSteps.trim();
     if (!service.validSteps(agentMaxSteps)) return res.status(400).json({ error: "The step limit takes a whole number from 12 to 200, or nothing for the default" });
     // What Understory would be started with, worked out first: a choice it

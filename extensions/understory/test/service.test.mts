@@ -67,8 +67,8 @@ test("the step limit: nothing is Understory's own 12, a number is kept, a nonsen
 
   service.saveConfig({ llm, dreamInterval: "", dreamAt: "", agentMaxSteps: "60" });
   assert.equal(service.config().agentMaxSteps, "60", "saved as written");
-  // A later save of the schedule alone keeps it: the field is only what the page sends.
-  service.saveConfig({ llm, dreamInterval: "6h", dreamAt: "", agentMaxSteps: service.config().agentMaxSteps });
+  // A later save of the schedule alone keeps it: an omitted field is not an empty replacement.
+  service.saveConfig({ llm, dreamInterval: "6h", dreamAt: "" });
   assert.equal(service.config().agentMaxSteps, "60");
   service.saveConfig({ llm, dreamInterval: "", dreamAt: "", agentMaxSteps: "" });
   assert.equal(service.config().agentMaxSteps, "", "and empty again once the page says empty");

@@ -41,6 +41,7 @@ export interface ManagedUnderstory {
   providers: { id: string; models: string[] }[];
   /** A pass the portal started is running now. */
   dreaming: boolean;
+  /** The last pass started by the portal (manual or at a set time), not Understory's own interval timer. */
   lastDream: { at: string; ok: boolean; ran?: boolean; said: string } | null;
   nextDream: string | null;
   /** The portal's time zone, which a set time is in. */

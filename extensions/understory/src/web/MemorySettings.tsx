@@ -372,7 +372,7 @@ export function MemorySettings() {
                 {form.dream === "time"
                   ? t("At a time of day the portal starts it, once a day while Understory runs; Understory's own timer stays off.")
                   : form.dream === "interval"
-                    ? t("An interval is Understory's own timer: it counts from when Understory starts, so saving here begins the count anew.")
+                    ? t("An interval is Understory's own timer: it counts from when Understory starts, so saving here begins the count anew. Interval runs are not included in Last portal run.")
                     : ""}
               </p>
               <label className="mt-2 block text-xs text-fg-muted">
@@ -393,7 +393,7 @@ export function MemorySettings() {
                 <p className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px]">
                   {m.lastDream && (
                     <span className={m.lastDream.ok ? "text-fg-muted" : "text-warn"}>
-                      {t("Last: {when} — {said}", { when: formatDateTime(m.lastDream.at), said: m.lastDream.said })}
+                      {t("Last portal run: {when} — {said}", { when: formatDateTime(m.lastDream.at), said: m.lastDream.said })}
                     </span>
                   )}
                   {m.nextDream && m.config.dreamAt && <span className="text-fg-faint">{t("Next: {when}", { when: formatDateTime(m.nextDream) })}</span>}
