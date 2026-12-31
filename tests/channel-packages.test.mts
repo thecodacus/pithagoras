@@ -9,6 +9,11 @@ import path from "node:path";
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const json = (body: unknown) => new Response(JSON.stringify(body), { headers: { "content-type": "application/json" } });
+/** Where Telegram serves the files of the bot whose token is "t": /file comes before the bot, unlike a method. */
+const TELEGRAM_FILES = "https://api.telegram.org/file/bott/";
+/** A file from there, and a 404 at any other address, as Telegram answers. */
+const telegramFile = (url: string, bytes: Buffer) =>
+  url.startsWith(TELEGRAM_FILES) ? new Response(bytes) : new Response("Not Found", { status: 404 });
 
 /** A Telegram that answers what the package asks, and hands it what the test puts in the inbox. */
 function telegram() {
@@ -69,6 +74,66 @@ test("a Telegram button is answered only by somebody the portal says may, and st
   }
 });
 
+test("a tap on a Telegram one-tap reply reaches the agent as if it were typed, and the buttons come off", async () => {
+  const api = telegram();
+  const controller = new AbortController();
+  const asked: { text: string; meta: any }[] = [];
+  const { start } = await import("../channels/telegram/index.js");
+  const channel = await start({
+    config: { botToken: "t" },
+    log() {},
+    signal: controller.signal,
+    ask: async (text: string, meta: any) => (asked.push({ text, meta }), "on it"),
+  });
+  try {
+    api.inbox.push({
+      update_id: 1,
+      callback_query: { id: "q1", data: "say:yes", from: { id: 42, first_name: "Kim" }, message: { chat: { id: 7 }, message_id: 5, text: "Shall I go on?" } },
+    });
+    await until(() => api.calls.some((c) => c.method === "editMessageReplyMarkup"), "the buttons came off");
+    assert.equal(asked.length, 1);
+    assert.equal(asked[0].text, "yes", "the reply the button stands for, not the question it was under");
+    assert.equal(asked[0].meta.chatId, "7");
+    assert.equal(asked[0].meta.from.id, "42", "from the person who tapped");
+    const said = api.calls.filter((c) => c.method === "sendMessage");
+    assert.deepEqual(said.map((c) => [c.body.chat_id, c.body.text]), [["7", "on it"]]);
+  } finally {
+    controller.abort();
+    await channel.stop();
+    api.restore();
+  }
+});
+
+test("a picture or a clip Telegram refuses is a failure the portal hears of, so it can name the file instead", async () => {
+  const api = telegram();
+  const answered = globalThis.fetch;
+  globalThis.fetch = (async (url: string, init: any) =>
+    /\/send(Photo|Video)$/.test(String(url)) ? json({ ok: false, description: "file is too big" }) : answered(url, init)) as any;
+  const controller = new AbortController();
+  const failed: string[] = [];
+  const { start } = await import("../channels/telegram/index.js");
+  const channel = await start({
+    config: { botToken: "t" },
+    log() {},
+    signal: controller.signal,
+    ask: async (_text: string, meta: any) => {
+      const file = { name: "a.bin", data: Buffer.from("x").toString("base64") };
+      await meta.onPicture(file).catch((e: Error) => failed.push(`picture: ${e.message}`));
+      await meta.onVideo(file).catch((e: Error) => failed.push(`video: ${e.message}`));
+      return "done";
+    },
+  });
+  try {
+    api.inbox.push({ update_id: 1, message: { chat: { id: 7 }, from: { id: 42 }, message_id: 1, text: "show me" } });
+    await until(() => api.calls.some((c) => c.method === "sendMessage"), "the answer came back");
+    assert.deepEqual(failed, ["picture: file is too big", "video: file is too big"]);
+  } finally {
+    controller.abort();
+    await channel.stop();
+    api.restore();
+  }
+});
+
 test("a Telegram photo reaches the agent as a picture, a voice note as its transcript, and what is not taken is said to be left out", async () => {
   const jpeg = Buffer.from([0xff, 0xd8, 0xff, 1, 2, 3]);
   const posts: { url: string; body: any }[] = [];
@@ -81,7 +146,7 @@ test("a Telegram photo reaches the agent as a picture, a voice note as its trans
     const method = u.split("/").pop()!;
     const body = typeof init.body === "string" ? JSON.parse(init.body) : init.body;
     posts.push({ url: u, body });
-    if (u.includes("/file/")) return new Response(jpeg);
+    if (u.includes("/file/")) return telegramFile(u, jpeg);
     if (u.endsWith("/audio/transcriptions")) {
       assert.ok(body instanceof FormData, "the recording goes as a multipart upload");
       return json({ text: "hello world" });
@@ -126,7 +191,7 @@ test("a Telegram photo reaches the agent as a picture, a voice note as its trans
     assert.equal(asked[0].meta.images.length, 1, "the largest photo size is the one fetched");
     assert.equal(asked[0].meta.images[0].mimeType, "image/jpeg");
     assert.equal(asked[0].meta.images[0].data, jpeg.toString("base64"));
-    assert.ok(posts.some((p) => p.url.endsWith("/file/files/p2")), "the last photo size is the one downloaded");
+    assert.ok(posts.some((p) => p.url === `${TELEGRAM_FILES}files/p2`), "the last photo size is the one downloaded");
     assert.ok(sent.some((s) => /left out a sticker/.test(s)), "what is not taken is said to be left out");
     controller.abort();
     await channel.stop();
@@ -150,7 +215,7 @@ test("a Telegram voice note is transcribed by the local whisper in its folder, s
   globalThis.fetch = (async (url: string, init: any = {}) => {
     const u = String(url);
     const method = u.split("/").pop()!;
-    if (u.includes("/file/")) return new Response(ogg);
+    if (u.includes("/file/")) return telegramFile(u, ogg);
     if (method === "getUpdates") {
       while (!inbox.length) {
         if (init.signal?.aborted) throw Object.assign(new Error("aborted"), { name: "AbortError" });
@@ -200,7 +265,7 @@ test("a Telegram voice note falls back to the local command when no endpoint is 
   globalThis.fetch = (async (url: string, init: any = {}) => {
     const u = String(url);
     const method = u.split("/").pop()!;
-    if (u.includes("/file/")) return new Response(ogg);
+    if (u.includes("/file/")) return telegramFile(u, ogg);
     if (method === "getUpdates") {
       while (!inbox.length) {
         if (init.signal?.aborted) throw Object.assign(new Error("aborted"), { name: "AbortError" });

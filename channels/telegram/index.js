@@ -63,6 +63,8 @@ export const manifest = {
 };
 
 const API = "https://api.telegram.org/bot";
+/** Files are served beside the methods, not under them: /file comes before the bot. */
+const FILE_API = "https://api.telegram.org/file/bot";
 
 /** What the portal takes as a picture, and the limit it sets per one. */
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
@@ -262,7 +264,7 @@ export async function start(ctx) {
             // The buttons come off only once the tap has been acted on. Taking
             // them away first meant a failure left a question with no way to
             // answer it and no sign anything had gone wrong.
-            void handle({ ...q.message, from: q.from }, said, String(q.message.chat.id)).then(
+            void handle({ ...q.message, from: q.from, text: said }, String(q.message.chat.id)).then(
               (ok) =>
                 ok &&
                 call(
@@ -339,7 +341,7 @@ export async function start(ctx) {
    */
   async function download(fileId, mimeType) {
     const file = await call(token, "getFile", { file_id: fileId }, ctx.signal);
-    const res = await fetch(`${API}${token}/file/${file.file_path}`, { signal: ctx.signal });
+    const res = await fetch(`${FILE_API}${token}/${file.file_path}`, { signal: ctx.signal });
     if (!res.ok) throw new Error(`download failed (${res.status})`);
     const buf = Buffer.from(await res.arrayBuffer());
     if (!buf.length) throw new Error("empty file");
@@ -584,15 +586,18 @@ export async function start(ctx) {
           : null,
         ...(images.length ? { images } : {}),
         onReply: say,
-        // Pictures and clips the agent gives come back as Telegram media.
+        // Pictures and clips the agent gives come back as Telegram media. One
+        // that fails is thrown on, for the portal to name the file instead.
         onPicture: (picture) =>
-          upload(chatId, "sendPhoto", "photo", picture).catch((e) =>
-            ctx.log(`could not send the picture back to ${chatId}: ${e.message}`)
-          ),
+          upload(chatId, "sendPhoto", "photo", picture).catch((e) => {
+            ctx.log(`could not send the picture back to ${chatId}: ${e.message}`);
+            throw e;
+          }),
         onVideo: (video) =>
-          upload(chatId, "sendVideo", "video", video).catch((e) =>
-            ctx.log(`could not send the video back to ${chatId}: ${e.message}`)
-          ),
+          upload(chatId, "sendVideo", "video", video).catch((e) => {
+            ctx.log(`could not send the video back to ${chatId}: ${e.message}`);
+            throw e;
+          }),
       });
       // Non-empty only when the portal was not relaying as it went.
       if (reply) await say(reply);
