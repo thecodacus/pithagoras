@@ -100,6 +100,35 @@ test("before a primary user is named nobody is turned away, and after it a stran
   assert.equal(sessions.speakerRole(anon.id), "guest");
 });
 
+test("a channel is told beforehand who ask() would turn away and what it takes for a stop, and nobody is recorded for it", async () => {
+  useStubAsk();
+  let ctx;
+  const row = { id: "c1", slug: "tg", kind: "test", name: "Test", config: "{}", instructions: "", enabled: 1 };
+  await channelSupervisor.startChannel(row, { start: async (given) => ((ctx = given), { stop: async () => {} }) });
+  try {
+    const walkIn = { id: "walk-in", name: "Walk-in" };
+    assert.equal(ctx.admits(walkIn), true, "open until somebody is named");
+    assert.equal(ctx.admits(null), true);
+
+    roster();
+    for (const id of ["owner", "kim", "gus"]) assert.equal(ctx.admits({ id, name: id }), true, id);
+    // Each of these is what ask() itself refuses: a number is no id, as Telegram's JSON would have it.
+    for (const from of [walkIn, null, undefined, {}, { id: 42 }]) {
+      assert.equal(ctx.admits(from), false);
+      assert.match(await ctx.ask("hello", { session: "chat:9", from }), /only talk to people|did not say who/);
+      getDb().prepare("DELETE FROM people WHERE key = 'tg:walk-in'").run();
+    }
+    assert.equal(turns.length, 0);
+    ctx.admits(walkIn);
+    assert.equal(getPerson("tg:walk-in"), undefined, "asking about somebody does not put them on the roster");
+
+    assert.equal(ctx.interrupts("Stop!"), true);
+    assert.equal(ctx.interrupts("stop the old server"), false);
+  } finally {
+    await channelSupervisor.stopChannel("c1");
+  }
+});
+
 test("a stranger is announced to the primary user only once it got through, and the word is not a note that taints the conversation it lands in", async () => {
   useStubAsk();
   roster();

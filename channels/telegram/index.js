@@ -6,8 +6,8 @@
  * needs only outbound HTTPS.
  */
 
-import { execFile } from "node:child_process";
-import { access, chmod, mkdir, writeFile, mkdtemp, rm } from "node:fs/promises";
+import { spawn } from "node:child_process";
+import { access, chmod, mkdir, writeFile, mkdtemp, rename, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -74,13 +74,41 @@ const MAX_AUDIO_BYTES = 20 * 1024 * 1024;
 /** Single-quote a path for sh. */
 const shellQuote = (s) => `'${String(s).replace(/'/g, `'\\''`)}'`;
 
-/** A command through sh, or its failure with the tail of what it said. */
-function sh(command, timeout = 15 * 60_000) {
-  return new Promise((resolve, reject) =>
-    execFile("sh", ["-c", command], { timeout, maxBuffer: 16 * 1024 * 1024 }, (e, stdout, stderr) =>
-      e ? reject(new Error(String(stderr || e.message).trim().slice(-300))) : resolve(String(stdout))
-    )
-  );
+/**
+ * What a command printed, run through sh, or its failure with the tail of what
+ * it said. Never the command itself, which may have a key in it. It is stopped,
+ * with everything it started, when the channel stops or its time is up.
+ */
+function sh(command, signal, timeout = 15 * 60_000) {
+  return new Promise((resolve, reject) => {
+    signal.throwIfAborted();
+    // A process group of its own, so that what sh started can be stopped with it.
+    const child = spawn("sh", ["-c", command], { detached: true, stdio: ["ignore", "pipe", "pipe"] });
+    let stdout = "";
+    let stderr = "";
+    let stopped = "";
+    const stop = (why) => {
+      stopped ||= why;
+      try {
+        process.kill(-child.pid, "SIGKILL");
+      } catch {
+        // Already gone.
+      }
+    };
+    const onAbort = () => stop("the channel stopped");
+    signal.addEventListener("abort", onAbort, { once: true });
+    const timer = setTimeout(() => stop(`not done after ${timeout / 60_000} minutes`), timeout);
+    const settle = (error) => {
+      clearTimeout(timer);
+      signal.removeEventListener("abort", onAbort);
+      if (error) reject(new Error(error));
+      else resolve(stdout);
+    };
+    child.stdout.setEncoding("utf8").on("data", (chunk) => (stdout += chunk));
+    child.stderr.setEncoding("utf8").on("data", (chunk) => (stderr = (stderr + chunk).slice(-300)));
+    child.on("error", (e) => settle(`could not run sh (${e.code})`));
+    child.on("close", (code) => settle(stopped || (code === 0 ? "" : stderr.trim() || `failed with exit code ${code}`)));
+  });
 }
 
 /** What the automatic install writes as transcribe.py: one file in, the text out. */
@@ -185,21 +213,25 @@ export async function start(ctx) {
       await mkdir(whisperDir, { recursive: true });
       const venv = path.join(whisperDir, "venv");
       const py = path.join(venv, "bin", "python");
+      // What an install that failed left behind: uv refuses to make a venv over it.
+      await rm(venv, { recursive: true, force: true });
       // av 15 dropped an argument faster-whisper still passes; the pin holds it back.
-      const haveUv = await sh("command -v uv").then(
+      const haveUv = await sh("command -v uv", ctx.signal).then(
         () => true,
         () => false
       );
       if (haveUv) {
-        await sh(`uv venv ${shellQuote(venv)}`);
-        await sh(`uv pip install --python ${shellQuote(py)} faster-whisper 'av==14.0.1'`);
+        await sh(`uv venv ${shellQuote(venv)}`, ctx.signal);
+        await sh(`uv pip install --python ${shellQuote(py)} faster-whisper 'av==14.0.1'`, ctx.signal);
       } else {
-        await sh(`python3 -m venv ${shellQuote(venv)}`);
-        await sh(`${shellQuote(py)} -m pip install --disable-pip-version-check faster-whisper 'av==14.0.1'`);
+        await sh(`python3 -m venv ${shellQuote(venv)}`, ctx.signal);
+        await sh(`${shellQuote(py)} -m pip install --disable-pip-version-check faster-whisper 'av==14.0.1'`, ctx.signal);
       }
       await writeFile(path.join(whisperDir, "transcribe.py"), TRANSCRIBE_PY);
-      await writeFile(whisperScript, RUN_SH);
-      await chmod(whisperScript, 0o755);
+      // Under its own name only once it is whole: that it is there is what says the install is done.
+      await writeFile(`${whisperScript}.new`, RUN_SH);
+      await chmod(`${whisperScript}.new`, 0o755);
+      await rename(`${whisperScript}.new`, whisperScript);
     }
     localWhisper = whisperScript;
     return localWhisper;
@@ -216,6 +248,8 @@ export async function start(ctx) {
   let offline = false;
   /** Questions waiting on a button press, by the id the portal gave them. */
   const waiting = new Map();
+  /** The last message of each chat that is still being got ready. */
+  const preparing = new Map();
 
   const loop = (async () => {
     while (running && !ctx.signal.aborted) {
@@ -328,8 +362,9 @@ export async function start(ctx) {
         // loop has to keep polling to receive. Awaiting here meant the reply
         // could never arrive and the chat hung until the dialog timed out.
         //
-        // Ordering is safe: the portal serialises messages per conversation,
-        // and an answer to an open question jumps that queue.
+        // Ordering is safe: handle() puts a chat's messages to the portal in
+        // the order they came, the portal serialises them per conversation, and
+        // an answer to an open question jumps that queue.
         void handle(message, chatId);
       }
     }
@@ -376,13 +411,7 @@ export async function start(ctx) {
     const input = path.join(dir, "voice.ogg");
     try {
       await writeFile(input, Buffer.from(file.data, "base64"));
-      command = command.replaceAll("{input}", `'${input}'`);
-      const { stdout } = await new Promise((resolve, reject) =>
-        execFile("sh", ["-c", command], { timeout: 10 * 60_000, maxBuffer: 4 * 1024 * 1024 }, (e, stdout, stderr) =>
-          e ? reject(new Error(String(stderr || e.message).trim().slice(-300))) : resolve({ stdout })
-        )
-      );
-      return String(stdout).trim();
+      return (await sh(command.replaceAll("{input}", shellQuote(input)), ctx.signal, 10 * 60_000)).trim();
     } finally {
       await rm(dir, { recursive: true, force: true }).catch(() => {});
     }
@@ -497,19 +526,32 @@ export async function start(ctx) {
     },
   };
 
-  async function handle(message, chatId) {
-    const say = async (body) => {
-      // Telegram rejects anything over 4096 characters outright.
-      for (const chunk of split(body, 4000)) {
-        await call(token, "sendMessage", { chat_id: chatId, text: chunk }, ctx.signal);
-      }
-    };
+  /**
+   * Runs `task` once the chat's earlier messages have been put to the agent. A
+   * picture takes a moment to fetch and a voice note longer to transcribe, and
+   * the words that came after would otherwise get there first.
+   */
+  function inOrder(chatId, task) {
+    const result = (preparing.get(chatId) ?? Promise.resolve()).then(task);
+    const done = result.then(
+      () => {},
+      () => {}
+    );
+    preparing.set(chatId, done);
+    void done.then(() => preparing.get(chatId) === done && preparing.delete(chatId));
+    return result;
+  }
 
-    // Pictures go to the agent the same way the web page's do; a voice note
-    // goes through the speech-to-text endpoint when one is configured. Either
-    // way, anything left out is said to be left out rather than quietly
-    // dropped, so nobody waits for an answer about it.
-    let text = String(message.text ?? message.caption ?? "").trim();
+  /**
+   * What a message says to the agent, or nothing when there is nothing to put to it.
+   *
+   * Pictures go the same way the web page's do; a voice note goes through the
+   * speech-to-text endpoint when one is configured. Either way, anything left
+   * out is said to be left out rather than quietly dropped, so nobody waits for
+   * an answer about it.
+   */
+  async function prepare(message, chatId, say) {
+    let text = wordsOf(message);
     const images = [];
     const left = [];
 
@@ -551,39 +593,49 @@ export async function start(ctx) {
           else left.push(`the ${kind} (nothing could be recognised in it)`);
         } catch (e) {
           ctx.log(`transcription failed for ${chatId}: ${e.message}`);
-          left.push(`the ${kind} (transcription failed: ${e.message})`);
+          left.push(`the ${kind} (it could not be transcribed)`);
         }
       }
     }
 
-    for (const [key, label] of OTHER_CONTENT) {
-      if (message[key]) left.push(label);
+    for (const [key, label, twin] of OTHER_CONTENT) {
+      if (message[key] && !message[twin]) left.push(label);
     }
 
-    if (!text && !images.length) {
-      if (left.length) {
-        await say(leftOut(left)).catch(() => {});
-      }
-      return;
-    }
     if (left.length) await say(leftOut(left)).catch(() => {});
+    return text || images.length ? { text, images } : undefined;
+  }
 
-    try {
+  async function handle(message, chatId) {
+    const say = async (body) => {
+      // Telegram rejects anything over 4096 characters outright.
+      for (const chunk of split(body, 4000)) {
+        await call(token, "sendMessage", { chat_id: chatId, text: chunk }, ctx.signal);
+      }
+    };
+    // The conversation is the chat; the sender is the person. In a group
+    // those differ every message, and only the id is theirs to prove — a
+    // display name is whatever they set it to this morning.
+    const from = message.from ? { id: String(message.from.id), name: personName(message.from) } : null;
+
+    const put = async () => {
+      // Nothing is fetched or transcribed for somebody the portal turns away:
+      // ask() is what tells them, and what tells the primary user.
+      const ready = ctx.admits(from)
+        ? await prepare(message, chatId, say)
+        : { text: wordsOf(message) || "(a message without words)", images: [] };
+      if (!ready) return;
+      const { text, images } = ready;
       await call(token, "sendChatAction", { chat_id: chatId, action: "typing" }, ctx.signal);
       // The chat id is the conversation: a DM and a group have different ones,
       // so each gets its own session without any special casing. onReply
       // relays what the agent says between tool calls, and any question an
       // extension asks along the way.
-      const reply = await ctx.ask(text, {
+      const answer = ctx.ask(text, {
         session: `chat:${chatId}`,
         title: chatTitle(message.chat),
         chatId,
-        // The conversation is the chat; the sender is the person. In a group
-        // those differ every message, and only the id is theirs to prove — a
-        // display name is whatever they set it to this morning.
-        from: message.from
-          ? { id: String(message.from.id), name: personName(message.from) }
-          : null,
+        from,
         ...(images.length ? { images } : {}),
         onReply: say,
         // Pictures and clips the agent gives come back as Telegram media. One
@@ -599,6 +651,16 @@ export async function start(ctx) {
             throw e;
           }),
       });
+      // In an object, so that the chat's next message waits for this one to be
+      // put to the agent and not for the answer.
+      return { answer };
+    };
+
+    try {
+      // A stop is for the run in progress, and waits for nothing.
+      const asked = await (ctx.interrupts(wordsOf(message)) ? put() : inOrder(chatId, put));
+      if (!asked) return;
+      const reply = await asked.answer;
       // Non-empty only when the portal was not relaying as it went.
       if (reply) await say(reply);
       return true;
@@ -614,10 +676,13 @@ export async function start(ctx) {
   }
 }
 
+/** What somebody wrote, on its own or with what they sent. */
+const wordsOf = (message) => String(message.text ?? message.caption ?? "").trim();
+
 /** Whether a message carries anything this channel could act on at all. */
 function hasContent(message) {
   return Boolean(
-    String(message.text ?? message.caption ?? "").trim() ||
+    wordsOf(message) ||
       message.photo?.length ||
       message.voice ||
       message.audio ||
@@ -626,15 +691,22 @@ function hasContent(message) {
   );
 }
 
-/** Content this channel does not take, and what to call it when saying so. */
+/**
+ * Content this channel does not take, and what to call it when saying so. With
+ * some, Telegram sends a second field for older bots: the last of the three is
+ * what it then really was, so that one thing is named once.
+ */
 const OTHER_CONTENT = [
   ["sticker", "a sticker"],
   ["animation", "an animated GIF"],
   ["video", "a video"],
-  ["document", "a document"],
+  ["document", "a document", "animation"],
   ["poll", "a poll"],
   ["contact", "a contact card"],
-  ["location", "a location"],
+  ["location", "a location", "venue"],
+  ["venue", "a venue"],
+  ["dice", "a dice roll"],
+  ["game", "a game"],
 ];
 
 function leftOut(left) {

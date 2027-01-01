@@ -126,6 +126,15 @@ const INTERRUPTS = new Set([
 const isInterrupt = (text: string) =>
   INTERRUPTS.has(text.trim().toLowerCase().replace(/[.!?]+$/, ""));
 
+/** The platform's id for who sent a message, or null for one that names nobody. */
+const senderIdOf = (from: unknown): string | null => {
+  const id = (from as { id?: unknown } | null | undefined)?.id;
+  return typeof id === "string" && id ? id : null;
+};
+
+/** Once a primary user is named, a sender nobody has classified, or a message that names none, is turned away. */
+const isStranger = (person: PersonRow | null | undefined) => hasPrimary() && (!person || person.role === "unknown");
+
 /** An extension dialog waiting on a reply from the chat. */
 interface PendingUi {
   id: string;
@@ -239,6 +248,8 @@ class ChannelSupervisor {
         signal: controller.signal,
         ask: (text: string, meta: Record<string, unknown> = {}) =>
           this.ask(row.id, text, meta),
+        admits: (from: unknown) => this.admits(row.slug, from),
+        interrupts: (text: string) => isInterrupt(String(text)),
         // Not through log: a code to scan is not something that happened, it
         // is wanted until it is scanned, and the next code replaces it.
         // Only while this start of the channel is the one running: one that
@@ -518,6 +529,16 @@ class ChannelSupervisor {
   }
 
   /**
+   * Whether ask() would let this sender in, for a package with work to do on a
+   * message before it can ask: a stranger's recording is not worth transcribing.
+   * It records nobody and answers nobody, which is still ask()'s to do.
+   */
+  private admits(slug: string, from: unknown): boolean {
+    const id = senderIdOf(from);
+    return !isStranger(id ? getPerson(personKey(slug, id)) : null);
+  }
+
+  /**
    * A message arriving on a channel.
    *
    * The package decided what conversation it belongs to; this turns that key
@@ -537,12 +558,12 @@ class ChannelSupervisor {
     // Who is speaking, as opposed to which conversation this is. A package that
     // cannot tell says so, and an anonymous sender is a stranger by definition.
     const from = (meta.from ?? null) as { id?: unknown; name?: unknown } | null;
-    const senderId = from && typeof from.id === "string" && from.id ? from.id : null;
+    const senderId = senderIdOf(from);
     const person = senderId
       ? seen(personKey(row.slug, senderId), typeof from?.name === "string" ? from.name : "")
       : null;
 
-    if (!person && hasPrimary()) {
+    if (!person && isStranger(person)) {
       // Once somebody is named, nobody is let in unknown, and a message that says
       // nothing of who sent it cannot be told from a stranger's. Said so, so that
       // whoever set the channel up knows what to give it.
@@ -557,7 +578,7 @@ class ChannelSupervisor {
       );
     }
 
-    if (person && person.role === "unknown" && hasPrimary()) {
+    if (person && isStranger(person)) {
       recordAudit({
         kind: "stranger",
         reason: `Turned away on ${row.slug}`,

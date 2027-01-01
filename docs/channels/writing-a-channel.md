@@ -91,6 +91,8 @@ Called once when the channel is enabled. Return an object with `stop()`.
 | --- | --- |
 | `config` | The configured values, secrets included. |
 | `ask(text, meta)` | Send to the agent; resolves with its reply. `meta.session` is required. |
+| `admits(from)` | Whether `ask` would let this sender in. See [Before you ask](#before-you-ask). |
+| `interrupts(text)` | Whether `ask` takes this text as a stop for the run in progress. See [Before you ask](#before-you-ask). |
 | `log(message)` | Surfaced in the channel's status. |
 | `signal` | `AbortSignal`, aborted when the channel is disabled or the portal shuts down. |
 | `showPairing(pairing)` | Shows `{ code, hint }` on the channel's page as a QR code, until `showPairing(null)`. See [Something to scan](#something-to-scan). |
@@ -214,6 +216,18 @@ bytes. With **Progress** on it falls between the words around it, as long as you
 send in the order you are handed things. Any other file, and a picture or clip
 your package has no way to send, is named among the words instead
 (`📎 Sales by month (plots/sales.png)`).
+
+### Before you ask
+
+`ask` turns a stranger away by itself, but only once you call it. If a message
+takes work first, a recording to transcribe say, check `ctx.admits(from)` before
+you do any of it, and leave it out for somebody who is not let in. Still call
+`ask` for them, with whatever text there is: that is what answers them and tells
+the primary user.
+
+Work like that also lets a later message overtake an earlier one. Put a chat's
+messages to `ask` in the order they came, without waiting for the answers, and
+let one that `ctx.interrupts(text)` says is a stop go ahead of them all.
 
 Honour `ctx.signal`. A polling loop should check `signal.aborted` and pass the
 signal to `fetch`, or disabling the channel will leave it running.

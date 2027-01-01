@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { chmod, mkdtemp, writeFile, rm } from "node:fs/promises";
+import { access, chmod, mkdtemp, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -14,6 +14,9 @@ const TELEGRAM_FILES = "https://api.telegram.org/file/bott/";
 /** A file from there, and a 404 at any other address, as Telegram answers. */
 const telegramFile = (url: string, bytes: Buffer) =>
   url.startsWith(TELEGRAM_FILES) ? new Response(bytes) : new Response("Not Found", { status: 404 });
+
+/** What the portal says of a message before it is asked: here everybody is let in, and "stop" is the one stop. */
+const portal = { admits: (_from: unknown) => true, interrupts: (text: string) => text === "stop" };
 
 /** A Telegram that answers what the package asks, and hands it what the test puts in the inbox. */
 function telegram() {
@@ -39,7 +42,7 @@ test("a Telegram button is answered only by somebody the portal says may, and st
   const api = telegram();
   const controller = new AbortController();
   const { start } = await import("../channels/telegram/index.js");
-  const channel = await start({ config: { botToken: "t" }, log() {}, signal: controller.signal, ask: async () => "" });
+  const channel = await start({ config: { botToken: "t" }, ...portal, log() {}, signal: controller.signal, ask: async () => "" });
   try {
     const answer = channel.prompt("chat:1", {
       id: "abcdefghijklmnopqrstuvwxyz",
@@ -81,6 +84,7 @@ test("a tap on a Telegram one-tap reply reaches the agent as if it were typed, a
   const { start } = await import("../channels/telegram/index.js");
   const channel = await start({
     config: { botToken: "t" },
+    ...portal,
     log() {},
     signal: controller.signal,
     ask: async (text: string, meta: any) => (asked.push({ text, meta }), "on it"),
@@ -114,6 +118,7 @@ test("a picture or a clip Telegram refuses is a failure the portal hears of, so 
   const { start } = await import("../channels/telegram/index.js");
   const channel = await start({
     config: { botToken: "t" },
+    ...portal,
     log() {},
     signal: controller.signal,
     ask: async (_text: string, meta: any) => {
@@ -164,10 +169,12 @@ test("a Telegram photo reaches the agent as a picture, a voice note as its trans
     return json({ ok: true, result: {} });
   }) as any;
   const controller = new AbortController();
+  let channel: any;
   try {
     const { start } = await import("../channels/telegram/index.js");
-    const channel = await start({
+    channel = await start({
       config: { botToken: "t", transcribeUrl: "https://stt.test/v1", transcribeKey: "k" },
+      ...portal,
       log() {},
       signal: controller.signal,
       ask: async (text: string, meta: any) => (asked.push({ text, meta }), "got it"),
@@ -193,9 +200,9 @@ test("a Telegram photo reaches the agent as a picture, a voice note as its trans
     assert.equal(asked[0].meta.images[0].data, jpeg.toString("base64"));
     assert.ok(posts.some((p) => p.url === `${TELEGRAM_FILES}files/p2`), "the last photo size is the one downloaded");
     assert.ok(sent.some((s) => /left out a sticker/.test(s)), "what is not taken is said to be left out");
-    controller.abort();
-    await channel.stop();
   } finally {
+    controller.abort();
+    await channel?.stop();
     globalThis.fetch = real;
   }
 });
@@ -229,10 +236,12 @@ test("a Telegram voice note is transcribed by the local whisper in its folder, s
     return json({ ok: true, result: {} });
   }) as any;
   const controller = new AbortController();
+  let channel: any;
   try {
     const { start } = await import("../channels/telegram/index.js");
-    const channel = await start({
+    channel = await start({
       config: { botToken: "t", whisperDir: dir },
+      ...portal,
       log() {},
       signal: controller.signal,
       ask: async (text: string) => (asked.push(text), "got it"),
@@ -248,9 +257,9 @@ test("a Telegram voice note is transcribed by the local whisper in its folder, s
     await until(() => asked.length === 2, "the second voice note was transcribed");
     assert.match(asked[1], /\[voice note transcript\] hello from local whisper/);
     assert.equal(sent.filter((s) => /setting up local speech recognition/.test(s)).length, 0, "an install already in place is not announced again");
-    controller.abort();
-    await channel.stop();
   } finally {
+    controller.abort();
+    await channel?.stop();
     globalThis.fetch = real;
     await rm(dir, { recursive: true, force: true });
   }
@@ -279,10 +288,12 @@ test("a Telegram voice note falls back to the local command when no endpoint is 
     return json({ ok: true, result: {} });
   }) as any;
   const controller = new AbortController();
+  let channel: any;
   try {
     const { start } = await import("../channels/telegram/index.js");
-    const channel = await start({
+    channel = await start({
       config: { botToken: "t", transcribeCommand: "echo 'hello from the local machine'" },
+      ...portal,
       log() {},
       signal: controller.signal,
       ask: async (text: string) => (asked.push(text), "got it"),
@@ -294,10 +305,188 @@ test("a Telegram voice note falls back to the local command when no endpoint is 
     await until(() => asked.length === 1, "the agent was asked");
     assert.equal(asked[0], "[voice note transcript] hello from the local machine", "the command's output is the transcript");
     assert.ok(sent.includes("got it"));
-    controller.abort();
-    await channel.stop();
   } finally {
+    controller.abort();
+    await channel?.stop();
     globalThis.fetch = real;
+  }
+});
+
+/** A Telegram channel on a stand-in that serves files too, with what it asked, said and logged. */
+async function telegramChannel(config: Record<string, unknown>, extra: Record<string, unknown> = {}, slow: Record<string, number> = {}) {
+  const api = telegram();
+  const answered = globalThis.fetch;
+  const fetched: string[] = [];
+  globalThis.fetch = (async (url: string, init: any) => {
+    const u = String(url);
+    if (u.includes("/file/")) {
+      const id = u.split("/").pop()!;
+      fetched.push(id);
+      await sleep(slow[id] ?? 0);
+      return telegramFile(u, Buffer.from([0xff, 0xd8, 0xff, 1]));
+    }
+    if (u.endsWith("/getFile")) return json({ ok: true, result: { file_path: `files/${JSON.parse(init.body).file_id}` } });
+    return answered(url, init);
+  }) as any;
+  const controller = new AbortController();
+  const asked: { text: string; meta: any }[] = [];
+  const logged: string[] = [];
+  const { start } = await import("../channels/telegram/index.js");
+  const channel = await start({
+    config: { botToken: "t", ...config },
+    ...portal,
+    log: (line: string) => logged.push(line),
+    signal: controller.signal,
+    ask: async (text: string, meta: any) => (asked.push({ text, meta }), ""),
+    ...extra,
+  });
+  let id = 0;
+  return {
+    asked,
+    fetched,
+    logged,
+    said: () => api.calls.filter((c) => c.method === "sendMessage").map((c) => c.body.text as string),
+    write: (...messages: Record<string, unknown>[]) =>
+      api.inbox.push(...messages.map((m) => ({ update_id: ++id, message: { chat: { id: 7 }, from: { id: 42 }, message_id: id, ...m } }))),
+    stop: async () => (controller.abort(), await channel.stop()),
+    done: async () => {
+      controller.abort();
+      await channel.stop();
+      api.restore();
+    },
+  };
+}
+
+const voice = { voice: { file_id: "v1", file_size: 4 } };
+
+test("nothing a stranger sends on Telegram is fetched or transcribed, and the portal is still the one to answer them", async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), "tg-stranger-"));
+  const asked: { text: string; images: unknown }[] = [];
+  const t = await telegramChannel(
+    { transcribeCommand: `touch ${dir}/ran; echo hi` },
+    {
+      admits: (from: any) => from.id === "42",
+      ask: async (text: string, meta: any) => (asked.push({ text, images: meta.images }), "I only talk to people I have been introduced to."),
+    },
+  );
+  try {
+    t.write({ ...voice, from: { id: 999 } }, { photo: [{ file_id: "p1", file_size: 4 }], caption: "look", from: { id: 999 } });
+    await until(() => t.said().length === 2, "both were answered");
+    assert.deepEqual(asked, [{ text: "(a message without words)", images: undefined }, { text: "look", images: undefined }]);
+    assert.deepEqual(t.fetched, [], "no file was downloaded");
+    await assert.rejects(access(path.join(dir, "ran")), "and no command was run");
+    assert.ok(t.said().every((line) => line.startsWith("I only talk to people")));
+
+    t.write(voice);
+    await until(() => asked.length === 3, "somebody the portal knows is heard");
+    assert.equal(asked[2].text, "[voice note transcript] hi");
+  } finally {
+    await t.done();
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("a transcription command that fails is neither shown in the Telegram chat nor written to the log", async () => {
+  const t = await telegramChannel({ transcribeCommand: "STT_KEY=hunter2 false" });
+  try {
+    t.write(voice);
+    await until(() => t.said().length === 1, "the chat was told");
+    assert.match(t.said()[0], /left out the voice note \(it could not be transcribed\)\.$/);
+    assert.ok(t.logged.some((line) => line.endsWith("failed with exit code 1")), "the log says what went wrong");
+    assert.doesNotMatch([...t.said(), ...t.logged].join("\n"), /hunter2/);
+  } finally {
+    await t.done();
+  }
+});
+
+test("what is written after a Telegram picture or voice note reaches the agent after it, and a stop waits for neither", async () => {
+  const t = await telegramChannel({ transcribeCommand: "sleep 0.2; echo spoken" }, {}, { p1: 150 });
+  try {
+    t.write({ photo: [{ file_id: "p1", file_size: 4 }] }, { text: "what is in it?" }, voice, { text: "and that?" }, { text: "stop" }, { text: "elsewhere", chat: { id: 8 } });
+    await until(() => t.asked.length === 6, "all of it was asked");
+    const here = t.asked.filter((a) => a.meta.chatId === "7").map((a) => a.text);
+    assert.deepEqual(here, ["stop", "", "what is in it?", "[voice note transcript] spoken", "and that?"]);
+    assert.ok(t.asked.findIndex((a) => a.text === "elsewhere") < 2, "another chat does not wait for this one");
+  } finally {
+    await t.done();
+  }
+});
+
+test("an answer the agent is still working on does not hold back the chat's next Telegram message", async () => {
+  const asked: string[] = [];
+  const t = await telegramChannel({}, { ask: (text: string) => (asked.push(text), new Promise<string>(() => {})) });
+  try {
+    t.write({ text: "a long job" }, { text: "yes" });
+    await until(() => asked.length === 2, "the second was asked while the first is unanswered");
+    assert.deepEqual(asked, ["a long job", "yes"]);
+  } finally {
+    await t.done();
+  }
+});
+
+test("a local whisper install that failed is started afresh for the next Telegram voice note", async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), "tg-install-"));
+  const PATH = process.env.PATH;
+  // As uv does: no venv over one that is there. The first download of the packages fails.
+  await writeFile(
+    path.join(dir, "uv"),
+    `#!/bin/sh
+if [ "$1" = venv ]; then
+  [ -e "$2" ] && { echo "already exists" >&2; exit 2; }
+  mkdir -p "$2/bin" && printf '#!/bin/sh\\necho heard\\n' > "$2/bin/python" && chmod +x "$2/bin/python"
+elif [ ! -e "${dir}/tried" ]; then
+  touch "${dir}/tried"; echo "no network" >&2; exit 1
+fi
+`,
+  );
+  await chmod(path.join(dir, "uv"), 0o755);
+  process.env.PATH = `${dir}:${PATH}`;
+  const whisperDir = path.join(dir, "whisper");
+  const t = await telegramChannel({ whisperDir });
+  try {
+    t.write(voice);
+    await until(() => t.said().some((line) => /could not be transcribed/.test(line)), "the first one failed");
+    assert.ok(t.logged.some((line) => line.endsWith("no network")));
+    await assert.rejects(access(path.join(whisperDir, "run.sh")), "nothing says the install is done");
+    t.write(voice);
+    await until(() => t.asked.length === 1, "the second one was transcribed");
+    assert.equal(t.asked[0].text, "[voice note transcript] heard");
+  } finally {
+    await t.done();
+    process.env.PATH = PATH;
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("stopping the Telegram channel stops a transcription, with what it started", async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), "tg-stop-"));
+  const there = (name: string) => access(path.join(dir, name)).then(() => true, () => false);
+  const t = await telegramChannel({ transcribeCommand: `cd ${dir}; (sleep 0.5; touch finished) & touch started; wait` });
+  try {
+    t.write(voice);
+    for (let i = 0; i < 400 && !(await there("started")); i++) await sleep(5);
+    assert.ok(await there("started"), "the command is running");
+    await t.stop();
+    await sleep(800);
+    assert.equal(await there("finished"), false, "what the command started did not go on");
+  } finally {
+    await t.done();
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("what Telegram sends twice for older bots is named once as left out, and a dice, a venue or a game is named too", async () => {
+  const t = await telegramChannel({});
+  try {
+    t.write({ animation: { file_id: "g" }, document: { file_id: "g" } }, { venue: {}, location: {} }, { dice: {} }, { game: {} }, { document: {} }, { location: {} });
+    await until(() => t.said().length === 6, "each was named");
+    assert.deepEqual(t.said().map((line) => line.replace(/^.*I left out /, "")), ["an animated GIF.", "a venue.", "a dice roll.", "a game.", "a document.", "a location."]);
+    t.write({ new_chat_members: [{ id: 1 }] }, { pinned_message: {} });
+    await sleep(50);
+    assert.equal(t.said().length, 6, "somebody joining, or a pin, is nothing anybody sent");
+    assert.equal(t.asked.length, 0);
+  } finally {
+    await t.done();
   }
 });
 
@@ -328,7 +517,7 @@ function context(config: Record<string, unknown>, ask: (text: string, meta: any)
   return {
     controller,
     asked,
-    ctx: { config, log() {}, signal: controller.signal, ask: async (text: string, meta: any) => (asked.push({ text, meta }), ask(text, meta)) },
+    ctx: { config, ...portal, log() {}, signal: controller.signal, ask: async (text: string, meta: any) => (asked.push({ text, meta }), ask(text, meta)) },
   };
 }
 
@@ -488,8 +677,9 @@ function signalDaemon(answer: (method: string, params: any) => unknown = () => (
   };
 }
 
+// Patient, since some of it starts processes on a machine that may be busy: only a failure takes this long.
 const until = async (done: () => unknown, what: string) => {
-  for (let i = 0; i < 400 && !done(); i++) await sleep(5);
+  for (let i = 0; i < 3000 && !done(); i++) await sleep(5);
   assert.ok(done(), what);
 };
 
