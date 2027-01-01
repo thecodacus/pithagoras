@@ -12,6 +12,9 @@ const updateStatus = {
   notice: { count: 2, target: commit('bbb2222', 'Where main is'), since: '2026-10-12T08:00:00Z' }, rebuild: false, run: null,
 };
 
+/** The notice, and not the page's own "Loading…", which is a status too while it is there. */
+const updateNotice = (page: Page) => page.getByRole('status').filter({ hasNotText: 'Loading…' });
+
 /** Scrolls `scroller` to its end — again as the page draws — until `last` is fully inside the viewport. */
 async function scrollToEnd(page: Page, scroller: Locator, last: Locator) {
   const size = page.viewportSize()!;
@@ -40,7 +43,7 @@ test('with the update notice shown, the Projects page scrolls to its last projec
     if (path === '/api/projects') return { root: '/w', home: '/h', agents: [], projects };
   });
   await page.goto('/projects');
-  await expect(page.getByRole('status')).toContainText('2 new commits on main, update available');
+  await expect(updateNotice(page)).toContainText('2 new commits on main, update available');
   const scroller = page.locator('main .scroll-steady');
   await scrollToEnd(page, scroller, scroller.locator('li').filter({ hasText: 'project-14' }));
 });
@@ -56,7 +59,7 @@ test('with the update notice shown, the Sessions page scrolls to its last chat',
     if (path === '/api/sessions') return { sessions, executor: 'host' };
   });
   await page.goto('/sessions');
-  await expect(page.getByRole('status')).toContainText('2 new commits on main, update available');
+  await expect(updateNotice(page)).toContainText('2 new commits on main, update available');
   const scroller = page.locator('.sessions-list');
   await scrollToEnd(page, scroller, scroller.getByRole('listitem').filter({ hasText: 'Chat 24' }));
 });
@@ -74,7 +77,7 @@ test('with the update notice shown, the Agents page scrolls to its last agent', 
     if (path === '/api/agents') return { agents };
   });
   await page.goto('/agents');
-  await expect(page.getByRole('status')).toContainText('2 new commits on main, update available');
+  await expect(updateNotice(page)).toContainText('2 new commits on main, update available');
   const scroller = page.locator('main .scroll-steady');
   await scrollToEnd(page, scroller, scroller.locator('li').filter({ hasText: 'Agent 11' }));
 });
