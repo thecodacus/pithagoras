@@ -4,6 +4,7 @@ import { bashSpawnHook, fileOperations, runToolAsAgent } from "./exec.js";
 import { prepareFolder } from "./apply.js";
 import { identityOf } from "./identity.js";
 import { sandboxOn, sandboxPolicy, sandboxSupport } from "./policy.js";
+import { bashTool } from "../pi/bash-tool.js";
 
 /**
  * pi's own tools again, under the same names, with what they do to the system
@@ -15,7 +16,9 @@ import { sandboxOn, sandboxPolicy, sandboxSupport } from "./policy.js";
  * first agent's.
  *
  * The options pi gives its built-ins come from its settings, so a shell, a
- * command prefix or the image resizing set there still apply.
+ * command prefix or the image resizing set there still apply. bash stops a
+ * command that prints nothing for long, as it does with the sandbox off: see
+ * pi/bash-tool.ts.
  *
  * The chat's folder is made writable for the sandbox first, where a rule says
  * so: see prepareFolder.
@@ -33,7 +36,7 @@ export async function sandboxTools(pi: any, cwd: string): Promise<(ext: any) => 
     const who = identityOf(agent, sandboxSupport());
     const ops = fileOperations(who);
     const settings = readPiSettings() as { shellCommandPrefix?: string; shellPath?: string; images?: { autoResize?: boolean } };
-    ext.registerTool(pi.createBashToolDefinition(cwd, {
+    ext.registerTool(bashTool(pi, cwd, {
       spawnHook: bashSpawnHook(who),
       ...(settings.shellCommandPrefix ? { commandPrefix: settings.shellCommandPrefix } : {}),
       ...(settings.shellPath ? { shellPath: settings.shellPath } : {}),

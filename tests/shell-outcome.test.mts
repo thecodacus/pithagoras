@@ -6,6 +6,8 @@ test('a shell command says how it ended',()=>{
  assert.deepEqual(shellOutcome('done','ok'),{label:'exit 0',tone:'ok'});
  assert.deepEqual(shellOutcome('error','boom\n\nCommand exited with code 127'),{label:'exit 127',tone:'error'});
  assert.deepEqual(shellOutcome('error','…\n\nCommand timed out after 30 seconds'),{label:'timed out · 30s',tone:'warn'});
+ // The portal's stop of a command run without a timeout that printed nothing for so long.
+ assert.deepEqual(shellOutcome('error','before\n\n\nCommand stopped after 900 seconds with no output'),{label:'timed out · 900s',tone:'warn'});
  assert.deepEqual(shellOutcome('error','\n\nCommand aborted'),{label:'stopped',tone:'warn'});
 });
 test('a shell tool from another extension is not said to have succeeded on its word alone',()=>{

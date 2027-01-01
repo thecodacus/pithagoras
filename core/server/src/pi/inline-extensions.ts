@@ -9,6 +9,9 @@ import { CODEMODE_SOURCE } from "./codemode.js";
 /** The portal's own extension that gives pi's tools again, run as the chat's agent, while the sandbox is on. */
 export const SANDBOX = "sandbox";
 
+/** The portal's own extension that gives pi's bash again, stopping a command that prints nothing for long, while the sandbox is off. */
+export const SHELL = "shell";
+
 /**
  * The names of the portal's own inline extensions in a chat's pi (see the factories in create, pi/sdk-client.ts), which
  * pi files what each registers under as `<inline:name>`. A server half's factory is filed by its package's name the same
@@ -20,6 +23,7 @@ export const INLINE_EXTENSIONS: readonly string[] = [
   "guard",
   "tool-search",
   SANDBOX,
+  SHELL,
   "routines",
   ASK_QUESTION_SOURCE,
   "ask-primary",

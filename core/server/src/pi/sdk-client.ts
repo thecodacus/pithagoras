@@ -33,7 +33,8 @@ import { configForChat, piMcp } from "./mcp-config.js";
 import { NO_LAZY, headLazy, type LazyHead } from "../tool-lazy.js";
 import { askPrimaryTool } from "./ask-primary.js";
 import { ASK_QUESTION_SOURCE, askQuestionTool } from "./ask-question.js";
-import { SANDBOX } from "./inline-extensions.js";
+import { SANDBOX, SHELL } from "./inline-extensions.js";
+import { shellTool } from "./bash-tool.js";
 import { proxyBaseUrl } from "../llama-progress.js";
 import { bridgeSubagents, SUBAGENT_INPUT, SUBAGENT_STOP, type Bridge } from "../subagent-protocol.js";
 import { bridgeExtensionUi, UI_RECEIVE } from "../extension-ui.js";
@@ -608,6 +609,8 @@ export class SdkPiClient extends EventEmitter implements PiClient {
       ];
       // While the sandbox is on, pi's own tools do what they do to the system as the sandbox user: see sandbox/.
       factories.push({ name: SANDBOX, factory: await sandboxTools(pi, opts.cwd) });
+      // While it is off, pi's own bash, stopping a command that prints nothing for long: see bash-tool.ts.
+      factories.push({ name: SHELL, factory: shellTool(pi, opts.cwd, settingsManager), replaceable: true });
       if (opts.routineTools)
         factories.push({ name: "routines", factory: routineTools(opts.sessionId) });
       if (opts.questions) factories.push({ name: ASK_QUESTION_SOURCE, factory: askQuestionTool(questionWaitMs) });

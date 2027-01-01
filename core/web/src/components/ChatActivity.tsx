@@ -270,7 +270,8 @@ export function shellOutcome(status: ToolItem["status"], output: string, interru
   }
   const code = /Command exited with code (-?\d+)\s*$/.exec(output);
   if (code) return { label: `exit ${code[1]}`, tone: "error" };
-  const timeout = /Command timed out after (\d+) seconds\s*$/.exec(output);
+  // pi's own timeout, or the portal's stop of a command run without one that printed nothing for so long (bash-tool.ts).
+  const timeout = /Command (?:timed out|stopped) after (\d+) seconds(?: with no output)?\s*$/.exec(output);
   if (timeout) return { label: t("timed out · {n}s", { n: timeout[1] }), tone: "warn" };
   if (/Command aborted\s*$/.test(output)) return { label: t("stopped"), tone: "warn" };
   const other = reportedExit(output);
