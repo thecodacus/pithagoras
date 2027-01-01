@@ -11,7 +11,7 @@ test.use({ installed: ['extensions/subagent'] });
 
 const now = Date.now();
 const finished = {
-  id: 'wf-1', chat: 'preview', name: 'Review the auth change', toolCallId: 'wf-call-1', status: 'done', since: now - 60_000, until: now - 40_000, result: 'No bugs found.',
+  id: 'wf-1', chat: 'preview', name: 'Review the auth change', toolCallId: 'wf-call-1', status: 'done', since: now - 60_000, until: now - 40_000, result: 'No bugs found.', output: 'Checked login\nChecked tokens',
   phases: [{ title: 'Find' }],
   agents: [
     { n: 0, label: 'Look at login', phase: 'Find', status: 'done', id: 'kid-1', since: now - 59_000, until: now - 50_000 },
@@ -94,17 +94,19 @@ test('a click on a card opens its run in the Swarm panel: the grid and what it c
   await expect(panel(page).locator('.wf-phase')).toHaveText('Find2/2');
   await expect(panel(page).locator('.wf-phase .swarm-grid')).toBeHidden();
   await expect(panel(page).locator('.wf-agent')).toHaveText([/Look at login\s*9s/, /Look at tokens\s*reused/]);
-  // What came back, the log, and the script with its args: folded until opened, each saying how much there is.
+  // What came back, what the script printed, the log, and the script with its args: folded until opened, each saying how much there is.
   const fold = (name: string) => panel(page).locator('details.wf-fold').filter({ has: page.locator('summary', { hasText: name }) });
   // The id under the run's state; the script at the top, above the phases, and what came back and the log under them.
   await expect(panel(page).locator('.wf-top .wf-id')).toHaveText('wf-1');
-  await expect(panel(page).locator('details.wf-fold summary')).toHaveText([/Script\s*2 lines/, 'Result', /Log\s*1 line/]);
+  await expect(panel(page).locator('details.wf-fold summary')).toHaveText([/Script\s*2 lines/, 'Result', /Output\s*2 lines/, /Log\s*1 line/]);
   const [script, phases, result] = await panel(page).evaluate((el) => [el.querySelector('details.wf-fold')!, el.querySelector('.wf-agents')!, el.querySelectorAll('details.wf-fold')[1]!].map((e) => e.getBoundingClientRect().top));
   expect(script).toBeLessThan(phases!);
   expect(phases).toBeLessThan(result!);
   await expect(panel(page).locator('details.wf-fold[open]')).toHaveCount(0);
   await fold('Result').locator('summary').click();
   await expect(fold('Result').locator('.wf-result')).toHaveText('No bugs found.');
+  await fold('Output').locator('summary').click();
+  await expect(fold('Output').locator('.wf-log > div')).toHaveText(['Checked login', 'Checked tokens']);
   await fold('Log').locator('summary').click();
   await expect(fold('Log').locator('.wf-log')).toHaveText('2 files looked at');
   await fold('Script').locator('summary').click();

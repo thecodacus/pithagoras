@@ -360,6 +360,8 @@ export class WorkflowRun {
     this.view.until = Date.now();
     if (outcome.error) this.view.error = outcome.line ? `Line ${outcome.line}: ${outcome.error}` : outcome.error;
     if (result !== undefined) this.view.result = result.length > RESULT_CHARS ? result.slice(0, RESULT_CHARS) : result;
+    const printed = outcome.output.join("\n");
+    if (printed) this.view.output = printed.length > RESULT_CHARS ? printed.slice(0, RESULT_CHARS) : printed;
     this.deps.changed(this, true);
     return outcome;
   }

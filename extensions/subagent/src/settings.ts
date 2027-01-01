@@ -33,8 +33,8 @@ export interface Settings {
   /** How many agents one run of a workflow may start (workflow.ts): from 1 to MAX_WORKFLOW_AGENTS. */
   maxWorkflowAgents: number;
   /**
-   * Whether a `workflow` call returns at once, its result arriving later as a message, whatever `mode` says of a
-   * subagent. Otherwise the call waits for the script's result, and the chat's Stop stops the run.
+   * Whether a `workflow` call returns at once, its result going to the agent later as a message, whatever `mode`
+   * says of a subagent. Otherwise the call waits for the script's result, and the chat's Stop stops the run.
    */
   workflowBackground: boolean;
 }

@@ -53,6 +53,8 @@ export interface RunView {
   resumedFrom?: string;
   /** What the script returned, as text (JSON for any other value), cut at RESULT_CHARS: what the Swarm panel shows of it. */
   result?: string;
+  /** What the script printed (`text()`, `console.*`), a line each, cut at RESULT_CHARS: the agent gets it with the result. */
+  output?: string;
 }
 
 /** What an agent that finished gave the script, by what it was asked (workflow.ts `keyOf`). */
