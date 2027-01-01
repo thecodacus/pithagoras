@@ -71,13 +71,20 @@ const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 /** What a bot may download in one file, which is also roughly what a transcription endpoint takes. */
 const MAX_AUDIO_BYTES = 20 * 1024 * 1024;
 
+/** The most a command may print. */
+const MAX_OUTPUT = 4 * 1024 * 1024;
+
+/** The whisper installs under way, by folder: two bots share one, and neither clears away what the other is making. */
+const whisperSetups = new Map();
+
 /** Single-quote a path for sh. */
 const shellQuote = (s) => `'${String(s).replace(/'/g, `'\\''`)}'`;
 
 /**
  * What a command printed, run through sh, or its failure with the tail of what
  * it said. Never the command itself, which may have a key in it. It is stopped,
- * with everything it started, when the channel stops or its time is up.
+ * with everything it started, when the channel stops, its time is up or it
+ * prints more than it may.
  */
 function sh(command, signal, timeout = 15 * 60_000) {
   return new Promise((resolve, reject) => {
@@ -104,7 +111,10 @@ function sh(command, signal, timeout = 15 * 60_000) {
       if (error) reject(new Error(error));
       else resolve(stdout);
     };
-    child.stdout.setEncoding("utf8").on("data", (chunk) => (stdout += chunk));
+    child.stdout.setEncoding("utf8").on("data", (chunk) => {
+      if (stdout.length + chunk.length > MAX_OUTPUT) stop("it printed more than 4 MB");
+      else stdout += chunk;
+    });
     child.stderr.setEncoding("utf8").on("data", (chunk) => (stderr = (stderr + chunk).slice(-300)));
     child.on("error", (e) => settle(`could not run sh (${e.code})`));
     child.on("close", (code) => settle(stopped || (code === 0 ? "" : stderr.trim() || `failed with exit code ${code}`)));
@@ -192,16 +202,15 @@ export async function start(ctx) {
     String(ctx.config.whisperDir || "").trim() || path.join(process.env.DATA_DIR || "./data", "whisper")
   );
   const whisperScript = path.join(whisperDir, "run.sh");
-  let localWhisper = null;
-  let whisperSetup;
 
-  async function ensureLocalWhisper(notice) {
-    if (localWhisper) return localWhisper;
-    whisperSetup ??= setupLocalWhisper(notice).catch((e) => {
-      whisperSetup = undefined;
-      throw e;
-    });
-    return whisperSetup;
+  /** Resolves once the local whisper is there to run. */
+  function ensureLocalWhisper(notice) {
+    let setup = whisperSetups.get(whisperDir);
+    if (!setup) {
+      setup = setupLocalWhisper(notice).finally(() => whisperSetups.delete(whisperDir));
+      whisperSetups.set(whisperDir, setup);
+    }
+    return setup;
   }
 
   async function setupLocalWhisper(notice) {
@@ -233,8 +242,6 @@ export async function start(ctx) {
       await chmod(`${whisperScript}.new`, 0o755);
       await rename(`${whisperScript}.new`, whisperScript);
     }
-    localWhisper = whisperScript;
-    return localWhisper;
   }
 
   const me = await call(token, "getMe", {}, ctx.signal);
@@ -584,10 +591,10 @@ export async function start(ctx) {
           } else if (transcribeCommand) {
             transcript = await transcribeLocally(transcribeCommand, file);
           } else {
-            const script = await ensureLocalWhisper(() =>
+            await ensureLocalWhisper(() =>
               say("First voice note — setting up local speech recognition, this can take a few minutes.")
             );
-            transcript = await transcribeLocally(`${shellQuote(script)} {input}`, file);
+            transcript = await transcribeLocally(`${shellQuote(whisperScript)} {input}`, file);
           }
           if (transcript) text += `${text ? "\n\n" : ""}[${kind} transcript] ${transcript}`;
           else left.push(`the ${kind} (nothing could be recognised in it)`);
@@ -657,8 +664,9 @@ export async function start(ctx) {
     };
 
     try {
-      // A stop is for the run in progress, and waits for nothing.
-      const asked = await (ctx.interrupts(wordsOf(message)) ? put() : inOrder(chatId, put));
+      // A stop is for the run in progress, and waits for nothing. Only one that
+      // was written: under a voice note it is the start of what that says.
+      const asked = await (ctx.interrupts(message.text ?? "") ? put() : inOrder(chatId, put));
       if (!asked) return;
       const reply = await asked.answer;
       // Non-empty only when the portal was not relaying as it went.

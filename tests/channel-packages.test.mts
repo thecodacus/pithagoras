@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { access, chmod, mkdtemp, writeFile, rm } from "node:fs/promises";
+import { access, chmod, mkdtemp, readFile, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -314,16 +314,20 @@ test("a Telegram voice note falls back to the local command when no endpoint is 
 
 /** A Telegram channel on a stand-in that serves files too, with what it asked, said and logged. */
 async function telegramChannel(config: Record<string, unknown>, extra: Record<string, unknown> = {}, slow: Record<string, number> = {}) {
+  // With two bots at once, each has a stand-in of its own, by its token.
+  const token = String(config.botToken ?? "t");
+  const others = globalThis.fetch;
   const api = telegram();
   const answered = globalThis.fetch;
   const fetched: string[] = [];
   globalThis.fetch = (async (url: string, init: any) => {
     const u = String(url);
-    if (u.includes("/file/")) {
+    if (!u.includes(`/bot${token}/`)) return others(url, init);
+    if (u.startsWith(`https://api.telegram.org/file/bot${token}/`)) {
       const id = u.split("/").pop()!;
       fetched.push(id);
       await sleep(slow[id] ?? 0);
-      return telegramFile(u, Buffer.from([0xff, 0xd8, 0xff, 1]));
+      return new Response(Buffer.from([0xff, 0xd8, 0xff, 1]));
     }
     if (u.endsWith("/getFile")) return json({ ok: true, result: { file_path: `files/${JSON.parse(init.body).file_id}` } });
     return answered(url, init);
@@ -399,6 +403,17 @@ test("a transcription command that fails is neither shown in the Telegram chat n
   }
 });
 
+test("a transcription command that never stops printing is stopped", async () => {
+  const t = await telegramChannel({ transcribeCommand: "yes" });
+  try {
+    t.write(voice);
+    await until(() => t.said().length === 1, "the chat was told");
+    assert.ok(t.logged.some((line) => line.endsWith("it printed more than 4 MB")));
+  } finally {
+    await t.done();
+  }
+});
+
 test("what is written after a Telegram picture or voice note reaches the agent after it, and a stop waits for neither", async () => {
   const t = await telegramChannel({ transcribeCommand: "sleep 0.2; echo spoken" }, {}, { p1: 150 });
   try {
@@ -407,6 +422,17 @@ test("what is written after a Telegram picture or voice note reaches the agent a
     const here = t.asked.filter((a) => a.meta.chatId === "7").map((a) => a.text);
     assert.deepEqual(here, ["stop", "", "what is in it?", "[voice note transcript] spoken", "and that?"]);
     assert.ok(t.asked.findIndex((a) => a.text === "elsewhere") < 2, "another chat does not wait for this one");
+  } finally {
+    await t.done();
+  }
+});
+
+test("a stop that is only the caption of a Telegram voice note keeps the note's place", async () => {
+  const t = await telegramChannel({ transcribeCommand: "echo spoken" }, {}, { p1: 150 });
+  try {
+    t.write({ photo: [{ file_id: "p1", file_size: 4 }], caption: "first" }, { ...voice, caption: "stop" });
+    await until(() => t.asked.length === 2, "both were asked");
+    assert.deepEqual(t.asked.map((a) => a.text), ["first", "stop\n\n[voice note transcript] spoken"]);
   } finally {
     await t.done();
   }
@@ -453,6 +479,38 @@ fi
     assert.equal(t.asked[0].text, "[voice note transcript] heard");
   } finally {
     await t.done();
+    process.env.PATH = PATH;
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("two Telegram bots that need the local whisper at once share one install", async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), "tg-two-"));
+  const PATH = process.env.PATH;
+  await writeFile(
+    path.join(dir, "uv"),
+    `#!/bin/sh
+if [ "$1" = venv ]; then
+  echo one >> "${dir}/installs"
+  mkdir -p "$2/bin" && printf '#!/bin/sh\\necho heard\\n' > "$2/bin/python" && chmod +x "$2/bin/python"
+fi
+sleep 0.2
+`,
+  );
+  await chmod(path.join(dir, "uv"), 0o755);
+  process.env.PATH = `${dir}:${PATH}`;
+  const whisperDir = path.join(dir, "whisper");
+  const one = await telegramChannel({ whisperDir });
+  const two = await telegramChannel({ whisperDir, botToken: "u" });
+  try {
+    one.write(voice);
+    two.write(voice);
+    await until(() => one.asked.length + two.asked.length === 2, "both were transcribed");
+    assert.deepEqual([one.asked[0].text, two.asked[0].text], ["[voice note transcript] heard", "[voice note transcript] heard"]);
+    assert.equal(await readFile(path.join(dir, "installs"), "utf8"), "one\n");
+  } finally {
+    await two.done();
+    await one.done();
     process.env.PATH = PATH;
     await rm(dir, { recursive: true, force: true });
   }
